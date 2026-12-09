@@ -28,7 +28,7 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/IoBroker.ESP32-4848S040](https
 |---|---|
 | lvgl | 9.6.0 |
 | GFX Library for Arduino (moononournation) | 1.7.0 |
-| WebSockets (Markus Sattler) | 2.7.3 |
+| WebSockets (Markus Sattler) | 2.7.2 |
 | ArduinoJson (Benoit Blanchon) | 7.4.2 |
 
 **Wichtig:** `extras/lv_conf.h` in den Bibliotheksordner kopieren, also **neben** den Ordner `lvgl`:
