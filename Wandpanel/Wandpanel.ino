@@ -41,6 +41,10 @@ void setup() {
   Serial.printf("[boot] Flash %lu MB, PSRAM %lu kB frei, Heap %lu kB frei\n",
                 (unsigned long)(ESP.getFlashChipSize() >> 20), (unsigned long)(ESP.getFreePsram() >> 10),
                 (unsigned long)(ESP.getFreeHeap() >> 10));
+  static const char *RR[] = {"unbekannt", "Einschalten", "extern", "Software", "Absturz", "Interrupt-WDT", "Task-WDT",
+                             "WDT", "Tiefschlaf", "Unterspannung", "SDIO", "USB", "JTAG", "eFuse", "Netzteil", "CPU-Sperre"};
+  int rr = esp_reset_reason();
+  Serial.printf("[boot] Neustart-Grund: %s (%d)\n", (rr >= 0 && rr < 16) ? RR[rr] : "?", rr);
   if (!ESP.getPsramSize()) Serial.println("[boot] FEHLER: kein PSRAM erkannt – Board-Einstellung 'OPI PSRAM' prüfen");
 
   bootStep("Einstellungen laden");

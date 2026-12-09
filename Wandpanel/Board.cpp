@@ -17,7 +17,9 @@ static Arduino_ESP32RGBPanel *rgbpanel = new Arduino_ESP32RGBPanel(
     1 /* hsync_polarity */, 10 /* hsync_front_porch */, 8 /* hsync_pulse_width */, 50 /* hsync_back_porch */,
     1 /* vsync_polarity */, 10 /* vsync_front_porch */, 8 /* vsync_pulse_width */, 20 /* vsync_back_porch */,
     0 /* pclk_active_neg */, 12000000 /* prefer_speed */, false /* useBigEndian */,
-    0 /* de_idle_high */, 0 /* pclk_idle_high */, 0 /* bounce_buffer_size_px */);
+    0 /* de_idle_high */, 0 /* pclk_idle_high */, SCREEN_W * 10 /* bounce_buffer_size_px */);
+// Bounce-Buffer: das Panel liest nicht mehr direkt aus dem PSRAM, sondern aus zwei kleinen
+// internen Puffern. Verhindert Flackern/Verschieben, wenn WLAN oder Flash den PSRAM-Bus belegen.
 
 Arduino_RGB_Display *gfx = new Arduino_RGB_Display(
     SCREEN_W, SCREEN_H, rgbpanel, 0 /* rotation */, true /* auto_flush */,
@@ -127,9 +129,8 @@ bool touchRead(int16_t &x, int16_t &y) {
 
 // ---------------- Start ----------------
 bool begin() {
-  // 150 Hz wie in der ESPHome-Konfiguration für dieses Board – der Treiber der Beleuchtung
-  // reagiert auf höhere PWM-Frequenzen offenbar nicht
-  blPwm = ledcAttach(PIN_BL, 150, 10);
+  // 5 kHz: lief in 0.1.3, außerhalb des sichtbaren Flimmerbereichs
+  blPwm = ledcAttach(PIN_BL, 5000, 10);
   if (!blPwm) {
     Serial.println("[bl] LEDC nicht verfügbar, Beleuchtung nur an/aus");
     pinMode(PIN_BL, OUTPUT);

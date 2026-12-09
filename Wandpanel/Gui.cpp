@@ -611,6 +611,7 @@ static void updateSleep() {
   else if (settings.dimAfter && idle >= settings.dimAfter) lvl = 1;
   if (progBox) lvl = 0;
   if (scrSetup && lv_screen_active() == scrSetup) lvl = 0;   // Einrichtung nie abdunkeln
+  if (lvl != sleepLvl) Serial.printf("[gui] Anzeige %s\n", lvl == 2 ? "aus" : lvl == 1 ? "gedimmt" : "an");
   sleepLvl = lvl;
   int bl = lvl == 2 ? 0 : lvl == 1 ? min(settings.dimBrightness, settings.brightness) : settings.brightness;
   if (bl != appliedBl) {
