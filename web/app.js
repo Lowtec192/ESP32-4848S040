@@ -1,0 +1,518 @@
+'use strict';
+// Wandpanel Web-Oberfläche
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ico = (n, cls = '') => ICONS[n] ? `<svg viewBox="0 0 24 24" class="${cls}"><path d="${ICONS[n]}"/></svg>` : '';
+const S = { status: null, settings: null, values: {}, layout: null, saved: '', page: 0, tile: -1, tab: 'overview', ws: null, wsOk: false };
+
+async function api(path, opt = {}) {
+  const o = { ...opt, headers: { ...(opt.headers || {}) } };
+  if (o.json !== undefined) { o.method = o.method || 'POST'; o.body = JSON.stringify(o.json); o.headers['Content-Type'] = 'application/json'; }
+  const r = await fetch(path, o);
+  const ct = r.headers.get('content-type') || '';
+  const data = ct.includes('json') ? await r.json() : await r.text();
+  if (!r.ok) throw new Error((data && data.error) || ('HTTP ' + r.status));
+  return data;
+}
+
+// ---------------- Theme ----------------
+const SUN = 'M12,7A5,5 0 0,1 17,12A5,5 0 0,1 12,17A5,5 0 0,1 7,12A5,5 0 0,1 12,7M12,9A3,3 0 0,0 9,12A3,3 0 0,0 12,15A3,3 0 0,0 15,12A3,3 0 0,0 12,9M12,2L14.39,5.42C13.65,5.15 12.84,5 12,5C11.16,5 10.35,5.15 9.61,5.42L12,2M3.34,7L7.5,6.65C6.9,7.16 6.36,7.78 5.94,8.5C5.5,9.24 5.25,10 5.11,10.79L3.34,7M3.36,17L5.12,13.23C5.26,14 5.53,14.78 5.95,15.5C6.37,16.24 6.91,16.86 7.5,17.37L3.36,17M20.65,7L18.88,10.79C18.74,10 18.47,9.23 18.05,8.5C17.63,7.78 17.1,7.15 16.5,6.64L20.65,7M20.64,17L16.5,17.36C17.09,16.85 17.62,16.22 18.04,15.5C18.46,14.77 18.73,14 18.87,13.21L20.64,17M12,22L9.59,18.56C10.33,18.83 11.14,19 12,19C12.82,19 13.63,18.83 14.37,18.56L12,22Z';
+const MOON = 'M17.75,4.09L15.22,6.03L16.13,9.09L13.5,7.28L10.87,9.09L11.78,6.03L9.25,4.09L12.44,4L13.5,1L14.56,4L17.75,4.09M21.25,11L19.61,12.25L20.2,14.23L18.5,13.06L16.8,14.23L17.39,12.25L15.75,11L17.81,10.95L18.5,9L19.19,10.95L21.25,11M18.97,15.95C19.8,15.87 20.69,17.05 20.16,17.8C19.84,18.25 19.5,18.67 19.08,19.07C15.17,23 8.84,23 4.94,19.07C1.03,15.17 1.03,8.83 4.94,4.93C5.34,4.53 5.76,4.17 6.21,3.85C6.96,3.32 8.14,4.21 8.06,5.04C7.79,7.9 8.75,10.87 10.95,13.06C13.14,15.26 16.1,16.22 18.97,15.95Z';
+function isDark() { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; }
+function paintTheme() { $('#themeIcon').setAttribute('d', isDark() ? SUN : MOON); }
+$('#themeBtn').onclick = () => {
+  const t = isDark() ? 'light' : 'dark';
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem('wp-theme', t); } catch (e) {}
+  paintTheme();
+};
+paintTheme();
+
+// ---------------- Tabs ----------------
+function showTab(t) {
+  if (!document.getElementById('tab-' + t)) t = 'overview';
+  S.tab = t;
+  $$('nav a').forEach(a => a.classList.toggle('active', a.dataset.tab === t));
+  $$('.tab').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + t));
+  if (t === 'settings') loadSettings();
+  if (t === 'designer') renderDesigner();
+  history.replaceState(null, '', '#' + t);
+}
+$$('nav a').forEach(a => a.onclick = () => showTab(a.dataset.tab));
+window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (t && t !== S.tab) showTab(t); });
+
+// ---------------- Formatierung ----------------
+const toNum = v => { const s = String(v ?? '').trim().replace(',', '.'); return s !== '' && isFinite(s) ? +s : null; };
+const isTrue = v => { const s = String(v ?? '').trim().toLowerCase(); if (['true','on','an','ja','yes'].includes(s)) return true; const n = toNum(s); return n !== null && n !== 0; };
+function fmt(raw, dec, unit, map) {
+  let v = raw == null ? '' : String(raw);
+  if (map) for (const pair of map.split(';')) {
+    const i = pair.indexOf('='); if (i <= 0) continue;
+    const k = pair.slice(0, i).trim(), t = pair.slice(i + 1);
+    let hit = k.toLowerCase() === v.toLowerCase();
+    if (!hit && /^(true|false)$/i.test(k) && v !== '') hit = isTrue(v) === (k.toLowerCase() === 'true');
+    if (hit) return t;
+  }
+  const n = toNum(v);
+  if (dec != null && dec >= 0 && n !== null) v = n.toFixed(dec);
+  if (S.settings?.decimalComma !== false && toNum(v) !== null) v = v.replace('.', ',');
+  if (unit && v !== '') v += (unit === '%' || unit === '°') ? unit : ' ' + unit;
+  return v;
+}
+function uptime(s) { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + ' T ' : '') + (d || h ? h + ' h ' : '') + m + ' min'; }
+const kb = b => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' kB';
+
+// ---------------- Status / Seitenleiste ----------------
+async function pollStatus() {
+  if (document.hidden) return;
+  try { S.status = await api('/api/status'); renderStatus(); }
+  catch (e) { /* Panel startet evtl. gerade neu */ }
+}
+function renderStatus() {
+  const s = S.status; if (!s) return;
+  $('#bName').textContent = (s.name || 'Wandpanel').toUpperCase();
+  $('#bHost').textContent = s.hostname;
+  document.title = s.name + ' – Wandpanel';
+  $('#apBanner').classList.toggle('hidden', !s.ap);
+  $('#kpis').innerHTML = [
+    ['Seite', `${s.page + 1} / ${s.pages}`],
+    ['Adapter', s.adapter ? '<span class="ok">verbunden</span>' : '<span class="err">getrennt</span>'],
+    ['Datenpunkte', s.values],
+    ['Anzeige', ['an', 'gedimmt', 'aus'][s.sleep] + ` · ${s.brightness} %`],
+  ].map(([k, v]) => `<div class="kpi"><span>${k}</span><b>${v}</b></div>`).join('');
+  const bar = (t, val, pct, warn) => `<div class="sv"><div class="t"><span>${t}</span><span>${val}</span></div><div class="bar"><i style="width:${Math.max(0, Math.min(100, pct))}%;${warn ? 'background:var(--red)' : ''}"></i></div></div>`;
+  const heapUsed = 100 - s.heapFree / s.heapSize * 100, psUsed = s.psramSize ? 100 - s.psramFree / s.psramSize * 100 : 0;
+  const q = Math.max(0, Math.min(100, 2 * (s.rssi + 100)));
+  $('#sys').innerHTML =
+    bar('CPU-Temperatur', s.temp.toFixed(0) + ' °C', s.temp / 90 * 100, s.temp > 75) +
+    bar('Heap', kb(s.heapSize - s.heapFree) + ' / ' + kb(s.heapSize), heapUsed, heapUsed > 85) +
+    bar('PSRAM', kb(s.psramSize - s.psramFree) + ' / ' + kb(s.psramSize), psUsed) +
+    bar('Dateisystem', kb(s.fsUsed) + ' / ' + kb(s.fsTotal), s.fsTotal ? s.fsUsed / s.fsTotal * 100 : 0) +
+    bar('Firmware', kb(s.sketchSize) + ' / ' + kb(s.sketchSize + s.sketchFree), s.sketchSize / (s.sketchSize + s.sketchFree) * 100) +
+    bar('WLAN', s.ap && !s.ssid ? 'AP' : s.rssi + ' dBm', q, q < 30) +
+    bar('Laufzeit', uptime(s.uptime), 100);
+  // Status-Punkte an der Gerätezeichnung
+  const dots = [['WLAN', 14, 202, s.ap && !s.ssid ? 'err' : 'on'], ['Adapter', 58, 202, s.adapter ? 'on' : 'err'], ['Touch', 110, 202, s.touch ? 'on' : 'err']];
+  if (s.relays) s.relays.forEach((r, i) => dots.push(['R' + (i + 1), 158 + i * 14, 202, r ? 'on' : 'off']));
+  $('#devDots').innerHTML = dots.map(([n, x, y, c]) =>
+    `<g><title>${n}: ${c === 'on' ? 'aktiv' : c === 'err' ? 'Störung/getrennt' : 'aus'}</title><circle cx="${x}" cy="${y}" r="5" class="dot ${c}"/>${n.length > 2 ? `<text x="${x + 8}" y="${y + 3}" class="dotlbl">${n}</text>` : ''}</g>`).join('');
+  const rows = [['Name', s.name], ['IP-Adresse', s.ip], ['WLAN', s.ssid ? `${esc(s.ssid)} (${s.rssi} dBm)` : '–'], ['Firmware', s.version],
+    ['Seriennummer', s.serial], ['Adapter', s.adapter ? 'verbunden' : 'nicht verbunden'], ['Web-Verbindungen', s.clients], ['Layout-Revision', s.layoutRev]];
+  $('#statusTbl').innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
+  $('#devTbl').innerHTML = [['Firmware', s.version], ['MAC', s.mac], ['Hostname', s.hostname], ['Heap min.', kb(s.heapMin)], ['Laufzeit', uptime(s.uptime)]]
+    .map(([k, v]) => `<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join('');
+  if (S.layout) renderPageBtns();
+}
+
+async function refreshShot() {
+  try {
+    $('#devHint').textContent = 'lädt …';
+    const r = await fetch('/api/screen.bmp?t=' + Date.now());
+    const b = await r.blob();
+    const old = $('#devShot').getAttribute('href');
+    $('#devShot').setAttribute('href', URL.createObjectURL(b));
+    if (old) URL.revokeObjectURL(old);
+    $('#devHint').textContent = '';
+    $('#devCap').textContent = 'Stand ' + new Date().toLocaleTimeString('de-DE') + ' · klicken zum Aktualisieren';
+  } catch (e) { $('#devHint').textContent = 'Fehler'; }
+}
+$('#dev').onclick = refreshShot;
+
+// ---------------- WebSocket ----------------
+async function wsConnect() {
+  try {
+    const t = await api('/api/wstoken');
+    const ws = new WebSocket(`ws://${location.hostname}:${t.port}/`);
+    S.ws = ws;
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', role: 'ui', key: t.token }));
+    ws.onmessage = e => {
+      let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+      if (m.t === 'info') { S.wsOk = true; }
+      else if (m.t === 'vals') { S.values = m.v || {}; renderValues(); renderPreview(); }
+      else if (m.t === 'val') { S.values[m.id] = m.val; renderValues(); renderPreview(); }
+      else if (m.t === 'page' && S.status) { S.status.page = m.page; renderStatus(); }
+    };
+    ws.onclose = () => { S.wsOk = false; setTimeout(wsConnect, 3000); };
+  } catch (e) { setTimeout(wsConnect, 5000); }
+}
+function wsSend(o) { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(o)); }
+
+// ---------------- Übersicht ----------------
+function layoutIds() {
+  const ids = new Set();
+  for (const p of S.layout?.pages || []) for (const t of p.tiles || []) for (const k of ['state', 'target', 'fb']) if (t[k]) ids.add(t[k]);
+  return ids;
+}
+function renderValues() {
+  const tb = $('#valTbl tbody');
+  if (tb.contains(document.activeElement)) return;   // nicht beim Tippen neu zeichnen
+  const ids = new Set([...layoutIds(), ...Object.keys(S.values)]);
+  const list = [...ids].sort();
+  $('#valInfo').textContent = `(${list.length})`;
+  tb.innerHTML = list.map(id => `<tr><td>${esc(id)}</td><td>${id in S.values ? esc(S.values[id]) : '<span class="muted">–</span>'}</td>
+    <td><div class="row"><input data-id="${esc(id)}" placeholder="Wert"><button class="small ghost" data-set="${esc(id)}">Setzen</button></div></td></tr>`).join('')
+    || '<tr><td colspan="3" class="muted">Noch keine Datenpunkte im Layout.</td></tr>';
+  tb.querySelectorAll('[data-set]').forEach(b => b.onclick = () => {
+    const inp = b.parentElement.querySelector('input');
+    wsSend({ t: 'val', id: b.dataset.set, val: inp.value });
+    inp.value = '';
+  });
+}
+function renderPageBtns() {
+  const cur = S.status?.page ?? -1;
+  const html = (S.layout.pages || []).map((p, i) => `<button class="${i === cur ? '' : 'ghost'}" data-p="${i}">${i + 1}. ${esc(p.title || 'Seite')}</button>`).join('');
+  if ($('#pageBtns').innerHTML !== html) {
+    $('#pageBtns').innerHTML = html;
+    $$('#pageBtns [data-p]').forEach(b => b.onclick = async () => { await api('/api/page', { json: { page: +b.dataset.p } }); pollStatus(); setTimeout(refreshShot, 700); });
+  }
+}
+$('#toastBtn').onclick = async () => { const t = $('#toastText').value.trim(); if (!t) return; await api('/api/display', { json: { toast: t } }); $('#toastText').value = ''; };
+
+// ---------------- Designer ----------------
+const TYPES = { value: 'Wert', switch: 'Schalter', button: 'Taster', thermostat: 'Thermostat', clock: 'Uhr', text: 'Text' };
+const PV = { W: 480, H: 480, HDR: 48, GAP: 8, TOP: 6 };
+function geo() {
+  const g = S.layout.grid, cols = g.cols, rows = g.rows, areaH = PV.H - PV.HDR - PV.TOP - PV.GAP;
+  const cw = Math.floor((PV.W - (cols + 1) * PV.GAP) / cols), ch = Math.floor((areaH - (rows - 1) * PV.GAP) / rows);
+  return { cols, rows, cw, ch, x: c => PV.GAP + c * (cw + PV.GAP), y: r => PV.HDR + PV.TOP + r * (ch + PV.GAP), w: n => n * cw + (n - 1) * PV.GAP, h: n => n * ch + (n - 1) * PV.GAP };
+}
+const curPage = () => S.layout.pages[S.page];
+function setDirty() { const d = JSON.stringify(S.layout) !== S.saved; $('#dirty').classList.toggle('hidden', !d); $('#saveBtn').disabled = !d; $('#discardBtn').disabled = !d; }
+
+function renderDesigner() {
+  if (!S.layout) return;
+  if (S.page >= S.layout.pages.length) S.page = 0;
+  const sel = (id, n, v) => { $(id).innerHTML = Array.from({ length: 5 }, (_, i) => `<option ${i + 2 === v ? 'selected' : ''}>${i + 2}</option>`).join(''); };
+  sel('#gCols', 0, S.layout.grid.cols); sel('#gRows', 0, S.layout.grid.rows);
+  $('#gAccent').value = S.layout.theme?.accent || '#7ac143';
+  renderPageList(); renderPreview(); renderProps(); setDirty();
+}
+function renderPageList() {
+  $('#pageList').innerHTML = S.layout.pages.map((p, i) => `<li class="${i === S.page ? 'sel' : ''}" data-i="${i}">${ico(p.icon)}<span class="pn">${esc(p.title || 'Seite ' + (i + 1))}</span>
+    <button data-up="${i}" title="nach oben">▲</button><button data-dn="${i}" title="nach unten">▼</button></li>`).join('');
+  $$('#pageList li').forEach(li => li.onclick = e => {
+    const i = +li.dataset.i;
+    if (e.target.dataset.up !== undefined) movePage(i, -1);
+    else if (e.target.dataset.dn !== undefined) movePage(i, 1);
+    else { S.page = i; S.tile = -1; renderDesigner(); }
+  });
+}
+function movePage(i, d) {
+  const j = i + d, P = S.layout.pages; if (j < 0 || j >= P.length) return;
+  [P[i], P[j]] = [P[j], P[i]]; S.page = j; renderDesigner();
+}
+$('#addPage').onclick = () => { S.layout.pages.push({ title: 'Neue Seite', icon: 'home', tiles: [] }); S.page = S.layout.pages.length - 1; S.tile = -1; renderDesigner(); };
+$('#gCols').onchange = e => { S.layout.grid.cols = +e.target.value; clampTiles(); renderDesigner(); };
+$('#gRows').onchange = e => { S.layout.grid.rows = +e.target.value; clampTiles(); renderDesigner(); };
+$('#gAccent').oninput = e => { S.layout.theme = { ...(S.layout.theme || {}), accent: e.target.value }; renderPreview(); setDirty(); };
+function clampTiles() {
+  const g = S.layout.grid;
+  for (const p of S.layout.pages) for (const t of p.tiles) {
+    t.col = Math.min(t.col, g.cols - 1); t.row = Math.min(t.row, g.rows - 1);
+    t.w = Math.min(t.w, g.cols - t.col); t.h = Math.min(t.h, g.rows - t.row);
+  }
+}
+function occupied(tiles, skip) {
+  const g = S.layout.grid, occ = Array.from({ length: g.rows }, () => Array(g.cols).fill(-1));
+  tiles.forEach((t, i) => { if (i === skip) return; for (let r = t.row; r < t.row + t.h; r++) for (let c = t.col; c < t.col + t.w; c++) if (occ[r]) occ[r][c] = i; });
+  return occ;
+}
+function fits(tiles, skip, col, row, w, h) {
+  const g = S.layout.grid; if (col < 0 || row < 0 || col + w > g.cols || row + h > g.rows) return false;
+  const occ = occupied(tiles, skip);
+  for (let r = row; r < row + h; r++) for (let c = col; c < col + w; c++) if (occ[r][c] >= 0) return false;
+  return true;
+}
+
+function tileHtml(t, G) {
+  const w = G.w(t.w), h = G.h(t.h), big = t.w >= 2 || t.h >= 2, v = S.values;
+  let inner = '', cls = 'tile ' + t.type;
+  const label = `<div class="lb">${esc(t.label || '')}</div>`;
+  switch (t.type) {
+    case 'value': {
+      const raw = v[t.state];
+      const txt = raw == null ? '–' : fmt(raw, t.decimals ?? -1, t.unit, t.map);
+      const numeric = toNum(raw) !== null && !t.map;
+      const pos = t.w >= 2 ? `right:10px;top:${h / 2 - (numeric && t.h >= 2 ? 30 : 20)}px` : `left:10px;top:${h / 2 - 18}px`;
+      inner = `<div class="ic ${big ? '' : 's'}">${ico(t.icon)}</div><div class="va ${numeric && t.h >= 2 ? 'big' : ''}" style="${pos}">${esc(txt)}</div>${label}`;
+      break;
+    }
+    case 'switch': {
+      const raw = v[t.state], on = t.onValue ? raw === t.onValue : isTrue(raw);
+      if (on) cls += ' on';
+      const st = raw == null ? '–' : t.map ? fmt(raw, -1, '', t.map) : on ? 'An' : 'Aus';
+      inner = `<div class="ic">${ico(t.icon)}</div><div class="st">${esc(st)}</div>${label}`;
+      break;
+    }
+    case 'button': {
+      if (t.fb) { const raw = v[t.fb]; if (t.fbValue ? raw === t.fbValue : isTrue(raw)) cls += ' on'; }
+      inner = `<div class="ic">${ico(t.icon)}</div>${label}`;
+      break;
+    }
+    case 'thermostat': {
+      const dec = t.decimals ?? 1, unit = t.unit ?? '°C';
+      const ist = v[t.state] == null ? '–' : fmt(v[t.state], dec, unit), soll = v[t.target] == null ? '–' : fmt(v[t.target], dec, unit);
+      const bs = t.h >= 2 ? 64 : 46, big2 = t.h >= 2 && t.w >= 2;
+      inner = `<div class="th-top">${ico(t.icon)}<span>${esc(t.label || '')}</span><span class="ist" style="font-size:${t.h >= 2 ? 28 : 20}px">${esc(ist)}</span></div>
+        <div class="th-btn" data-th="-1" style="left:10px;width:${bs}px;height:${bs - 8}px">${ico('minus')}</div>
+        <div class="th-btn" data-th="1" style="right:10px;width:${bs}px;height:${bs - 8}px">${ico('plus')}</div>
+        ${t.h >= 2 ? `<div class="th-cap" style="bottom:${big2 ? 72 : 52}px">Soll</div>` : ''}
+        <div class="th-soll" style="font-size:${big2 ? 48 : 28}px;line-height:${big2 ? 56 : 36}px">${esc(soll)}</div>`;
+      break;
+    }
+    case 'clock': {
+      const d = new Date(), hm = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+      const dt = d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+      if (t.bg) cls += ' bgon';
+      const fs = h >= 90 ? 48 : 28;
+      inner = t.w >= 3
+        ? `<div class="va" style="left:14px;top:${h / 2 - fs * .65}px;font-size:${fs}px">${hm}</div><div style="position:absolute;right:14px;top:${h / 2 - 13}px;font-size:20px;opacity:.75">${dt}</div>`
+        : `<div class="va" style="left:0;right:0;text-align:center;top:${h / 2 - fs * .75 - 12}px;font-size:${fs}px">${hm}</div><div style="position:absolute;left:0;right:0;bottom:8px;text-align:center;font-size:20px;opacity:.75">${dt}</div>`;
+      break;
+    }
+    case 'text':
+      inner = `<div class="tx" style="font-size:${big ? 20 : 16}px">${esc(t.text || '')}</div>`;
+      break;
+  }
+  const bg = t.color && !cls.includes(' on') ? `background:${t.color};` : (t.bg && (t.type === 'clock' || t.type === 'text') ? 'background:#262a33;' : '');
+  return `<div class="${cls}" style="left:${G.x(t.col)}px;top:${G.y(t.row)}px;width:${w}px;height:${h}px;${bg}">${inner}<div class="rs"></div></div>`;
+}
+
+function renderPreview() {
+  if (!S.layout || S.tab !== 'designer') return;
+  const pv = $('#pv'), G = geo(), p = curPage(), acc = S.layout.theme?.accent || '#7ac143';
+  pv.style.setProperty('--acc', acc);
+  let html = `<div class="pvh"><span class="ti">${esc(p.title || '')}</span>${S.layout.pages.length > 1 ? `<span class="dots">${S.layout.pages.map((_, i) => `<i class="${i === S.page ? 'a' : ''}"></i>`).join('')}</span>` : ''}
+    <span class="hi">${ico(S.status?.adapter ? 'link-variant' : 'link-variant-off')}${ico('wifi-strength-4')}</span><span>${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</span></div>`;
+  const occ = occupied(p.tiles, -1);
+  for (let r = 0; r < G.rows; r++) for (let c = 0; c < G.cols; c++)
+    if (occ[r][c] < 0) html += `<div class="cell" data-c="${c}" data-r="${r}" style="left:${G.x(c)}px;top:${G.y(r)}px;width:${G.cw}px;height:${G.ch}px"></div>`;
+  html += p.tiles.map(t => tileHtml(t, G)).join('');
+  pv.innerHTML = html;
+  const els = pv.querySelectorAll('.tile');
+  els.forEach((el, i) => { if (i === S.tile) el.classList.add('sel'); el.dataset.i = i; });
+  pv.querySelectorAll('.cell').forEach(c => c.onclick = () => addTile(+c.dataset.c, +c.dataset.r));
+}
+
+function addTile(col, row) {
+  const p = curPage();
+  p.tiles.push({ type: 'switch', col, row, w: 1, h: 1, label: 'Neu', icon: 'lightbulb', state: '' });
+  S.tile = p.tiles.length - 1;
+  renderPreview(); renderProps(); setDirty();
+}
+
+// Ziehen und Größe ändern
+(function dragInit() {
+  const pv = $('#pv');
+  let drag = null;
+  pv.addEventListener('pointerdown', e => {
+    const el = e.target.closest('.tile'); if (!el) return;
+    const i = +el.dataset.i, t = curPage().tiles[i];
+    if (e.target.closest('.th-btn')) {   // Thermostat-Tasten in der Vorschau bedienen
+      const dir = +e.target.closest('.th-btn').dataset.th, cur = toNum(S.values[t.target]) ?? 20, st = t.step ?? .5;
+      const nv = Math.min(t.max ?? 30, Math.max(t.min ?? 5, Math.round((cur + dir * st) / st) * st));
+      wsSend({ t: 'set', id: t.target, val: String(+nv.toFixed(2)) });
+      return;
+    }
+    if (S.tile !== i) { S.tile = i; renderPreview(); renderProps(); }
+    const rect = pv.getBoundingClientRect(), sc = rect.width / PV.W;
+    drag = { i, mode: e.target.classList.contains('rs') ? 'size' : 'move', x0: e.clientX, y0: e.clientY, sc, t0: { ...t }, moved: false };
+    pv.setPointerCapture(e.pointerId);
+  });
+  pv.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const G = geo(), t = curPage().tiles[drag.i];
+    const dx = (e.clientX - drag.x0) / drag.sc, dy = (e.clientY - drag.y0) / drag.sc;
+    if (Math.abs(dx) + Math.abs(dy) > 6) drag.moved = true;
+    let n = { ...drag.t0 };
+    if (drag.mode === 'move') { n.col = drag.t0.col + Math.round(dx / (G.cw + PV.GAP)); n.row = drag.t0.row + Math.round(dy / (G.ch + PV.GAP)); }
+    else { n.w = Math.max(1, drag.t0.w + Math.round(dx / (G.cw + PV.GAP))); n.h = Math.max(1, drag.t0.h + Math.round(dy / (G.ch + PV.GAP))); }
+    if ((n.col !== t.col || n.row !== t.row || n.w !== t.w || n.h !== t.h) && fits(curPage().tiles, drag.i, n.col, n.row, n.w, n.h)) {
+      Object.assign(t, { col: n.col, row: n.row, w: n.w, h: n.h }); renderPreview(); setDirty();
+    }
+  });
+  const end = () => { drag = null; };
+  pv.addEventListener('pointerup', end); pv.addEventListener('pointercancel', end);
+})();
+
+function field(key, label, opt = {}) {
+  const t = curPage().tiles[S.tile], v = t[key] ?? '';
+  const hint = opt.hint ? `<div class="hint">${opt.hint}</div>` : '';
+  if (opt.type === 'check') return `<label class="chk"><input type="checkbox" data-k="${key}" ${v ? 'checked' : ''}> ${label}</label>`;
+  if (opt.options) return `<label>${label}<select data-k="${key}">${Object.entries(opt.options).map(([k, n]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
+  return `<label>${label}<input data-k="${key}" ${opt.num ? 'type="number" step="any"' : ''} value="${esc(v)}" placeholder="${esc(opt.ph || '')}"></label>${hint}`;
+}
+function renderProps() {
+  const box = $('#props'), p = curPage();
+  if (S.tile < 0 || !p.tiles[S.tile]) {
+    S.tile = -1;
+    box.innerHTML = `<h3>Seite</h3>
+      <label>Titel<input id="pTitle" value="${esc(p.title || '')}"></label>
+      <label>Icon</label><div class="icsel">${ico(p.icon)}<button class="small ghost" id="pIcon">${esc(p.icon || 'wählen')}</button></div>
+      <p class="muted small" style="margin-top:14px">${p.tiles.length} Kacheln. Kachel anklicken zum Bearbeiten.</p>
+      <button class="small ghost danger" id="pDel" ${S.layout.pages.length < 2 ? 'disabled' : ''}>Seite löschen</button>`;
+    $('#pTitle').oninput = e => { p.title = e.target.value; renderPageList(); renderPreview(); setDirty(); };
+    $('#pIcon').onclick = () => pickIcon(n => { p.icon = n; renderDesigner(); });
+    $('#pDel').onclick = () => { if (confirm('Seite „' + (p.title || '') + '“ löschen?')) { S.layout.pages.splice(S.page, 1); S.page = Math.max(0, S.page - 1); renderDesigner(); } };
+    return;
+  }
+  const t = p.tiles[S.tile];
+  let h = `<h3>Kachel</h3>${field('type', 'Typ', { options: TYPES })}`;
+  if (!['clock', 'text'].includes(t.type)) h += field('label', 'Beschriftung') + `<label>Icon</label><div class="icsel">${ico(t.icon)}<button class="small ghost" id="tIcon">${esc(t.icon || 'wählen')}</button><button class="small ghost" id="tIconX">kein</button></div>`;
+  const ID = 'ioBroker-ID, z. B. 0_userdata.0.licht';
+  switch (t.type) {
+    case 'value': h += field('state', 'Datenpunkt', { ph: ID }) + field('unit', 'Einheit', { ph: '°C, %, W …' }) + field('decimals', 'Nachkommastellen', { num: 1, ph: 'wie geliefert' }) +
+      field('map', 'Textzuordnung', { ph: 'true=Offen;false=Zu', hint: 'Optional: Werte durch Texte ersetzen, Paare mit ; trennen' }); break;
+    case 'switch': h += field('state', 'Datenpunkt', { ph: ID }) + field('onValue', 'Wert für „an“', { ph: 'true' }) + field('offValue', 'Wert für „aus“', { ph: 'false' }) +
+      field('map', 'Statustext', { ph: 'true=An;false=Aus' }); break;
+    case 'button': h += field('state', 'Datenpunkt', { ph: ID }) + field('value', 'Gesendeter Wert', { ph: 'true' }) +
+      field('fb', 'Rückmeldung (optional)', { ph: 'ID, die „aktiv“ anzeigt' }) + field('fbValue', 'Aktiv bei Wert', { ph: 'true' }); break;
+    case 'thermostat': h += field('state', 'Ist-Temperatur', { ph: ID }) + field('target', 'Soll-Temperatur', { ph: ID }) +
+      `<div class="row2">${field('step', 'Schritt', { num: 1, ph: '0.5' })}${field('decimals', 'Nachkomma', { num: 1, ph: '1' })}</div>
+       <div class="row2">${field('min', 'Minimum', { num: 1, ph: '5' })}${field('max', 'Maximum', { num: 1, ph: '30' })}</div>` + field('unit', 'Einheit', { ph: '°C' }); break;
+    case 'clock': h += field('bg', 'mit Hintergrund', { type: 'check' }); break;
+    case 'text': h += field('text', 'Text') + field('bg', 'mit Hintergrund', { type: 'check' }); break;
+  }
+  if (!['clock', 'text'].includes(t.type)) h += `<label>Hintergrundfarbe<div class="row"><input type="color" id="tColor" value="${t.color || '#262a33'}"><button class="small ghost" id="tColorX">Standard</button></div></label>`;
+  h += `<p class="muted small">Position Spalte ${t.col + 1}, Zeile ${t.row + 1} · Größe ${t.w}×${t.h}</p>
+    <div class="btnrow"><button class="small ghost" id="tDup">Duplizieren</button><button class="small ghost danger" id="tDel">Löschen</button><button class="small ghost" id="tDesel">Fertig</button></div>`;
+  box.innerHTML = h;
+  box.querySelectorAll('[data-k]').forEach(inp => {
+    const k = inp.dataset.k;
+    const upd = () => {
+      let v = inp.type === 'checkbox' ? inp.checked : inp.value;
+      if (inp.type === 'number') v = inp.value === '' ? undefined : +inp.value;
+      if (v === '' || v === undefined || v === false) delete t[k]; else t[k] = v;
+      if (k === 'type') renderProps();
+      renderPreview(); setDirty();
+    };
+    inp.oninput = upd; inp.onchange = upd;
+  });
+  const q = s => box.querySelector(s);
+  if (q('#tIcon')) q('#tIcon').onclick = () => pickIcon(n => { t.icon = n; renderProps(); renderPreview(); setDirty(); });
+  if (q('#tIconX')) q('#tIconX').onclick = () => { delete t.icon; renderProps(); renderPreview(); setDirty(); };
+  if (q('#tColor')) { q('#tColor').oninput = e => { t.color = e.target.value; renderPreview(); setDirty(); }; q('#tColorX').onclick = () => { delete t.color; renderProps(); renderPreview(); setDirty(); }; }
+  q('#tDel').onclick = () => { p.tiles.splice(S.tile, 1); S.tile = -1; renderPreview(); renderProps(); setDirty(); };
+  q('#tDesel').onclick = () => { S.tile = -1; renderPreview(); renderProps(); };
+  q('#tDup').onclick = () => {
+    const G = geo();
+    for (let r = 0; r < G.rows; r++) for (let c = 0; c < G.cols; c++)
+      if (fits(p.tiles, -1, c, r, t.w, t.h)) { p.tiles.push({ ...t, col: c, row: r }); S.tile = p.tiles.length - 1; renderPreview(); renderProps(); setDirty(); return; }
+    alert('Kein freier Platz für eine Kopie auf dieser Seite.');
+  };
+}
+
+// Icon-Auswahl
+let iconCb = null;
+function pickIcon(cb) { iconCb = cb; $('#iconSearch').value = ''; drawIcons(); $('#iconPick').classList.remove('hidden'); $('#iconSearch').focus(); }
+function drawIcons() {
+  const q = $('#iconSearch').value.trim().toLowerCase();
+  $('#iconGrid').innerHTML = Object.keys(ICONS).filter(n => n.includes(q)).map(n => `<a data-n="${n}">${ico(n)}<span>${n}</span></a>`).join('');
+  $$('#iconGrid a').forEach(a => a.onclick = () => { $('#iconPick').classList.add('hidden'); iconCb && iconCb(a.dataset.n); });
+}
+$('#iconSearch').oninput = drawIcons;
+$('#iconClose').onclick = () => $('#iconPick').classList.add('hidden');
+$('#iconPick').onclick = e => { if (e.target.id === 'iconPick') $('#iconPick').classList.add('hidden'); };
+
+$('#saveBtn').onclick = async () => {
+  $('#saveBtn').disabled = true;
+  try {
+    const r = await api('/api/layout', { json: S.layout });
+    await loadLayout();
+    setTimeout(refreshShot, 800);
+  } catch (e) { alert('Speichern fehlgeschlagen: ' + e.message); setDirty(); }
+};
+$('#discardBtn').onclick = () => { S.layout = JSON.parse(S.saved); S.tile = -1; renderDesigner(); };
+$('#exportBtn').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(S.layout, null, 1)], { type: 'application/json' }));
+  a.download = (S.status?.hostname || 'wandpanel') + '-layout.json'; a.click();
+};
+$('#importBtn').onclick = () => $('#importFile').click();
+$('#importFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { const j = JSON.parse(await f.text()); if (!Array.isArray(j.pages)) throw new Error('pages fehlt'); j.grid = j.grid || { cols: 4, rows: 4 }; S.layout = j; S.page = 0; S.tile = -1; renderDesigner(); }
+  catch (x) { alert('Datei ungültig: ' + x.message); }
+  e.target.value = '';
+};
+window.addEventListener('beforeunload', e => { if (S.layout && JSON.stringify(S.layout) !== S.saved) { e.preventDefault(); e.returnValue = ''; } });
+
+async function loadLayout() {
+  const l = await api('/api/layout');
+  S.saved = JSON.stringify(l);
+  S.layout = JSON.parse(S.saved);
+  renderDesigner(); renderValues(); renderPageBtns();
+}
+
+// ---------------- Einstellungen ----------------
+const SET_FIELDS = ['name', 'hostname', 'ssid', 'ntp', 'tz', 'webUser', 'brightness', 'dimBrightness', 'dimAfter', 'offAfter', 'homeAfter', 'rotation', 'decimalComma', 'relays', 'relayInvert'];
+async function loadSettings() {
+  try {
+    const s = S.settings = await api('/api/settings');
+    for (const k of SET_FIELDS) { const el = $('#s_' + k); if (!el) continue; if (el.type === 'checkbox') el.checked = !!s[k]; else el.value = s[k] ?? ''; }
+    $('#s_hostname').placeholder = s.hostnameDefault;
+    $('#s_wifiPass').value = ''; $('#s_webPass').value = ''; $('#s_apiKey').value = '';
+    $('#webPassInfo').textContent = s.webPassSet ? 'Ein Passwort ist gesetzt. Leer lassen = unverändert, ein Leerzeichen = Passwort entfernen.' : 'Kein Passwort gesetzt – die Oberfläche ist im Netz frei erreichbar.';
+    $('#apiKeyInfo').textContent = s.apiKeySet ? 'Ein Schlüssel ist gesetzt. Ein Leerzeichen eintragen = Schlüssel entfernen.' : 'Kein Schlüssel gesetzt – der Adapter verbindet sich ohne.';
+    $('#userBox').classList.toggle('hidden', !s.webPassSet);
+    $('#userName').textContent = s.webUser;
+    ['brightness', 'dimBrightness'].forEach(k => $('#v_' + k).textContent = $('#s_' + k).value + ' %');
+  } catch (e) { $('#setMsg').textContent = 'Laden fehlgeschlagen: ' + e.message; }
+}
+['brightness', 'dimBrightness'].forEach(k => $('#s_' + k).oninput = e => $('#v_' + k).textContent = e.target.value + ' %');
+$('#genKey').onclick = () => { const a = new Uint8Array(12); crypto.getRandomValues(a); $('#s_apiKey').value = [...a].map(b => b.toString(16).padStart(2, '0')).join(''); };
+$('#scanBtn').onclick = async () => {
+  $('#scanBtn').disabled = true; $('#scanRes').textContent = 'suche …';
+  try {
+    const l = (await api('/api/wifi/scan')).sort((a, b) => b.rssi - a.rssi);
+    $('#scanRes').innerHTML = l.map(n => `<a data-s="${esc(n.ssid)}">${esc(n.ssid)} <span class="muted">${n.rssi} dBm${n.open ? ', offen' : ''}</span></a>`).join('') || 'keine Netze gefunden';
+    $$('#scanRes a').forEach(a => a.onclick = () => { $('#s_ssid').value = a.dataset.s; $('#s_wifiPass').focus(); });
+  } catch (e) { $('#scanRes').textContent = 'Fehler: ' + e.message; }
+  $('#scanBtn').disabled = false;
+};
+$('#setSave').onclick = async () => {
+  const o = {};
+  for (const k of SET_FIELDS) { const el = $('#s_' + k); if (!el) continue; o[k] = el.type === 'checkbox' ? el.checked : (el.type === 'number' || el.type === 'range' || el.tagName === 'SELECT') ? +el.value : el.value; }
+  for (const k of ['wifiPass', 'webPass', 'apiKey']) { const v = $('#s_' + k).value; if (v !== '') o[k] = v.trim() === '' ? '' : v; }
+  try {
+    const r = await api('/api/settings', { json: o });
+    $('#setMsg').innerHTML = '<span class="ok">Gespeichert.</span>' + (r.reconnect ? ' WLAN verbindet neu – die Seite ist evtl. kurz nicht erreichbar.' : '');
+    if (o.webPass !== undefined && o.webPass !== '') setTimeout(() => location.reload(), 600);
+    else loadSettings();
+  } catch (e) { $('#setMsg').innerHTML = '<span class="err">Fehler: ' + esc(e.message) + '</span>'; }
+};
+$('#logout').onclick = () => {
+  const x = new XMLHttpRequest(); x.open('GET', '/api/status', true, 'abmelden', 'x' + Date.now());
+  x.onloadend = () => location.reload(); x.send();
+};
+
+// ---------------- System ----------------
+$('#fwBtn').onclick = () => {
+  const f = $('#fwFile').files[0]; if (!f) return alert('Bitte zuerst eine .bin-Datei wählen.');
+  const fd = new FormData(); fd.append('fw', f, f.name);
+  const x = new XMLHttpRequest();
+  x.open('POST', '/api/update'); x.setRequestHeader('X-File-Size', f.size);
+  $('#fwBar').classList.remove('hidden'); $('#fwBtn').disabled = true; $('#fwMsg').textContent = 'wird hochgeladen …';
+  x.upload.onprogress = e => { $('#fwBar i').style.width = (e.loaded / e.total * 100) + '%'; };
+  x.onload = () => {
+    if (x.status === 200) { $('#fwMsg').innerHTML = '<span class="ok">Update erfolgreich – Panel startet neu …</span>'; setTimeout(() => location.reload(), 9000); }
+    else { let m = x.responseText; try { m = JSON.parse(m).error; } catch (e) {} $('#fwMsg').innerHTML = '<span class="err">' + esc(m) + '</span>'; $('#fwBtn').disabled = false; }
+  };
+  x.onerror = () => { $('#fwMsg').innerHTML = '<span class="err">Verbindung abgebrochen</span>'; $('#fwBtn').disabled = false; };
+  x.send(fd);
+};
+$('#restartBtn').onclick = async () => { if (!confirm('Panel neu starten?')) return; await api('/api/restart', { method: 'POST' }); setTimeout(() => location.reload(), 7000); };
+$('#resetLayoutBtn').onclick = async () => { if (!confirm('Alle Seiten durch die Vorgabe ersetzen?')) return; await api('/api/layout/reset', { method: 'POST' }); await loadLayout(); };
+
+// ---------------- Start ----------------
+(async function init() {
+  showTab(location.hash.slice(1) || 'overview');
+  try { S.settings = await api('/api/settings'); $('#userBox').classList.toggle('hidden', !S.settings.webPassSet); $('#userName').textContent = S.settings.webUser; } catch (e) {}
+  await pollStatus();
+  try { await loadLayout(); } catch (e) {}
+  wsConnect();
+  setInterval(pollStatus, 3000);
+  setInterval(() => { if (S.tab === 'designer' && !$('#props').contains(document.activeElement)) renderPreview(); }, 30000);
+  refreshShot();
+})();

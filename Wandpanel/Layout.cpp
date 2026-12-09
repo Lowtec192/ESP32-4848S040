@@ -1,0 +1,152 @@
+#include "Layout.h"
+#include "config.h"
+#include <FFat.h>
+#include <set>
+
+namespace Layout {
+
+static JsonDocument layoutDoc;
+static uint32_t rev = 1;
+static bool fsMounted = false;
+
+// Vorgabe: die drei Seiten aus dem alten HASPmota-Panel
+static const char DEFAULT_LAYOUT[] PROGMEM = R"JSON({
+"v":1,"grid":{"cols":4,"rows":4},"theme":{"accent":"#7ac143"},
+"pages":[
+ {"title":"Zuhause","icon":"home","tiles":[
+  {"type":"clock","col":0,"row":0,"w":4,"h":1},
+  {"type":"button","col":0,"row":1,"w":2,"h":2,"label":"Licht alles aus","icon":"lightbulb-group-off","state":"0_userdata.0.Zentral.Beleuchtung.Zentral_Aus","value":"true"},
+  {"type":"switch","col":2,"row":1,"w":2,"h":2,"label":"Anwesenheit","icon":"home-account","state":"0_userdata.0.Zentral.Anwesend_Abwesend","map":"true=Anwesend;false=Abwesend"},
+  {"type":"text","col":0,"row":3,"w":4,"h":1,"text":"Wischen für Heizung und Saugroboter"}
+ ]},
+ {"title":"Heizung","icon":"radiator","tiles":[
+  {"type":"thermostat","col":0,"row":0,"w":4,"h":2,"label":"Schlafzimmer","icon":"bed","state":"zigbee.0.c09b9efffe227af8.local_temperature","target":"0_userdata.0.heizung.schlafzimmer.sollTemp","unit":"°C","decimals":1,"step":0.5,"min":4,"max":30},
+  {"type":"thermostat","col":0,"row":2,"w":4,"h":2,"label":"Wohnzimmer","icon":"sofa","state":"zigbee.0.44e2f8fffe3433bf.local_temperature","target":"0_userdata.0.heizung.wohnzimmer.sollTemp","unit":"°C","decimals":1,"step":0.5,"min":4,"max":30}
+ ]},
+ {"title":"Saugroboter","icon":"robot-vacuum","tiles":[
+  {"type":"value","col":0,"row":0,"w":2,"h":1,"label":"Akku","icon":"battery","state":"ecovacs-deebot.0.info.battery","unit":"%"},
+  {"type":"value","col":2,"row":0,"w":2,"h":1,"label":"Status","icon":"robot-vacuum","state":"ecovacs-deebot.0.info.cleanstatus"},
+  {"type":"button","col":0,"row":1,"w":1,"h":1,"label":"Saugen","icon":"play","state":"ecovacs-deebot.0.control.clean","value":"true"},
+  {"type":"button","col":1,"row":1,"w":1,"h":1,"label":"Pause","icon":"pause","state":"ecovacs-deebot.0.control.pause","value":"true"},
+  {"type":"button","col":2,"row":1,"w":1,"h":1,"label":"Stop","icon":"stop","state":"ecovacs-deebot.0.control.stop","value":"true"},
+  {"type":"button","col":3,"row":1,"w":1,"h":1,"label":"Laden","icon":"battery-charging","state":"ecovacs-deebot.0.control.charge","value":"true"},
+  {"type":"button","col":0,"row":2,"w":1,"h":1,"label":"Kante","icon":"chevron-right","state":"ecovacs-deebot.0.control.edge","value":"true"},
+  {"type":"button","col":1,"row":2,"w":1,"h":1,"label":"Spot","icon":"target","state":"ecovacs-deebot.0.control.spot","value":"true"},
+  {"type":"value","col":0,"row":3,"w":1,"h":1,"label":"Filter","icon":"air-filter","state":"ecovacs-deebot.0.consumable.filter","unit":"%"},
+  {"type":"value","col":1,"row":3,"w":1,"h":1,"label":"Bürste","icon":"broom","state":"ecovacs-deebot.0.consumable.main_brush","unit":"%"},
+  {"type":"value","col":2,"row":3,"w":1,"h":1,"label":"Seitenbürste","icon":"broom","state":"ecovacs-deebot.0.consumable.side_brush","unit":"%"}
+ ]}
+]})JSON";
+
+static const char *TYPES[] = {"value", "switch", "button", "thermostat", "clock", "text"};
+
+static bool knownType(const char *t) {
+  if (!t) return false;
+  for (auto k : TYPES)
+    if (!strcmp(k, t)) return true;
+  return false;
+}
+
+// Prüft und normalisiert ein Layout; err enthält bei Fehler eine Meldung
+static bool validate(JsonDocument &d, String &err) {
+  if (!d["pages"].is<JsonArray>()) { err = "pages fehlt"; return false; }
+  int cols = d["grid"]["cols"] | 4, rows = d["grid"]["rows"] | 4;
+  if (cols < 2 || cols > 6 || rows < 2 || rows > 6) { err = "Raster muss 2..6 Spalten/Zeilen haben"; return false; }
+  d["grid"]["cols"] = cols;
+  d["grid"]["rows"] = rows;
+  if (!d["theme"]["accent"].is<const char *>()) d["theme"]["accent"] = "#7ac143";
+  JsonArray pages = d["pages"];
+  if (pages.size() == 0) { err = "mindestens eine Seite nötig"; return false; }
+  if (pages.size() > 12) { err = "höchstens 12 Seiten"; return false; }
+  int pi = 0;
+  for (JsonObject p : pages) {
+    pi++;
+    if (!p["tiles"].is<JsonArray>()) p["tiles"].to<JsonArray>();
+    JsonArray tiles = p["tiles"];
+    if (tiles.size() > 36) { err = "Seite " + String(pi) + ": höchstens 36 Kacheln"; return false; }
+    for (JsonObject t : tiles) {
+      if (!knownType(t["type"])) { err = "Seite " + String(pi) + ": unbekannter Kacheltyp"; return false; }
+      int c = t["col"] | 0, r = t["row"] | 0, w = t["w"] | 1, h = t["h"] | 1;
+      c = constrain(c, 0, cols - 1);
+      r = constrain(r, 0, rows - 1);
+      w = constrain(w, 1, cols - c);
+      h = constrain(h, 1, rows - r);
+      t["col"] = c; t["row"] = r; t["w"] = w; t["h"] = h;
+    }
+  }
+  return true;
+}
+
+static bool saveFile(const String &s) {
+  if (!fsMounted) return false;
+  File f = FFat.open(LAYOUT_FILE ".tmp", FILE_WRITE);
+  if (!f) return false;
+  size_t n = f.print(s);
+  f.close();
+  if (n != s.length()) return false;
+  FFat.remove(LAYOUT_FILE);
+  return FFat.rename(LAYOUT_FILE ".tmp", LAYOUT_FILE);
+}
+
+void resetToDefault() {
+  layoutDoc.clear();
+  deserializeJson(layoutDoc, DEFAULT_LAYOUT);
+  String err;
+  validate(layoutDoc, err);
+  rev++;
+}
+
+bool begin() {
+  fsMounted = FFat.begin(true);   // beim ersten Start formatieren
+  Serial.printf("[fs] FFat %s\n", fsMounted ? "bereit" : "FEHLER");
+  if (fsMounted && FFat.exists(LAYOUT_FILE)) {
+    File f = FFat.open(LAYOUT_FILE);
+    DeserializationError e = deserializeJson(layoutDoc, f);
+    f.close();
+    String err;
+    if (!e && validate(layoutDoc, err)) return true;
+    Serial.printf("[layout] Datei fehlerhaft (%s %s), nutze Vorgabe\n", e.c_str(), err.c_str());
+  }
+  resetToDefault();
+  return true;
+}
+
+JsonDocument &doc() { return layoutDoc; }
+
+String json() {
+  String s;
+  serializeJson(layoutDoc, s);
+  return s;
+}
+
+bool set(const String &json, String &err) {
+  JsonDocument d;
+  DeserializationError e = deserializeJson(d, json);
+  if (e) { err = String("JSON: ") + e.c_str(); return false; }
+  if (!validate(d, err)) return false;
+  String out;
+  serializeJson(d, out);
+  if (!saveFile(out)) { err = "Speichern fehlgeschlagen"; return false; }
+  layoutDoc = d;
+  rev++;
+  return true;
+}
+
+uint32_t revision() { return rev; }
+
+std::vector<String> ids() {
+  std::set<String> s;
+  for (JsonObject p : layoutDoc["pages"].as<JsonArray>())
+    for (JsonObject t : p["tiles"].as<JsonArray>())
+      for (const char *k : {"state", "target", "fb"}) {
+        const char *v = t[k];
+        if (v && *v && strncmp(v, "relay:", 6) != 0) s.insert(String(v));
+      }
+  return std::vector<String>(s.begin(), s.end());
+}
+
+bool fsOk() { return fsMounted; }
+size_t fsUsed() { return fsMounted ? FFat.usedBytes() : 0; }
+size_t fsTotal() { return fsMounted ? FFat.totalBytes() : 0; }
+
+}  // namespace Layout

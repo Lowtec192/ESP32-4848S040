@@ -1,0 +1,152 @@
+# Wandpanel
+
+Eigene Firmware für das **GUITION ESP32-4848S040** (4"-Touchpanel, 480 × 480, 86er-Dose). Die Oberfläche läuft mit LVGL 9, die Seiten entstehen im Designer der Web-Oberfläche. ioBroker wird über einen eigenen Adapter per WebSocket angebunden.
+
+Stand: **0.1.0 (Alpha)**, kompiliert, aber noch nicht auf echter Hardware getestet.
+
+Der passende ioBroker-Adapter liegt in [Lowtec192/IoBroker.ESP32-4848S040](https://github.com/Lowtec192/IoBroker.ESP32-4848S040). Fertige Firmware-Dateien gibt es unter [Releases](https://github.com/Lowtec192/ESP32-4848S040/releases).
+
+## Funktionen
+
+- Kachel-Seiten im Raster (2–6 Spalten/Zeilen), Wechsel per Wischen in der richtigen Richtung
+- Kacheltypen: **Wert**, **Schalter**, **Taster** (mit optionaler Rückmeldung), **Thermostat** (Ist/Soll mit − / +), **Uhr**, **Text**
+- 126 Material-Design-Icons, Schrift Source Sans 3 mit Umlauten
+- Web-Oberfläche im USB-Gate-Design: Übersicht, Seiten-Designer mit Live-Vorschau, Einstellungen, System
+- Bildschirmschoner (dimmen / aus), erste Berührung weckt nur auf, Rücksprung zur ersten Seite
+- WLAN-Einrichtung über einen eigenen Access Point mit QR-Code auf dem Display
+- Firmware-Update über die Web-Oberfläche
+- Relais der Relais-Variante als Datenpunkte `relay:1` bis `relay:3`
+- Bildschirmfoto über `/api/screen.bmp`
+
+## Arduino IDE
+
+**Boardverwalter:** esp32 von Espressif, getestet mit **3.3.8**
+
+**Bibliotheken** (Bibliotheksverwalter):
+
+| Bibliothek | getestet |
+|---|---|
+| lvgl | 9.6.0 |
+| GFX Library for Arduino (moononournation) | 1.7.0 |
+| WebSockets (Markus Sattler) | 2.7.3 |
+| ArduinoJson (Benoit Blanchon) | 7.4.2 |
+
+**Wichtig:** `extras/lv_conf.h` in den Bibliotheksordner kopieren, also **neben** den Ordner `lvgl`:
+
+```
+Arduino/libraries/lv_conf.h
+Arduino/libraries/lvgl/
+```
+
+**Board-Einstellungen:**
+
+| Einstellung | Wert |
+|---|---|
+| Board | ESP32S3 Dev Module |
+| Flash Size | 16MB (128Mb) |
+| Flash Mode | QIO 80MHz |
+| PSRAM | OPI PSRAM |
+| Partition Scheme | 16M Flash (3MB APP/9.9MB FATFS) |
+| USB CDC On Boot | Disabled |
+
+Hochgeladen wird über den CH340 (COM-Port). Bleibt der Upload hängen: BOOT halten, RESET kurz drücken, BOOT loslassen.
+
+## Erstes Flashen (ohne Arduino IDE)
+
+`Wandpanel-0.1.0-factory.bin` enthält Bootloader, Partitionstabelle und Firmware und wird an Adresse 0 geschrieben:
+
+```
+esptool --chip esp32s3 --port COM5 --baud 460800 write_flash 0x0 Wandpanel-0.1.0-factory.bin
+```
+
+Die alte Tasmota-Partitionierung wird dabei ersetzt. Das Dateisystem (FFat) wird beim ersten Start automatisch formatiert.
+
+Für spätere Updates reicht `Wandpanel-0.1.0.bin` über **System → Firmware-Update**.
+
+## Einrichtung
+
+1. Nach dem ersten Start zeigt das Panel „WLAN einrichten“ mit einem QR-Code.
+2. QR-Code scannen oder mit dem offenen WLAN `Wandpanel-xxxx` verbinden.
+3. Die Einrichtungsseite öffnet sich, sonst `http://192.168.4.1` aufrufen.
+4. Unter **Einstellungen → WLAN** suchen, Netz wählen, Passwort eintragen, speichern.
+5. Danach ist das Panel unter `http://wandpanel-xxxxxx.local` oder seiner IP erreichbar.
+
+Der Einrichtungs-AP startet nur, wenn seit dem Einschalten noch keine Verbindung zustande kam (kein WLAN eingetragen oder 20 s ohne Verbindung). Fällt das WLAN später aus, verbindet sich das Panel selbst neu.
+
+Als Vorgabe-Layout sind die drei Seiten aus dem alten HASPmota-Panel hinterlegt: Zuhause, Heizung und Saugroboter mit den bekannten ioBroker-IDs.
+
+## Schnittstellen
+
+Ist ein Passwort gesetzt, gilt Basic-Auth oder der Header `X-API-Key`.
+
+| Methode | Pfad | Zweck |
+|---|---|---|
+| GET | `/api/status` | Zustand, Systemwerte |
+| GET/POST | `/api/settings` | Einstellungen |
+| GET/POST | `/api/layout` | Seiten-Layout (JSON) |
+| POST | `/api/layout/reset` | Vorgabe-Layout |
+| GET/POST | `/api/values` | Werte lesen / setzen `{"id":"wert"}` |
+| POST | `/api/page` | `{"page":0}` |
+| POST | `/api/display` | `{"wake":true}`, `{"toast":"Text","ms":3000}`, `{"brightness":60}` |
+| POST | `/api/relay` | `{"relay":1,"on":true}` |
+| GET | `/api/screen.bmp` | Bildschirmfoto (blockiert das Panel ca. 1 s) |
+| POST | `/api/update` | Firmware (multipart) |
+| POST | `/api/restart` | Neustart |
+
+**mDNS:** `_http._tcp` mit TXT `device=wandpanel`, `version`, `ws=81`, `name`
+
+### WebSocket (Port 81) für den ioBroker-Adapter
+
+Der Client meldet sich zuerst an:
+
+```json
+{"t":"hello","role":"adapter","key":"<API-Schlüssel oder leer>"}
+```
+
+Das Panel antwortet mit `info` einschließlich der Liste aller verwendeten IDs:
+
+```json
+{"t":"info","device":"wandpanel","version":"0.1.0","name":"…","serial":"a1b2c3","rev":3,"page":0,"pages":3,"ids":["…"]}
+```
+
+| Richtung | Nachricht | Bedeutung |
+|---|---|---|
+| Adapter → Panel | `{"t":"vals","v":{"id":"wert",…}}` | Anfangswerte |
+| Adapter → Panel | `{"t":"val","id":"…","val":"…"}` | Wert geändert |
+| Panel → Adapter | `{"t":"set","id":"…","val":"…"}` | Bedienung am Panel → `setState` |
+| Panel → Adapter | `{"t":"ids","rev":4,"ids":[…]}` | Layout geändert → neu abonnieren |
+| Panel → Adapter | `{"t":"page","page":1}` | Seite gewechselt |
+| Adapter → Panel | `{"t":"page","page":1}`, `{"t":"wake"}`, `{"t":"toast","text":"…"}` | Steuerung |
+
+Werte werden immer als Text übertragen. Den Typ (Zahl/Bool) wandelt der Adapter anhand von `common.type` um.
+
+## Layout-Format
+
+```json
+{"v":1,"grid":{"cols":4,"rows":4},"theme":{"accent":"#7ac143"},
+ "pages":[{"title":"Zuhause","icon":"home","tiles":[
+   {"type":"switch","col":0,"row":0,"w":2,"h":1,"label":"Licht","icon":"lightbulb","state":"0_userdata.0.licht"}
+ ]}]}
+```
+
+| Typ | Felder |
+|---|---|
+| `value` | `state`, `unit`, `decimals`, `map` („true=Offen;false=Zu“) |
+| `switch` | `state`, `onValue`, `offValue`, `map` |
+| `button` | `state`, `value`, `fb`, `fbValue` |
+| `thermostat` | `state` (Ist), `target` (Soll), `step`, `min`, `max`, `decimals`, `unit` |
+| `clock` | `bg` |
+| `text` | `text`, `bg` |
+
+Alle Kacheln: `col`, `row`, `w`, `h`, `label`, `icon`, `color`.
+
+## Entwicklung
+
+- GitHub Actions kompiliert bei jedem Push und legt ein Release an, sobald sich `FW_VERSION` in `config.h` ändert
+
+- `web/` ändern, danach `python3 tools/build_web.py` ausführen (erzeugt `Wandpanel/WebAssets.h`)
+- Icons in `tools/icons.txt` ergänzen, danach `python3 tools/make_fonts.py` ausführen (braucht Node.js und `npm i lv_font_conv @mdi/font @mdi/js @fontsource/source-sans-3` in `tools/`)
+
+## Lizenzen
+
+Material Design Icons: Apache 2.0 · Source Sans 3: SIL Open Font License 1.1

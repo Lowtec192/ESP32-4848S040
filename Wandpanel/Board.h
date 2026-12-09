@@ -1,0 +1,24 @@
+#pragma once
+#include <Arduino.h>
+#include <Arduino_GFX_Library.h>
+
+// Hardwarezugriff: Display, Touch, Hintergrundbeleuchtung, Relais
+namespace Board {
+  extern Arduino_RGB_Display *gfx;
+
+  bool begin();                         // Display + Touch + Backlight
+  void setRotation(uint8_t r);          // 0..3
+  void setBacklight(uint8_t pct);       // 0..100
+  uint8_t backlight();
+
+  bool touchOk();
+  bool touchRead(int16_t &x, int16_t &y);   // true = gedrückt, Koordinaten bereits gedreht
+
+  void relaysBegin();
+  void relaySet(uint8_t i, bool on);    // i = 0..RELAY_COUNT-1
+  bool relayGet(uint8_t i);
+
+  // Bildschirminhalt als 16-Bit-BMP (so gedreht wie angezeigt)
+  size_t screenshotSize();
+  void screenshotWrite(Print &out);
+}

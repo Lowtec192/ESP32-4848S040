@@ -1,0 +1,13 @@
+home home-outline lightbulb lightbulb-outline lightbulb-group lightbulb-group-off lamp ceiling-light led-strip-variant
+power power-plug power-socket-de toggle-switch toggle-switch-off-outline
+thermometer radiator radiator-off fire snowflake water water-percent water-boiler fan air-conditioner air-filter
+weather-sunny weather-night weather-partly-cloudy weather-rainy weather-windy
+solar-power solar-panel flash lightning-bolt transmission-tower battery battery-charging battery-50 ev-station car-electric car
+garage garage-open door door-open window-closed window-open blinds blinds-open lock lock-open shield-home cctv
+bell bell-ring doorbell alarm-light account account-off account-group home-account
+robot-vacuum washing-machine dishwasher tumble-dryer stove fridge coffee-maker television speaker music
+play pause stop skip-next skip-previous volume-high volume-off
+wifi wifi-off wifi-strength-1 wifi-strength-2 wifi-strength-3 wifi-strength-4 lan-connect lan-disconnect server printer-3d
+gauge chart-line information alert alert-circle check close plus minus chevron-left chevron-right chevron-up chevron-down
+cog clock-outline calendar trash-can leaf flower sprinkler pool sofa bed silverware-fork-knife shower desk monitor cellphone
+timer-outline arrow-up arrow-down home-export-outline home-import-outline broom map-marker target link-variant link-variant-off

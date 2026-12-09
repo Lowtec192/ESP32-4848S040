@@ -1,0 +1,201 @@
+#include "Board.h"
+#include "config.h"
+#include "Settings.h"
+#include <Wire.h>
+
+namespace Board {
+
+// ---------------- Display ----------------
+static Arduino_DataBus *bus = new Arduino_SWSPI(
+    GFX_NOT_DEFINED /* DC */, PIN_LCD_CS, PIN_LCD_SCK, PIN_LCD_MOSI, GFX_NOT_DEFINED /* MISO */);
+
+static Arduino_ESP32RGBPanel *rgbpanel = new Arduino_ESP32RGBPanel(
+    PIN_LCD_DE, PIN_LCD_VSYNC, PIN_LCD_HSYNC, PIN_LCD_PCLK,
+    11 /* R0 */, 12 /* R1 */, 13 /* R2 */, 14 /* R3 */, 0 /* R4 */,
+    8 /* G0 */, 20 /* G1 */, 3 /* G2 */, 46 /* G3 */, 9 /* G4 */, 10 /* G5 */,
+    4 /* B0 */, 5 /* B1 */, 6 /* B2 */, 7 /* B3 */, 15 /* B4 */,
+    1 /* hsync_polarity */, 10 /* hsync_front_porch */, 8 /* hsync_pulse_width */, 50 /* hsync_back_porch */,
+    1 /* vsync_polarity */, 10 /* vsync_front_porch */, 8 /* vsync_pulse_width */, 20 /* vsync_back_porch */,
+    0 /* pclk_active_neg */, 12000000 /* prefer_speed */, false /* useBigEndian */,
+    0 /* de_idle_high */, 0 /* pclk_idle_high */, 0 /* bounce_buffer_size_px */);
+
+Arduino_RGB_Display *gfx = new Arduino_RGB_Display(
+    SCREEN_W, SCREEN_H, rgbpanel, 0 /* rotation */, true /* auto_flush */,
+    bus, GFX_NOT_DEFINED /* RST */, st7701_type9_init_operations, sizeof(st7701_type9_init_operations));
+
+static uint8_t blPct = 0;
+static uint8_t rot = 0;
+static bool touchFound = false;
+
+void setBacklight(uint8_t pct) {
+  if (pct > 100) pct = 100;
+  blPct = pct;
+  // leicht quadratische Kennlinie, wirkt fürs Auge gleichmäßiger
+  uint32_t duty = (uint32_t)pct * pct * 1023 / 10000;
+  if (pct > 0 && duty == 0) duty = 1;
+  ledcWrite(PIN_BL, duty);
+}
+
+uint8_t backlight() { return blPct; }
+
+void setRotation(uint8_t r) {
+  rot = r & 3;
+  gfx->setRotation(rot);
+}
+
+// ---------------- Touch GT911 ----------------
+static bool gtRead(uint16_t reg, uint8_t *buf, uint8_t len) {
+  Wire.beginTransmission(TOUCH_ADDR);
+  Wire.write(reg >> 8);
+  Wire.write(reg & 0xFF);
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom((uint8_t)TOUCH_ADDR, len) != len) return false;
+  for (uint8_t i = 0; i < len; i++) buf[i] = Wire.read();
+  return true;
+}
+
+static void gtWrite(uint16_t reg, uint8_t val) {
+  Wire.beginTransmission(TOUCH_ADDR);
+  Wire.write(reg >> 8);
+  Wire.write(reg & 0xFF);
+  Wire.write(val);
+  Wire.endTransmission();
+}
+
+static uint16_t gtMaxX = SCREEN_W, gtMaxY = SCREEN_H;
+
+static void touchBegin() {
+  Wire.begin(PIN_TOUCH_SDA, PIN_TOUCH_SCL, 400000);
+  uint8_t id[4] = {0};
+  touchFound = gtRead(0x8140, id, 4);
+  if (touchFound) {
+    uint8_t res[4];
+    if (gtRead(0x8048, res, 4)) {   // im Chip hinterlegte Auflösung
+      uint16_t mx = res[0] | (res[1] << 8), my = res[2] | (res[3] << 8);
+      if (mx > 100 && mx < 2000) gtMaxX = mx;
+      if (my > 100 && my < 2000) gtMaxY = my;
+    }
+    Serial.printf("[touch] GT%c%c%c%c gefunden, %ux%u\n", id[0], id[1], id[2], id[3], gtMaxX, gtMaxY);
+  } else {
+    Serial.println("[touch] GT911 nicht gefunden");
+  }
+}
+
+bool touchOk() { return touchFound; }
+
+bool touchRead(int16_t &x, int16_t &y) {
+  static bool lastDown = false;
+  static int16_t lx = 0, ly = 0;
+  if (!touchFound) return false;
+  uint8_t st;
+  if (!gtRead(0x814E, &st, 1)) return lastDown;
+  if (!(st & 0x80)) {               // keine neuen Daten: letzten Zustand halten
+    x = lx; y = ly;
+    return lastDown;
+  }
+  uint8_t n = st & 0x0F;
+  bool down = false;
+  if (n > 0 && n <= 5) {
+    uint8_t p[8];
+    if (gtRead(0x814F, p, 8)) {
+      int32_t px = p[1] | (p[2] << 8);
+      int32_t py = p[3] | (p[4] << 8);
+      px = px * SCREEN_W / gtMaxX;
+      py = py * SCREEN_H / gtMaxY;
+      if (px >= SCREEN_W) px = SCREEN_W - 1;
+      if (py >= SCREEN_H) py = SCREEN_H - 1;
+      // physische Koordinaten -> logische (passend zu Arduino_GFX-Drehung)
+      switch (rot) {
+        case 1: lx = py; ly = SCREEN_W - 1 - px; break;
+        case 2: lx = SCREEN_W - 1 - px; ly = SCREEN_H - 1 - py; break;
+        case 3: lx = SCREEN_H - 1 - py; ly = px; break;
+        default: lx = px; ly = py;
+      }
+      down = true;
+    }
+  }
+  gtWrite(0x814E, 0);
+  lastDown = down;
+  x = lx; y = ly;
+  return down;
+}
+
+// ---------------- Start ----------------
+bool begin() {
+  ledcAttach(PIN_BL, 20000, 10);
+  ledcWrite(PIN_BL, 0);
+  if (!gfx->begin()) {
+    Serial.println("[gfx] begin fehlgeschlagen");
+    return false;
+  }
+  setRotation(settings.rotation);
+  gfx->fillScreen(RGB565_BLACK);
+  touchBegin();
+  return true;
+}
+
+// ---------------- Relais ----------------
+static bool relayState[RELAY_COUNT] = {false};
+
+void relaysBegin() {
+  if (!settings.relays) return;
+  for (int i = 0; i < RELAY_COUNT; i++) {
+    pinMode(RELAY_PINS[i], OUTPUT);
+    digitalWrite(RELAY_PINS[i], settings.relayInvert ? HIGH : LOW);
+  }
+}
+
+void relaySet(uint8_t i, bool on) {
+  if (!settings.relays || i >= RELAY_COUNT) return;
+  relayState[i] = on;
+  digitalWrite(RELAY_PINS[i], (on ^ settings.relayInvert) ? HIGH : LOW);
+}
+
+bool relayGet(uint8_t i) { return i < RELAY_COUNT && relayState[i]; }
+
+// ---------------- Screenshot ----------------
+// BMP mit BI_BITFIELDS (RGB565), Zeilen von unten nach oben
+static const uint32_t BMP_HDR = 14 + 40 + 12;
+
+size_t screenshotSize() { return BMP_HDR + (size_t)SCREEN_W * SCREEN_H * 2; }
+
+static void put16(uint8_t *b, uint16_t v) { b[0] = v; b[1] = v >> 8; }
+static void put32(uint8_t *b, uint32_t v) { b[0] = v; b[1] = v >> 8; b[2] = v >> 16; b[3] = v >> 24; }
+
+void screenshotWrite(Print &out) {
+  uint8_t h[BMP_HDR] = {0};
+  h[0] = 'B'; h[1] = 'M';
+  put32(h + 2, screenshotSize());
+  put32(h + 10, BMP_HDR);
+  put32(h + 14, 40);
+  put32(h + 18, SCREEN_W);
+  put32(h + 22, SCREEN_H);
+  put16(h + 26, 1);
+  put16(h + 28, 16);
+  put32(h + 30, 3);                 // BI_BITFIELDS
+  put32(h + 34, SCREEN_W * SCREEN_H * 2);
+  put32(h + 54, 0xF800);
+  put32(h + 58, 0x07E0);
+  put32(h + 62, 0x001F);
+  out.write(h, BMP_HDR);
+
+  uint16_t *fb = gfx->getFramebuffer();
+  uint16_t *line = (uint16_t *)malloc(SCREEN_W * 2);
+  if (!fb || !line) { free(line); return; }
+  for (int ly = SCREEN_H - 1; ly >= 0; ly--) {
+    for (int lx = 0; lx < SCREEN_W; lx++) {
+      int px, py;   // logisch -> physisch (Gegenstück zu touchRead)
+      switch (rot) {
+        case 1: px = SCREEN_W - 1 - ly; py = lx; break;
+        case 2: px = SCREEN_W - 1 - lx; py = SCREEN_H - 1 - ly; break;
+        case 3: px = ly; py = SCREEN_H - 1 - lx; break;
+        default: px = lx; py = ly;
+      }
+      line[lx] = fb[py * SCREEN_W + px];
+    }
+    out.write((uint8_t *)line, SCREEN_W * 2);
+  }
+  free(line);
+}
+
+}  // namespace Board

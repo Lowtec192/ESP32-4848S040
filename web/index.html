@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wandpanel</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script>try{var t=localStorage.getItem('wp-theme');if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
+</head>
+<body>
+<header id="hdr">
+  <div class="brand"><img src="/favicon.svg" alt=""><span class="bname" id="bName">WANDPANEL</span><span class="bhost" id="bHost"></span></div>
+  <nav id="nav">
+    <a data-tab="overview" class="active"><svg viewBox="0 0 24 24"><path d="M13,3V9H21V3M13,21H21V11H13M3,21H11V15H3M3,13H11V3H3V13Z"/></svg>Übersicht</a>
+    <a data-tab="designer"><svg viewBox="0 0 24 24"><path d="M3,3H11V11H3V3M13,3H21V11H13V3M3,13H11V21H3V13M18,13H16V16H13V18H16V21H18V18H21V16H18V13Z"/></svg>Designer</a>
+    <a data-tab="settings"><svg viewBox="0 0 24 24"><path d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>Einstellungen</a>
+    <a data-tab="system"><svg viewBox="0 0 24 24"><path d="M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z"/></svg>System</a>
+  </nav>
+  <div class="hright">
+    <button id="themeBtn" class="iconbtn" title="Hell/Dunkel umschalten"><svg viewBox="0 0 24 24"><path id="themeIcon" d=""/></svg></button>
+    <span id="userBox" class="user hidden"><span id="userName"></span> · <a id="logout">Abmelden</a></span>
+  </div>
+</header>
+
+<div id="layout">
+<aside id="side">
+  <div class="devbox">
+    <svg id="dev" viewBox="0 0 200 212">
+      <rect x="6" y="6" width="188" height="188" rx="14" class="frame"/>
+      <rect x="22" y="22" width="156" height="156" rx="3" fill="#000"/>
+      <image id="devShot" x="24" y="24" width="152" height="152" preserveAspectRatio="none"/>
+      <text x="100" y="105" text-anchor="middle" class="devhint" id="devHint">Klicken für Bild</text>
+      <g id="devDots"></g>
+    </svg>
+    <div class="devcap" id="devCap">Bild vom Panel · klicken zum Aktualisieren</div>
+  </div>
+  <div class="kpis" id="kpis"></div>
+  <div class="sys" id="sys"></div>
+</aside>
+
+<main id="main">
+  <div id="apBanner" class="banner hidden">Einrichtungsmodus: Bitte unter <b>Einstellungen → WLAN</b> das Heimnetz eintragen.</div>
+
+  <!-- Übersicht -->
+  <section id="tab-overview" class="tab">
+    <div class="grid2">
+      <div class="card">
+        <h3>Status</h3>
+        <table class="kv" id="statusTbl"></table>
+      </div>
+      <div class="card">
+        <h3>Seiten am Panel</h3>
+        <p class="muted">Seite direkt am Panel anzeigen:</p>
+        <div id="pageBtns" class="btnrow"></div>
+        <h3 style="margin-top:18px">Nachricht anzeigen</h3>
+        <div class="row"><input id="toastText" placeholder="Text für das Panel"><button id="toastBtn">Senden</button></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Datenpunkte <span class="muted small" id="valInfo"></span></h3>
+      <p class="muted small">Werte, die das Panel gerade kennt. Mit „Testwert“ kannst du einen Wert setzen, als käme er aus ioBroker – praktisch, solange der Adapter noch nicht läuft.</p>
+      <table class="list" id="valTbl"><thead><tr><th>ID</th><th>Wert</th><th style="width:260px">Testwert</th></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+
+  <!-- Designer -->
+  <section id="tab-designer" class="tab hidden">
+    <div class="designer">
+      <div class="card dpages">
+        <h3>Seiten</h3>
+        <ul id="pageList" class="plist"></ul>
+        <button id="addPage" class="small">+ Seite</button>
+        <h3 style="margin-top:16px">Raster</h3>
+        <div class="row2">
+          <label>Spalten<select id="gCols"></select></label>
+          <label>Zeilen<select id="gRows"></select></label>
+        </div>
+        <label>Akzentfarbe<input type="color" id="gAccent"></label>
+        <h3 style="margin-top:16px">Layout</h3>
+        <div class="btncol">
+          <button id="exportBtn" class="small ghost">Exportieren</button>
+          <button id="importBtn" class="small ghost">Importieren</button>
+          <input type="file" id="importFile" accept=".json,application/json" class="hidden">
+        </div>
+      </div>
+      <div class="dcenter">
+        <div class="dbar">
+          <span id="dirty" class="dirty hidden">ungespeicherte Änderungen</span>
+          <button id="discardBtn" class="ghost">Verwerfen</button>
+          <button id="saveBtn">Auf Panel speichern</button>
+        </div>
+        <div id="pv" class="pv"></div>
+        <p class="muted small">Leeres Feld anklicken = neue Kachel. Kachel ziehen = verschieben, Ecke unten rechts ziehen = Größe ändern.</p>
+      </div>
+      <div class="card dprops" id="props"></div>
+    </div>
+  </section>
+
+  <!-- Einstellungen -->
+  <section id="tab-settings" class="tab hidden">
+    <div class="grid2">
+      <div class="card">
+        <h3>WLAN</h3>
+        <label>Netzwerk (SSID)<div class="row"><input id="s_ssid" list="ssidList"><button id="scanBtn" class="ghost">Suchen</button></div></label>
+        <datalist id="ssidList"></datalist>
+        <div id="scanRes" class="scanres"></div>
+        <label>Passwort<input id="s_wifiPass" type="password" placeholder="unverändert"></label>
+        <label>Hostname<input id="s_hostname"></label>
+      </div>
+      <div class="card">
+        <h3>Anzeige</h3>
+        <label>Name<input id="s_name"></label>
+        <label>Helligkeit <span id="v_brightness"></span><input id="s_brightness" type="range" min="5" max="100"></label>
+        <label>Gedimmte Helligkeit <span id="v_dimBrightness"></span><input id="s_dimBrightness" type="range" min="0" max="100"></label>
+        <div class="row2">
+          <label>Dimmen nach (s, 0 = nie)<input id="s_dimAfter" type="number" min="0" max="3600"></label>
+          <label>Ausschalten nach (s, 0 = nie)<input id="s_offAfter" type="number" min="0" max="36000"></label>
+        </div>
+        <label>Zurück zur ersten Seite nach (s, 0 = nie)<input id="s_homeAfter" type="number" min="0" max="3600"></label>
+        <label>Drehung<select id="s_rotation"><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select></label>
+        <label class="chk"><input id="s_decimalComma" type="checkbox"> Dezimalkomma statt Punkt</label>
+      </div>
+      <div class="card">
+        <h3>Zeit</h3>
+        <label>NTP-Server<input id="s_ntp"></label>
+        <label>Zeitzone (POSIX)<input id="s_tz"></label>
+      </div>
+      <div class="card">
+        <h3>Zugang</h3>
+        <label>Benutzer<input id="s_webUser"></label>
+        <label>Passwort für die Web-Oberfläche<input id="s_webPass" type="password" placeholder="unverändert"></label>
+        <p class="muted small" id="webPassInfo"></p>
+        <label>API-Schlüssel (für Adapter und REST)<div class="row"><input id="s_apiKey" placeholder="unverändert"><button id="genKey" class="ghost">Erzeugen</button></div></label>
+        <p class="muted small" id="apiKeyInfo"></p>
+      </div>
+      <div class="card">
+        <h3>Hardware</h3>
+        <label class="chk"><input id="s_relays" type="checkbox"> Panel mit Relais (GPIO 40, 2, 1)</label>
+        <label class="chk"><input id="s_relayInvert" type="checkbox"> Relais invertiert ansteuern</label>
+        <p class="muted small">Relais lassen sich in Kacheln als Datenpunkt <code>relay:1</code> bis <code>relay:3</code> verwenden.</p>
+      </div>
+    </div>
+    <div class="savebar"><span id="setMsg" class="muted"></span><button id="setSave">Einstellungen speichern</button></div>
+  </section>
+
+  <!-- System -->
+  <section id="tab-system" class="tab hidden">
+    <div class="grid2">
+      <div class="card">
+        <h3>Firmware-Update</h3>
+        <p class="muted small">Datei <code>Wandpanel.ino.bin</code> auswählen. Das Panel startet danach neu.</p>
+        <div class="row"><input type="file" id="fwFile" accept=".bin"><button id="fwBtn">Hochladen</button></div>
+        <div class="bar big hidden" id="fwBar"><i></i></div>
+        <p id="fwMsg" class="small"></p>
+      </div>
+      <div class="card">
+        <h3>Gerät</h3>
+        <table class="kv" id="devTbl"></table>
+        <div class="btnrow" style="margin-top:12px">
+          <button id="restartBtn" class="ghost">Neu starten</button>
+          <button id="resetLayoutBtn" class="ghost danger">Layout auf Vorgabe zurücksetzen</button>
+        </div>
+      </div>
+      <div class="card wide">
+        <h3>Schnittstellen</h3>
+        <table class="list small">
+          <tr><td><code>GET /api/status</code></td><td>Zustand, Systemwerte</td></tr>
+          <tr><td><code>GET|POST /api/layout</code></td><td>Seiten-Layout lesen/schreiben</td></tr>
+          <tr><td><code>GET|POST /api/values</code></td><td>Werte lesen / setzen <code>{"id":"wert"}</code></td></tr>
+          <tr><td><code>POST /api/page</code></td><td>Seite anzeigen <code>{"page":0}</code></td></tr>
+          <tr><td><code>POST /api/display</code></td><td><code>{"wake":true}</code>, <code>{"toast":"Text"}</code>, <code>{"brightness":60}</code></td></tr>
+          <tr><td><code>POST /api/relay</code></td><td><code>{"relay":1,"on":true}</code></td></tr>
+          <tr><td><code>GET /api/screen.bmp</code></td><td>Bildschirmfoto</td></tr>
+          <tr><td><code>ws://…:81</code></td><td>WebSocket für den ioBroker-Adapter</td></tr>
+        </table>
+        <p class="muted small">Mit gesetztem Passwort: Basic-Auth oder Header <code>X-API-Key</code>.</p>
+      </div>
+    </div>
+  </section>
+</main>
+</div>
+<div id="iconPick" class="modal hidden"><div class="mbox"><div class="mhead"><input id="iconSearch" placeholder="Icon suchen"><button class="ghost" id="iconClose">Schließen</button></div><div id="iconGrid" class="igrid"></div></div></div>
+<script src="/icons.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

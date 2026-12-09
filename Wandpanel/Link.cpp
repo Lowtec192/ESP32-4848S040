@@ -1,0 +1,190 @@
+#include "Link.h"
+#include "config.h"
+#include "Settings.h"
+#include "Layout.h"
+#include "Values.h"
+#include "Gui.h"
+#include "Board.h"
+#include <WebSocketsServer.h>
+#include <ArduinoJson.h>
+
+namespace Link {
+
+static WebSocketsServer ws(WS_PORT);
+static const uint8_t MAXC = WEBSOCKETS_SERVER_CLIENT_MAX;
+enum Role : uint8_t { R_NONE, R_ADAPTER, R_UI };
+static Role roles[MAXC] = {R_NONE};
+static String token;
+static uint32_t lastMsg = 0;
+
+static void sendJson(int num, JsonDocument &d) {
+  String s;
+  serializeJson(d, s);
+  if (num < 0) {
+    for (uint8_t i = 0; i < MAXC; i++)
+      if (roles[i] != R_NONE) ws.sendTXT(i, s);
+  } else {
+    ws.sendTXT(num, s);
+  }
+}
+
+static void sendToRole(Role r, JsonDocument &d) {
+  String s;
+  serializeJson(d, s);
+  for (uint8_t i = 0; i < MAXC; i++)
+    if (roles[i] == r) ws.sendTXT(i, s);
+}
+
+static void fillIds(JsonDocument &d) {
+  JsonArray a = d["ids"].to<JsonArray>();
+  for (auto &id : Layout::ids()) a.add(id);
+}
+
+static void sendInfo(uint8_t num) {
+  JsonDocument d;
+  d["t"] = "info";
+  d["device"] = DEVICE_TYPE;
+  d["version"] = FW_VERSION;
+  d["name"] = settings.name;
+  d["serial"] = chipSuffix();
+  d["rev"] = Layout::revision();
+  d["page"] = Gui::page();
+  d["pages"] = Gui::pageCount();
+  fillIds(d);
+  sendJson(num, d);
+  if (roles[num] == R_UI) {
+    JsonDocument v;
+    v["t"] = "vals";
+    JsonObject o = v["v"].to<JsonObject>();
+    for (auto &kv : Values::all()) o[kv.first] = kv.second;
+    sendJson(num, v);
+  }
+}
+
+// Wert von außen setzen; relay:N schaltet direkt das Relais
+static void applyValue(const String &id, const String &val) {
+  if (id.startsWith("relay:")) {
+    int n = id.substring(6).toInt();
+    if (n >= 1 && n <= RELAY_COUNT) Board::relaySet(n - 1, Values::isTrue(val));
+  }
+  Values::set(id, val);
+}
+
+static void handle(uint8_t num, const char *payload, size_t len) {
+  JsonDocument d;
+  if (deserializeJson(d, payload, len)) return;
+  const char *t = d["t"] | "";
+  if (!strcmp(t, "hello")) {
+    const char *role = d["role"] | "adapter";
+    const char *key = d["key"] | "";
+    bool isUi = !strcmp(role, "ui");
+    bool ok = isUi ? (token == key || !settings.webPass.length())
+                   : (!settings.apiKey.length() || settings.apiKey == key);
+    if (!ok) {
+      ws.sendTXT(num, "{\"t\":\"error\",\"msg\":\"Schlüssel falsch\"}");
+      ws.disconnect(num);
+      return;
+    }
+    roles[num] = isUi ? R_UI : R_ADAPTER;
+    Serial.printf("[ws] #%u angemeldet als %s\n", num, isUi ? "Web-UI" : "Adapter");
+    sendInfo(num);
+    return;
+  }
+  if (roles[num] == R_NONE) return;
+  if (roles[num] == R_ADAPTER) lastMsg = millis();
+
+  if (!strcmp(t, "val")) {
+    applyValue(d["id"] | "", d["val"].is<const char *>() ? String(d["val"].as<const char *>()) : d["val"].as<String>());
+  } else if (!strcmp(t, "vals")) {
+    for (JsonPair kv : d["v"].as<JsonObject>())
+      applyValue(kv.key().c_str(), kv.value().as<String>());
+  } else if (!strcmp(t, "set")) {           // Web-UI bedient wie am Panel
+    String id = d["id"] | "", val = d["val"].as<String>();
+    applyValue(id, val);
+    if (!id.startsWith("relay:")) sendSet(id, val);
+  } else if (!strcmp(t, "page")) {
+    Gui::showPage(d["page"] | 0);
+    Gui::wake();
+  } else if (!strcmp(t, "wake")) {
+    Gui::wake();
+  } else if (!strcmp(t, "toast")) {
+    Gui::wake();
+    Gui::toast(d["text"] | "", d["ms"] | 3000);
+  }
+}
+
+static void onEvent(uint8_t num, WStype_t type, uint8_t *payload, size_t len) {
+  if (num >= MAXC) return;
+  switch (type) {
+    case WStype_CONNECTED:
+      roles[num] = R_NONE;
+      break;
+    case WStype_DISCONNECTED:
+      if (roles[num] != R_NONE) Serial.printf("[ws] #%u getrennt\n", num);
+      roles[num] = R_NONE;
+      break;
+    case WStype_TEXT:
+      handle(num, (const char *)payload, len);
+      break;
+    default:
+      break;
+  }
+}
+
+void begin() {
+  token = String((uint32_t)esp_random(), HEX) + String((uint32_t)esp_random(), HEX);
+  ws.begin();
+  ws.onEvent(onEvent);
+  ws.enableHeartbeat(15000, 4000, 2);
+}
+
+void loop() { ws.loop(); }
+
+void sendSet(const String &id, const String &val) {
+  JsonDocument d;
+  d["t"] = "set";
+  d["id"] = id;
+  d["val"] = val;
+  sendToRole(R_ADAPTER, d);
+}
+
+void sendValue(const String &id, const String &val) {
+  JsonDocument d;
+  d["t"] = "val";
+  d["id"] = id;
+  d["val"] = val;
+  sendToRole(R_UI, d);
+}
+
+void sendPage(int page) {
+  JsonDocument d;
+  d["t"] = "page";
+  d["page"] = page;
+  sendJson(-1, d);
+}
+
+void sendIds() {
+  JsonDocument d;
+  d["t"] = "ids";
+  d["rev"] = Layout::revision();
+  fillIds(d);
+  sendJson(-1, d);
+}
+
+bool adapterConnected() {
+  for (uint8_t i = 0; i < MAXC; i++)
+    if (roles[i] == R_ADAPTER) return true;
+  return false;
+}
+
+uint8_t clientCount() {
+  uint8_t n = 0;
+  for (uint8_t i = 0; i < MAXC; i++)
+    if (roles[i] != R_NONE) n++;
+  return n;
+}
+
+uint32_t lastAdapterMsg() { return lastMsg; }
+String uiToken() { return token; }
+
+}  // namespace Link

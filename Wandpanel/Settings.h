@@ -1,0 +1,38 @@
+#pragma once
+#include <Arduino.h>
+#include <ArduinoJson.h>
+
+// Alle Einstellungen, gespeichert im NVS (Preferences)
+struct Settings {
+  // Netzwerk
+  String name = "Wandpanel";      // Anzeigename
+  String hostname;                // leer = wandpanel-xxxxxx
+  String ssid, wifiPass;
+  String ntp = "pool.ntp.org";
+  String tz = "CET-1CEST,M3.5.0,M10.5.0/3";
+  // Zugang
+  String webUser = "admin";
+  String webPass;                 // leer = kein Login
+  String apiKey;                  // leer = Adapter/REST ohne Schlüssel
+  // Anzeige
+  uint8_t brightness = 80;        // 5..100 %
+  uint8_t dimBrightness = 15;     // 0..100 % (0 = aus)
+  uint16_t dimAfter = 60;         // s, 0 = nie
+  uint16_t offAfter = 0;          // s, 0 = nie
+  uint16_t homeAfter = 120;       // s bis zurück zur ersten Seite, 0 = nie
+  uint8_t rotation = 0;           // 0..3 (je 90°)
+  bool decimalComma = true;
+  // Hardware
+  bool relays = false;            // Variante mit Relais
+  bool relayInvert = false;
+
+  void load();
+  void save();
+  void toJson(JsonObject o, bool withSecrets = false) const;
+  // übernimmt nur vorhandene Felder; liefert true wenn Netzwerk neu starten muss
+  bool fromJson(JsonObjectConst o);
+  String effectiveHostname() const;
+};
+
+extern Settings settings;
+String chipSuffix();   // letzte 3 Byte der MAC als Hex, z. B. "a1b2c3"

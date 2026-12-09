@@ -1,0 +1,67 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  ESP32_CORE: "3.3.8"
+  FQBN: "esp32:esp32:esp32s3:FlashSize=16M,FlashMode=qio,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB,CDCOnBoot=default"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Web-Oberfläche prüfen
+        run: |
+          python3 tools/build_web.py
+          git diff --exit-code Wandpanel/WebAssets.h || (echo "::error::WebAssets.h ist nicht aktuell – tools/build_web.py ausführen" && exit 1)
+          node --check web/app.js
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      - name: Core und Bibliotheken
+        run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@${ESP32_CORE} --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli lib install "lvgl@9.6.0" "GFX Library for Arduino@1.7.0" "WebSockets@2.7.3" "ArduinoJson@7.4.2"
+          cp extras/lv_conf.h ~/Arduino/libraries/lv_conf.h
+
+      - name: Kompilieren
+        run: |
+          arduino-cli compile --fqbn "$FQBN" --output-dir out Wandpanel
+          VER=$(grep -oP '#define FW_VERSION\s+"\K[^"]+' Wandpanel/config.h)
+          echo "VER=$VER" >> $GITHUB_ENV
+          python3 - <<EOF
+          d = open('out/Wandpanel.ino.merged.bin', 'rb').read()
+          end = (len(d.rstrip(b'\xff')) + 15) // 16 * 16
+          open('out/Wandpanel-$VER-factory.bin', 'wb').write(d[:end])
+          EOF
+          cp out/Wandpanel.ino.bin out/Wandpanel-$VER.bin
+          ls -la out
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Wandpanel-${{ env.VER }}
+          path: |
+            out/Wandpanel-*.bin
+
+      - name: Release bei neuer Version
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v$VER" >/dev/null 2>&1; then
+            echo "Release v$VER existiert bereits"
+          else
+            gh release create "v$VER" out/Wandpanel-$VER.bin out/Wandpanel-$VER-factory.bin \
+              --title "Wandpanel $VER" --prerelease \
+              --notes "Firmware $VER für das GUITION ESP32-4848S040. Erstinstallation: \`Wandpanel-$VER-factory.bin\` an 0x0 flashen. Update: \`Wandpanel-$VER.bin\` über System → Firmware-Update."
+          fi

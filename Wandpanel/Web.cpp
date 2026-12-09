@@ -1,0 +1,349 @@
+#include "Web.h"
+#include "config.h"
+#include "Settings.h"
+#include "Layout.h"
+#include "Values.h"
+#include "Gui.h"
+#include "Net.h"
+#include "Link.h"
+#include "Board.h"
+#include "WebAssets.h"
+#include <WebServer.h>
+#include <WiFi.h>
+#include <Update.h>
+#include <ArduinoJson.h>
+
+namespace Web {
+
+static WebServer server(HTTP_PORT);
+static bool restartPending = false, reconnectPending = false;
+static uint32_t pendingAt = 0;
+static String updateError;
+
+static bool auth() {
+  if (!settings.webPass.length()) return true;
+  if (settings.apiKey.length() && server.header("X-API-Key") == settings.apiKey) return true;
+  if (server.authenticate(settings.webUser.c_str(), settings.webPass.c_str())) return true;
+  server.requestAuthentication(BASIC_AUTH, FW_NAME);
+  return false;
+}
+
+static void sendJson(JsonDocument &d, int code = 200) {
+  String s;
+  serializeJson(d, s);
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(code, "application/json", s);
+}
+
+static void sendOk() { server.send(200, "application/json", "{\"ok\":true}"); }
+
+static void sendErr(const String &msg, int code = 400) {
+  JsonDocument d;
+  d["ok"] = false;
+  d["error"] = msg;
+  sendJson(d, code);
+}
+
+static bool bodyJson(JsonDocument &d) {
+  if (deserializeJson(d, server.arg("plain"))) {
+    sendErr("ungültiges JSON");
+    return false;
+  }
+  return true;
+}
+
+static void serveAsset(const WebAsset &a) {
+  server.sendHeader("Content-Encoding", "gzip");
+  server.sendHeader("Cache-Control", "no-cache");
+  server.send_P(200, a.mime, (const char *)a.data, a.len);
+}
+
+// ---------------- API ----------------
+static void apiStatus() {
+  if (!auth()) return;
+  JsonDocument d;
+  d["device"] = DEVICE_TYPE;
+  d["name"] = settings.name;
+  d["version"] = FW_VERSION;
+  d["serial"] = chipSuffix();
+  d["hostname"] = settings.effectiveHostname();
+  d["ip"] = Net::ip();
+  d["ssid"] = WiFi.SSID();
+  d["rssi"] = Net::rssi();
+  d["mac"] = WiFi.macAddress();
+  d["ap"] = Net::apActive();
+  d["uptime"] = millis() / 1000;
+  d["heapFree"] = ESP.getFreeHeap();
+  d["heapMin"] = ESP.getMinFreeHeap();
+  d["heapSize"] = ESP.getHeapSize();
+  d["psramFree"] = ESP.getFreePsram();
+  d["psramSize"] = ESP.getPsramSize();
+  d["temp"] = temperatureRead();
+  d["fsUsed"] = Layout::fsUsed();
+  d["fsTotal"] = Layout::fsTotal();
+  d["sketchSize"] = ESP.getSketchSize();
+  d["sketchFree"] = ESP.getFreeSketchSpace();
+  d["page"] = Gui::page();
+  d["pages"] = Gui::pageCount();
+  d["sleep"] = Gui::sleepLevel();
+  d["brightness"] = Board::backlight();
+  d["touch"] = Board::touchOk();
+  d["adapter"] = Link::adapterConnected();
+  d["clients"] = Link::clientCount();
+  d["values"] = Values::count();
+  d["layoutRev"] = Layout::revision();
+  d["time"] = (uint32_t)time(nullptr);
+  if (settings.relays) {
+    JsonArray r = d["relays"].to<JsonArray>();
+    for (int i = 0; i < RELAY_COUNT; i++) r.add(Board::relayGet(i));
+  }
+  sendJson(d);
+}
+
+static void apiSettingsGet() {
+  if (!auth()) return;
+  JsonDocument d;
+  settings.toJson(d.to<JsonObject>());
+  sendJson(d);
+}
+
+static void apiSettingsPost() {
+  if (!auth()) return;
+  JsonDocument d;
+  if (!bodyJson(d)) return;
+  uint8_t oldRot = settings.rotation;
+  bool oldRelays = settings.relays;
+  bool net = settings.fromJson(d.as<JsonObjectConst>());
+  settings.save();
+  if (settings.rotation != oldRot) Gui::applyRotation();
+  if (settings.relays != oldRelays) Board::relaysBegin();
+  Gui::wake();
+  Gui::rebuild();   // Dezimalkomma usw. sofort anwenden
+  if (net) {
+    reconnectPending = true;
+    pendingAt = millis();
+  }
+  JsonDocument r;
+  r["ok"] = true;
+  r["reconnect"] = net;
+  sendJson(r);
+}
+
+static void apiLayoutGet() {
+  if (!auth()) return;
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", Layout::json());
+}
+
+static void apiLayoutPost() {
+  if (!auth()) return;
+  String err;
+  if (!Layout::set(server.arg("plain"), err)) return sendErr(err);
+  Gui::rebuild();
+  Gui::wake();
+  Link::sendIds();
+  JsonDocument r;
+  r["ok"] = true;
+  r["rev"] = Layout::revision();
+  sendJson(r);
+}
+
+static void apiLayoutReset() {
+  if (!auth()) return;
+  Layout::resetToDefault();
+  String err;
+  Layout::set(Layout::json(), err);
+  Gui::rebuild();
+  Link::sendIds();
+  sendOk();
+}
+
+// {"id":"wert", ...} – Werte setzen, als kämen sie aus ioBroker
+static void apiValues() {
+  if (!auth()) return;
+  JsonDocument d;
+  if (!bodyJson(d)) return;
+  for (JsonPair kv : d.as<JsonObject>()) Values::set(kv.key().c_str(), kv.value().as<String>());
+  sendOk();
+}
+
+static void apiValuesGet() {
+  if (!auth()) return;
+  JsonDocument d;
+  for (auto &kv : Values::all()) d[kv.first] = kv.second;
+  sendJson(d);
+}
+
+static void apiPage() {
+  if (!auth()) return;
+  JsonDocument d;
+  if (!bodyJson(d)) return;
+  Gui::showPage(d["page"] | 0);
+  Gui::wake();
+  sendOk();
+}
+
+static void apiDisplay() {
+  if (!auth()) return;
+  JsonDocument d;
+  if (!bodyJson(d)) return;
+  if (d["wake"] | false) Gui::wake();
+  if (d["toast"].is<const char *>()) { Gui::wake(); Gui::toast(d["toast"].as<const char *>(), d["ms"] | 3000); }
+  if (d["brightness"].is<int>()) {
+    settings.brightness = constrain(d["brightness"].as<int>(), 5, 100);
+    settings.save();
+    Gui::wake();
+  }
+  sendOk();
+}
+
+static void apiRelay() {
+  if (!auth()) return;
+  JsonDocument d;
+  if (!bodyJson(d)) return;
+  int n = d["relay"] | 0;
+  if (!settings.relays || n < 1 || n > RELAY_COUNT) return sendErr("Relais nicht verfügbar");
+  bool on = d["on"] | false;
+  Board::relaySet(n - 1, on);
+  Values::set("relay:" + String(n), on ? "true" : "false");
+  sendOk();
+}
+
+static void apiScreen() {
+  if (!auth()) return;
+  WiFiClient c = server.client();
+  c.setNoDelay(false);
+  server.setContentLength(Board::screenshotSize());
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "image/bmp", "");
+  Board::screenshotWrite(c);
+}
+
+static void apiScan() {
+  if (!auth()) return;
+  int n = WiFi.scanNetworks(false, false);
+  JsonDocument d;
+  JsonArray a = d.to<JsonArray>();
+  for (int i = 0; i < n; i++) {
+    bool dup = false;
+    for (JsonObject o : a)
+      if (o["ssid"] == WiFi.SSID(i)) dup = true;
+    if (dup || !WiFi.SSID(i).length()) continue;
+    JsonObject o = a.add<JsonObject>();
+    o["ssid"] = WiFi.SSID(i);
+    o["rssi"] = WiFi.RSSI(i);
+    o["open"] = WiFi.encryptionType(i) == WIFI_AUTH_OPEN;
+  }
+  WiFi.scanDelete();
+  sendJson(d);
+}
+
+static void apiToken() {
+  if (!auth()) return;
+  JsonDocument d;
+  d["token"] = Link::uiToken();
+  d["port"] = WS_PORT;
+  sendJson(d);
+}
+
+static void apiRestart() {
+  if (!auth()) return;
+  sendOk();
+  restartPending = true;
+  pendingAt = millis();
+}
+
+// ---------------- Firmware-Update ----------------
+static void updateUpload() {
+  HTTPUpload &up = server.upload();
+  static size_t total = 0;
+  static int lastPct = -1;
+  if (up.status == UPLOAD_FILE_START) {
+    if (!auth()) return;
+    updateError = "";
+    total = server.header("X-File-Size").toInt();
+    lastPct = -1;
+    Serial.printf("[ota] Start %s\n", up.filename.c_str());
+    if (!Update.begin(UPDATE_SIZE_UNKNOWN)) updateError = Update.errorString();
+    Gui::progress("Firmware-Update", 0);
+  } else if (up.status == UPLOAD_FILE_WRITE) {
+    if (updateError.length()) return;
+    if (Update.write(up.buf, up.currentSize) != up.currentSize) updateError = Update.errorString();
+    if (total) {
+      int pct = Update.progress() * 100 / total;
+      if (pct != lastPct && pct % 5 == 0) { Gui::progress("Firmware-Update", pct); lastPct = pct; }
+    }
+  } else if (up.status == UPLOAD_FILE_END) {
+    if (!updateError.length() && !Update.end(true)) updateError = Update.errorString();
+    Gui::progress(updateError.length() ? "Update fehlgeschlagen" : "Update fertig – Neustart", 100);
+  } else if (up.status == UPLOAD_FILE_ABORTED) {
+    Update.abort();
+    updateError = "abgebrochen";
+  }
+}
+
+static void updateDone() {
+  if (!auth()) return;
+  if (updateError.length() || Update.hasError()) {
+    Gui::progress("", -1);
+    return sendErr("Update fehlgeschlagen: " + updateError, 500);
+  }
+  sendOk();
+  restartPending = true;
+  pendingAt = millis();
+}
+
+// ---------------- Start ----------------
+static void notFound() {
+  // Captive Portal: fremde Hosts auf die Einrichtungsseite umleiten
+  if (Net::apActive() && server.hostHeader() != WiFi.softAPIP().toString()) {
+    server.sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/", true);
+    server.send(302, "text/plain", "");
+    return;
+  }
+  sendErr("nicht gefunden", 404);
+}
+
+void begin() {
+  const char *hdrs[] = {"X-API-Key", "X-File-Size"};
+  server.collectHeaders(hdrs, 2);
+  for (size_t i = 0; i < WEB_ASSET_COUNT; i++) {
+    const WebAsset *a = &WEB_ASSETS[i];
+    server.on(a->path, HTTP_GET, [a]() {
+      if (a->protect && !auth()) return;
+      serveAsset(*a);
+    });
+  }
+  server.on("/api/status", HTTP_GET, apiStatus);
+  server.on("/api/settings", HTTP_GET, apiSettingsGet);
+  server.on("/api/settings", HTTP_POST, apiSettingsPost);
+  server.on("/api/layout", HTTP_GET, apiLayoutGet);
+  server.on("/api/layout", HTTP_POST, apiLayoutPost);
+  server.on("/api/layout/reset", HTTP_POST, apiLayoutReset);
+  server.on("/api/values", HTTP_GET, apiValuesGet);
+  server.on("/api/values", HTTP_POST, apiValues);
+  server.on("/api/page", HTTP_POST, apiPage);
+  server.on("/api/display", HTTP_POST, apiDisplay);
+  server.on("/api/relay", HTTP_POST, apiRelay);
+  server.on("/api/screen.bmp", HTTP_GET, apiScreen);
+  server.on("/api/wifi/scan", HTTP_GET, apiScan);
+  server.on("/api/wstoken", HTTP_GET, apiToken);
+  server.on("/api/restart", HTTP_POST, apiRestart);
+  server.on("/api/update", HTTP_POST, updateDone, updateUpload);
+  server.onNotFound(notFound);
+  server.begin();
+}
+
+void loop() {
+  server.handleClient();
+  if (reconnectPending && millis() - pendingAt > 500) {
+    reconnectPending = false;
+    Net::reconnect();
+  }
+  if (restartPending && millis() - pendingAt > 800) {
+    delay(200);
+    ESP.restart();
+  }
+}
+
+}  // namespace Web

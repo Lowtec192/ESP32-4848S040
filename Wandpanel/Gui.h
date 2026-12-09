@@ -1,0 +1,32 @@
+#pragma once
+#include <Arduino.h>
+#include <functional>
+
+// Oberfläche auf dem Panel (LVGL 9)
+namespace Gui {
+  using SetHandler = std::function<void(const String &id, const String &val)>;
+  using PageHandler = std::function<void(int page)>;
+
+  void begin();
+  void loop();                        // LVGL + Bildschirmschoner + Uhr
+
+  void rebuild();                     // nach Layout-Änderung neu aufbauen
+  void showSetup(const String &apSsid, const String &ip);   // WLAN-Einrichtung mit QR-Code
+  void showMain();
+  void showPage(int page, bool anim = true);
+  int page();
+  int pageCount();
+
+  void onSet(SetHandler h);           // Kachel will einen Wert setzen
+  void onPage(PageHandler h);         // Seite wurde gewechselt
+  void onValue(const String &id, const String &val);   // neuer Wert -> Kacheln aktualisieren
+
+  void setStatus(bool wifi, int rssi, bool link);
+  void applyRotation();
+  void wake();                        // Bildschirm aufwecken (Touch, Adapter, ...)
+  uint8_t sleepLevel();               // 0 = an, 1 = gedimmt, 2 = aus
+  void toast(const String &text, uint32_t ms = 2500);
+  void progress(const String &title, int pct);   // Vollbild-Fortschritt (Update), pct < 0 = ausblenden
+
+  String formatTileValue(const char *raw, int decimals, const char *unit, const char *map);
+}

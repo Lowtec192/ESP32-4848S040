@@ -1,0 +1,131 @@
+#include "Settings.h"
+#include <Preferences.h>
+#include <WiFi.h>
+
+Settings settings;
+static Preferences prefs;
+
+String chipSuffix() {
+  uint64_t mac = ESP.getEfuseMac();
+  char buf[8];
+  snprintf(buf, sizeof(buf), "%02x%02x%02x", (uint8_t)(mac >> 24), (uint8_t)(mac >> 32), (uint8_t)(mac >> 40));
+  return String(buf);
+}
+
+String Settings::effectiveHostname() const {
+  if (hostname.length()) return hostname;
+  return "wandpanel-" + chipSuffix();
+}
+
+void Settings::load() {
+  prefs.begin("wp", true);
+  name = prefs.getString("name", name);
+  hostname = prefs.getString("host", hostname);
+  ssid = prefs.getString("ssid", ssid);
+  wifiPass = prefs.getString("wpass", wifiPass);
+  ntp = prefs.getString("ntp", ntp);
+  tz = prefs.getString("tz", tz);
+  webUser = prefs.getString("wuser", webUser);
+  webPass = prefs.getString("wweb", webPass);
+  apiKey = prefs.getString("apikey", apiKey);
+  brightness = prefs.getUChar("bri", brightness);
+  dimBrightness = prefs.getUChar("dimbri", dimBrightness);
+  dimAfter = prefs.getUShort("dimaft", dimAfter);
+  offAfter = prefs.getUShort("offaft", offAfter);
+  homeAfter = prefs.getUShort("homeaft", homeAfter);
+  rotation = prefs.getUChar("rot", rotation) & 3;
+  decimalComma = prefs.getBool("dcomma", decimalComma);
+  relays = prefs.getBool("relays", relays);
+  relayInvert = prefs.getBool("relinv", relayInvert);
+  prefs.end();
+}
+
+void Settings::save() {
+  prefs.begin("wp", false);
+  prefs.putString("name", name);
+  prefs.putString("host", hostname);
+  prefs.putString("ssid", ssid);
+  prefs.putString("wpass", wifiPass);
+  prefs.putString("ntp", ntp);
+  prefs.putString("tz", tz);
+  prefs.putString("wuser", webUser);
+  prefs.putString("wweb", webPass);
+  prefs.putString("apikey", apiKey);
+  prefs.putUChar("bri", brightness);
+  prefs.putUChar("dimbri", dimBrightness);
+  prefs.putUShort("dimaft", dimAfter);
+  prefs.putUShort("offaft", offAfter);
+  prefs.putUShort("homeaft", homeAfter);
+  prefs.putUChar("rot", rotation);
+  prefs.putBool("dcomma", decimalComma);
+  prefs.putBool("relays", relays);
+  prefs.putBool("relinv", relayInvert);
+  prefs.end();
+}
+
+void Settings::toJson(JsonObject o, bool withSecrets) const {
+  o["name"] = name;
+  o["hostname"] = hostname;
+  o["hostnameDefault"] = "wandpanel-" + chipSuffix();
+  o["ssid"] = ssid;
+  o["ntp"] = ntp;
+  o["tz"] = tz;
+  o["webUser"] = webUser;
+  o["brightness"] = brightness;
+  o["dimBrightness"] = dimBrightness;
+  o["dimAfter"] = dimAfter;
+  o["offAfter"] = offAfter;
+  o["homeAfter"] = homeAfter;
+  o["rotation"] = rotation;
+  o["decimalComma"] = decimalComma;
+  o["relays"] = relays;
+  o["relayInvert"] = relayInvert;
+  // Passwörter werden nie ausgeliefert, nur ob eins gesetzt ist
+  o["wifiPassSet"] = wifiPass.length() > 0;
+  o["webPassSet"] = webPass.length() > 0;
+  o["apiKeySet"] = apiKey.length() > 0;
+  if (withSecrets) o["apiKey"] = apiKey;
+}
+
+template <typename T>
+static bool takeNum(JsonObjectConst o, const char *k, T &dst, long lo, long hi) {
+  if (!o[k].is<long>() && !o[k].is<double>()) return false;
+  long v = o[k].as<long>();
+  if (v < lo) v = lo;
+  if (v > hi) v = hi;
+  dst = (T)v;
+  return true;
+}
+
+static bool takeStr(JsonObjectConst o, const char *k, String &dst) {
+  if (!o[k].is<const char *>()) return false;
+  dst = o[k].as<const char *>();
+  dst.trim();
+  return true;
+}
+
+bool Settings::fromJson(JsonObjectConst o) {
+  bool netChanged = false;
+  String s;
+  takeStr(o, "name", name);
+  if (takeStr(o, "hostname", s) && s != hostname) { hostname = s; netChanged = true; }
+  if (takeStr(o, "ssid", s) && s != ssid) { ssid = s; netChanged = true; }
+  // Passwortfelder: nur übernehmen wenn mitgeschickt (leerer String = löschen)
+  if (o["wifiPass"].is<const char *>()) { wifiPass = o["wifiPass"].as<const char *>(); netChanged = true; }
+  if (o["webPass"].is<const char *>()) webPass = o["webPass"].as<const char *>();
+  if (o["apiKey"].is<const char *>()) apiKey = o["apiKey"].as<const char *>();
+  takeStr(o, "webUser", webUser);
+  if (!webUser.length()) webUser = "admin";
+  takeStr(o, "ntp", ntp);
+  takeStr(o, "tz", tz);
+  takeNum(o, "brightness", brightness, 5, 100);
+  takeNum(o, "dimBrightness", dimBrightness, 0, 100);
+  takeNum(o, "dimAfter", dimAfter, 0, 3600);
+  takeNum(o, "offAfter", offAfter, 0, 36000);
+  takeNum(o, "homeAfter", homeAfter, 0, 3600);
+  takeNum(o, "rotation", rotation, 0, 3);
+  if (o["decimalComma"].is<bool>()) decimalComma = o["decimalComma"];
+  if (o["relays"].is<bool>()) relays = o["relays"];
+  if (o["relayInvert"].is<bool>()) relayInvert = o["relayInvert"];
+  return netChanged;
+}
