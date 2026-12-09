@@ -21,9 +21,8 @@ jobs:
 
       - name: Web-Oberfläche prüfen
         run: |
-          python3 tools/build_web.py
-          git diff --exit-code Wandpanel/WebAssets.h || (echo "::error::WebAssets.h ist nicht aktuell – tools/build_web.py ausführen" && exit 1)
           node --check web/app.js
+          python3 tools/build_web.py   # WebAssets.h immer aus web/ neu erzeugen
 
       - uses: arduino/setup-arduino-cli@v2
 
