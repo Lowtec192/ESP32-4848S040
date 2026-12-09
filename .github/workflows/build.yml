@@ -51,6 +51,7 @@ jobs:
           open('out/Wandpanel-$VER-factory.bin', 'wb').write(d[:end])
           EOF
           cp out/Wandpanel.ino.bin out/Wandpanel-$VER.bin
+          cp out/Wandpanel.ino.elf out/Wandpanel-$VER.elf   # zum Entschlüsseln von Absturz-Backtraces
           ls -la out
 
       - uses: actions/upload-artifact@v5
@@ -58,6 +59,7 @@ jobs:
           name: Wandpanel-${{ env.VER }}
           path: |
             out/Wandpanel-*.bin
+            out/Wandpanel-*.elf
 
       - name: Release bei neuer Version
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -67,7 +69,7 @@ jobs:
           if gh release view "v$VER" >/dev/null 2>&1; then
             echo "Release v$VER existiert bereits"
           else
-            gh release create "v$VER" out/Wandpanel-$VER.bin out/Wandpanel-$VER-factory.bin \
+            gh release create "v$VER" out/Wandpanel-$VER.bin out/Wandpanel-$VER-factory.bin out/Wandpanel-$VER.elf \
               --title "Wandpanel $VER" --prerelease \
               --notes "Firmware $VER für das GUITION ESP32-4848S040. Erstinstallation: \`Wandpanel-$VER-factory.bin\` an 0x0 flashen. Update: \`Wandpanel-$VER.bin\` über System → Firmware-Update."
           fi

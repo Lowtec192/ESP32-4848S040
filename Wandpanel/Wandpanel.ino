@@ -14,21 +14,57 @@
 #include "Web.h"
 #include "Link.h"
 
+// LVGL, JSON und Webserver laufen alle in loop(): 8 kB Standard-Stack reichen nicht sicher
+SET_LOOP_TASK_STACK_SIZE(24 * 1024);
+
+// Startschritt ins Protokoll und (sobald das Display läuft) auf den Bildschirm
+static bool gfxOk = false;
+static int bootLine = 0;
+static void bootStep(const char *txt) {
+  Serial.printf("[boot] %s\n", txt);
+  Serial.flush();
+  if (!gfxOk) return;
+  Board::gfx->setTextColor(RGB565_WHITE, RGB565_BLACK);
+  Board::gfx->setTextSize(2);
+  Board::gfx->setCursor(20, 60 + bootLine * 26);
+  Board::gfx->print(txt);
+  bootLine++;
+}
+
 void setup() {
   Serial.begin(115200);
-  delay(50);
+  delay(200);
   Serial.printf("\n%s %s – Seriennummer %s\n", FW_NAME, FW_VERSION, chipSuffix().c_str());
+  Serial.printf("[boot] Flash %lu MB, PSRAM %lu kB frei, Heap %lu kB frei\n",
+                (unsigned long)(ESP.getFlashChipSize() >> 20), (unsigned long)(ESP.getFreePsram() >> 10),
+                (unsigned long)(ESP.getFreeHeap() >> 10));
+  if (!ESP.getPsramSize()) Serial.println("[boot] FEHLER: kein PSRAM erkannt – Board-Einstellung 'OPI PSRAM' prüfen");
 
+  bootStep("Einstellungen laden");
   settings.load();
-  Board::begin();
+  bootStep("Display starten");
+  gfxOk = Board::begin();
+  Board::setBacklight(settings.brightness);   // sofort Licht, nicht erst nach dem Start
+  if (gfxOk) {
+    Board::gfx->setTextColor(0x7E08 /* grün */);
+    Board::gfx->setTextSize(3);
+    Board::gfx->setCursor(20, 20);
+    Board::gfx->print(FW_NAME " " FW_VERSION);
+    bootStep("Display OK");
+  } else {
+    bootStep("Display FEHLER");
+  }
   Board::relaysBegin();
+  bootStep("Dateisystem (1. Start: formatieren...)");
   Layout::begin();
+  bootStep("Oberflaeche starten");
   Gui::begin();
 
   // Relais als Werte bereitstellen (Kacheln mit state "relay:1" .. "relay:3")
   if (settings.relays)
     for (int i = 1; i <= RELAY_COUNT; i++) Values::set("relay:" + String(i), "false", false);
 
+  bootStep("Seiten aufbauen");
   Gui::rebuild();
 
   // Bedienung am Panel -> Relais oder ioBroker
@@ -43,9 +79,11 @@ void setup() {
   Gui::onPage([](int p) { Link::sendPage(p); });
   Values::onChange([](const String &id, const String &val) { Link::sendValue(id, val); });
 
+  bootStep("WLAN starten");
   Net::begin();
   Web::begin();
   Link::begin();
+  Serial.printf("[boot] fertig, freier Stack loop: %u Bytes\n", uxTaskGetStackHighWaterMark(nullptr));
   Serial.printf("[mem] Heap frei %lu, PSRAM frei %lu\n", (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getFreePsram());
 }
 
