@@ -15,7 +15,7 @@
     <a data-tab="overview" class="active"><svg viewBox="0 0 24 24"><path d="M13,3V9H21V3M13,21H21V11H13M3,21H11V15H3M3,13H11V3H3V13Z"/></svg>Übersicht</a>
     <a data-tab="designer"><svg viewBox="0 0 24 24"><path d="M3,3H11V11H3V3M13,3H21V11H13V3M3,13H11V21H3V13M18,13H16V16H13V18H16V21H18V18H21V16H18V13Z"/></svg>Designer</a>
     <a data-tab="settings"><svg viewBox="0 0 24 24"><path d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>Einstellungen</a>
-    <a data-tab="system"><svg viewBox="0 0 24 24"><path d="M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z"/></svg>System</a>
+    <a data-tab="system"><i id="updDot" class="upddot hidden" title="Update verfügbar"></i><svg viewBox="0 0 24 24"><path d="M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z"/></svg>System</a>
   </nav>
   <div class="hright">
     <button id="themeBtn" class="iconbtn" title="Hell/Dunkel umschalten"><svg viewBox="0 0 24 24"><path id="themeIcon" d=""/></svg></button>
@@ -148,8 +148,17 @@
   <section id="tab-system" class="tab hidden">
     <div class="grid2">
       <div class="card">
-        <h3>Firmware-Update</h3>
-        <p class="muted small">Datei <code>Wandpanel.ino.bin</code> auswählen. Das Panel startet danach neu.</p>
+        <h3>Online-Update aus GitHub</h3>
+        <table class="kv" id="otaTbl"></table>
+        <div id="otaNotes" class="notes hidden"></div>
+        <div class="bar big hidden" id="otaBar"><i></i></div>
+        <p id="otaMsg" class="small"></p>
+        <div class="btnrow"><button id="otaCheck" class="ghost">Jetzt prüfen</button><button id="otaInstall" class="hidden">Installieren</button></div>
+        <p class="muted small">Das Panel prüft einmal täglich auf eine neue Version. Die Datei wird verschlüsselt von GitHub geladen und vor der Installation anhand der Prüfsumme kontrolliert.</p>
+      </div>
+      <div class="card">
+        <h3>Firmware-Update von Datei</h3>
+        <p class="muted small">Datei <code>Wandpanel-x.y.z.bin</code> aus den Releases auswählen. Das Panel startet danach neu.</p>
         <div class="row"><input type="file" id="fwFile" accept=".bin"><button id="fwBtn">Hochladen</button></div>
         <div class="bar big hidden" id="fwBar"><i></i></div>
         <p id="fwMsg" class="small"></p>
@@ -172,6 +181,7 @@
           <tr><td><code>POST /api/display</code></td><td><code>{"wake":true}</code>, <code>{"toast":"Text"}</code>, <code>{"brightness":60}</code></td></tr>
           <tr><td><code>POST /api/relay</code></td><td><code>{"relay":1,"on":true}</code></td></tr>
           <tr><td><code>GET /api/screen.bmp</code></td><td>Bildschirmfoto</td></tr>
+          <tr><td><code>GET|POST /api/update/github</code></td><td>Online-Update: Stand / <code>{"action":"check"}</code> bzw. <code>{"action":"install"}</code></td></tr>
           <tr><td><code>ws://…:81</code></td><td>WebSocket für den ioBroker-Adapter</td></tr>
         </table>
         <p class="muted small">Mit gesetztem Passwort: Basic-Auth oder Header <code>X-API-Key</code>.</p>

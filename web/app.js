@@ -103,6 +103,32 @@ function renderStatus() {
   $('#devTbl').innerHTML = [['Firmware', s.version], ['MAC', s.mac], ['Hostname', s.hostname], ['Heap min.', kb(s.heapMin)], ['Laufzeit', uptime(s.uptime)]]
     .map(([k, v]) => `<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join('');
   if (S.layout) renderPageBtns();
+  renderOta(s.ota);
+}
+
+// Online-Update
+let otaWasInstalling = false;
+function renderOta(o) {
+  if (!o) return;
+  const fmtDate = d => d ? new Date(d).toLocaleDateString('de-DE') : '';
+  $('#updDot').classList.toggle('hidden', !o.available);
+  $('#otaTbl').innerHTML = [['Installiert', o.current], ['Neueste auf GitHub', o.latest ? `${esc(o.latest)} <span class="muted">${fmtDate(o.published)}</span>` : (o.checked ? '–' : 'noch nicht geprüft')],
+    ['Quelle', `<a href="https://github.com/${o.repo}/releases" target="_blank">${o.repo}</a>`]].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
+  const inst = o.state === 'installing';
+  $('#otaInstall').classList.toggle('hidden', !o.available || inst);
+  $('#otaInstall').textContent = o.available ? `Version ${o.latest} installieren` : 'Installieren';
+  $('#otaCheck').disabled = o.state === 'checking' || inst;
+  $('#otaNotes').classList.toggle('hidden', !o.available || !o.notes);
+  if (o.available) $('#otaNotes').textContent = o.notes || '';
+  $('#otaBar').classList.toggle('hidden', !inst);
+  if (inst) { $('#otaBar i').style.width = (o.pct || 0) + '%'; otaWasInstalling = true; }
+  let msg = '';
+  if (o.state === 'checking') msg = 'prüfe …';
+  else if (inst) msg = `wird installiert … ${o.pct || 0} %`;
+  else if (o.error) msg = `<span class="err">${esc(o.error)}</span>`;
+  else if (o.checked && !o.available) msg = '<span class="ok">Die Firmware ist aktuell.</span>';
+  else if (o.available) msg = 'Neue Version verfügbar' + (o.verified ? ' (mit Prüfsumme)' : '') + '.';
+  $('#otaMsg').innerHTML = msg;
 }
 
 async function refreshShot() {
@@ -501,6 +527,25 @@ $('#fwBtn').onclick = () => {
   };
   x.onerror = () => { $('#fwMsg').innerHTML = '<span class="err">Verbindung abgebrochen</span>'; $('#fwBtn').disabled = false; };
   x.send(fd);
+};
+$('#otaCheck').onclick = async () => {
+  try { await api('/api/update/github', { json: { action: 'check' } }); $('#otaMsg').textContent = 'prüfe …'; setTimeout(pollStatus, 2500); }
+  catch (e) { $('#otaMsg').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; }
+};
+$('#otaInstall').onclick = async () => {
+  if (!confirm('Version ' + S.status.ota.latest + ' aus GitHub installieren? Das Panel startet danach neu.')) return;
+  try {
+    await api('/api/update/github', { json: { action: 'install' } });
+    $('#otaMsg').textContent = 'Download läuft – das Panel zeigt den Fortschritt und startet danach neu …';
+    $('#otaInstall').classList.add('hidden');
+    $('#otaBar').classList.remove('hidden');
+    const t0 = Date.now(), v0 = S.status.version;
+    const iv = setInterval(async () => {   // warten bis das Panel mit neuer Version zurück ist
+      try { const s = await api('/api/status'); if (s.version !== v0) { clearInterval(iv); location.reload(); } }
+      catch (e) { $('#otaMsg').textContent = 'Panel startet neu …'; }
+      if (Date.now() - t0 > 180000) { clearInterval(iv); $('#otaMsg').innerHTML = '<span class="err">Keine Rückmeldung – Panel prüfen</span>'; }
+    }, 3000);
+  } catch (e) { $('#otaMsg').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; }
 };
 $('#restartBtn').onclick = async () => { if (!confirm('Panel neu starten?')) return; await api('/api/restart', { method: 'POST' }); setTimeout(() => location.reload(), 7000); };
 $('#resetLayoutBtn').onclick = async () => { if (!confirm('Alle Seiten durch die Vorgabe ersetzen?')) return; await api('/api/layout/reset', { method: 'POST' }); await loadLayout(); };

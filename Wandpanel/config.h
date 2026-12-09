@@ -11,8 +11,9 @@
 // ============================================================
 
 #define FW_NAME     "Wandpanel"
-#define FW_VERSION  "0.1.5"
+#define FW_VERSION  "0.2.0"
 #define DEVICE_TYPE "wandpanel"   // Kennung für mDNS und ioBroker-Adapter
+#define GITHUB_REPO "Lowtec192/ESP32-4848S040"   // Quelle für das Online-Update
 
 // ---------- Display (ST7701S, RGB-Parallel) ----------
 #define SCREEN_W 480

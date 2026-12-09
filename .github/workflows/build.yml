@@ -70,7 +70,7 @@ jobs:
             echo "Release v$VER existiert bereits"
           else
             gh release create "v$VER" out/Wandpanel-$VER.bin out/Wandpanel-$VER-factory.bin out/Wandpanel-$VER.elf \
-              --title "Wandpanel $VER" --prerelease \
+              --title "Wandpanel $VER" --latest \
               --notes "Firmware $VER für das GUITION ESP32-4848S040. Erstinstallation: \`Wandpanel-$VER-factory.bin\` an 0x0 flashen. Update: \`Wandpanel-$VER.bin\` über System → Firmware-Update."
           fi
 

@@ -2,7 +2,7 @@
 
 Eigene Firmware für das **GUITION ESP32-4848S040** (4"-Touchpanel, 480 × 480, 86er-Dose). Die Oberfläche läuft mit LVGL 9, die Seiten entstehen im Designer der Web-Oberfläche. ioBroker wird über einen eigenen Adapter per WebSocket angebunden.
 
-Stand: **0.1.0 (Alpha)**, kompiliert, aber noch nicht auf echter Hardware getestet.
+Stand: **0.2.0 (Alpha)**, läuft auf dem Panel; Bild, Touch und Ausdauer werden noch getestet.
 
 Der passende ioBroker-Adapter liegt in [Lowtec192/IoBroker.ESP32-4848S040](https://github.com/Lowtec192/IoBroker.ESP32-4848S040). Fertige Firmware-Dateien gibt es unter [Releases](https://github.com/Lowtec192/ESP32-4848S040/releases).
 
@@ -14,7 +14,7 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/IoBroker.ESP32-4848S040](https
 - Web-Oberfläche im USB-Gate-Design: Übersicht, Seiten-Designer mit Live-Vorschau, Einstellungen, System
 - Bildschirmschoner (dimmen / aus), erste Berührung weckt nur auf, Rücksprung zur ersten Seite
 - WLAN-Einrichtung über einen eigenen Access Point mit QR-Code auf dem Display
-- Firmware-Update über die Web-Oberfläche
+- Firmware-Update über die Web-Oberfläche: per Datei oder online aus den GitHub-Releases (tägliche Prüfung, TLS mit Zertifikatsprüfung, SHA-256-Kontrolle)
 - Relais der Relais-Variante als Datenpunkte `relay:1` bis `relay:3`
 - Bildschirmfoto über `/api/screen.bmp`
 
@@ -65,7 +65,7 @@ esptool --chip esp32s3 --port COM5 --baud 460800 write_flash 0x0 Wandpanel-0.1.0
 
 Die alte Tasmota-Partitionierung wird dabei ersetzt. Das Dateisystem (FFat) wird beim ersten Start automatisch formatiert.
 
-Für spätere Updates reicht `Wandpanel-0.1.0.bin` über **System → Firmware-Update**.
+Spätere Updates gehen direkt am Panel über **System → Online-Update aus GitHub** oder mit `Wandpanel-x.y.z.bin` über **System → Firmware-Update von Datei**.
 
 ## Einrichtung
 
@@ -95,6 +95,7 @@ Ist ein Passwort gesetzt, gilt Basic-Auth oder der Header `X-API-Key`.
 | POST | `/api/relay` | `{"relay":1,"on":true}` |
 | GET | `/api/screen.bmp` | Bildschirmfoto (blockiert das Panel ca. 1 s) |
 | POST | `/api/update` | Firmware (multipart) |
+| GET/POST | `/api/update/github` | Online-Update: Stand abfragen, `{"action":"check"}`, `{"action":"install"}` |
 | POST | `/api/restart` | Neustart |
 
 **mDNS:** `_http._tcp` mit TXT `device=wandpanel`, `version`, `ws=81`, `name`

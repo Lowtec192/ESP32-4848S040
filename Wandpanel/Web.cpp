@@ -8,6 +8,7 @@
 #include "Link.h"
 #include "Board.h"
 #include "WebAssets.h"
+#include "Ota.h"
 #include <WebServer.h>
 #include <WiFi.h>
 #include <Update.h>
@@ -93,6 +94,7 @@ static void apiStatus() {
   d["values"] = Values::count();
   d["layoutRev"] = Layout::revision();
   d["time"] = (uint32_t)time(nullptr);
+  Ota::toJson(d["ota"].to<JsonObject>());
   if (settings.relays) {
     JsonArray r = d["relays"].to<JsonArray>();
     for (int i = 0; i < RELAY_COUNT; i++) r.add(Board::relayGet(i));
@@ -253,6 +255,25 @@ static void apiRestart() {
   pendingAt = millis();
 }
 
+// ---------------- Online-Update (GitHub) ----------------
+static void apiGithubGet() {
+  if (!auth()) return;
+  JsonDocument d;
+  Ota::toJson(d.to<JsonObject>());
+  sendJson(d);
+}
+
+static void apiGithubPost() {
+  if (!auth()) return;
+  JsonDocument d;
+  if (!bodyJson(d)) return;
+  const char *a = d["action"] | "check";
+  if (Ota::busy()) return sendErr("Update läuft bereits");
+  if (!Net::connected() || Net::apActive()) return sendErr("Panel hat keine Internetverbindung");
+  if (!strcmp(a, "install")) Ota::requestInstall(); else Ota::requestCheck();
+  sendOk();
+}
+
 // ---------------- Firmware-Update ----------------
 static void updateUpload() {
   HTTPUpload &up = server.upload();
@@ -330,6 +351,8 @@ void begin() {
   server.on("/api/wstoken", HTTP_GET, apiToken);
   server.on("/api/restart", HTTP_POST, apiRestart);
   server.on("/api/update", HTTP_POST, updateDone, updateUpload);
+  server.on("/api/update/github", HTTP_GET, apiGithubGet);
+  server.on("/api/update/github", HTTP_POST, apiGithubPost);
   server.onNotFound(notFound);
   server.begin();
 }

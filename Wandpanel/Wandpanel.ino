@@ -13,6 +13,7 @@
 #include "Net.h"
 #include "Web.h"
 #include "Link.h"
+#include "Ota.h"
 #include <WiFi.h>
 
 // LVGL, JSON und Webserver laufen alle in loop(): 8 kB Standard-Stack reichen nicht sicher
@@ -103,6 +104,7 @@ void loop() {
   Net::loop();
   Web::loop();
   Link::loop();
+  Ota::loop();
   Gui::loop();
   if (millis() - lastStatus > 1000) {
     lastStatus = millis();

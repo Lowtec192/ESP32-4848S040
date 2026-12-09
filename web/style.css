@@ -130,3 +130,6 @@ button:disabled{opacity:.5;cursor:default}
 .igrid svg{width:30px;height:30px;fill:currentColor}
 @media (max-width:1150px){.designer{grid-template-columns:1fr}.pv{transform-origin:top left}}
 @media (max-width:760px){aside{display:none}nav a{padding:7px 6px;font-size:0}nav a svg{width:22px;height:22px}.brand{min-width:0}.bhost{display:none}}
+.notes{white-space:pre-wrap;font-size:13px;background:rgba(127,127,127,.08);border-left:3px solid var(--green);padding:8px 10px;margin:8px 0;max-height:160px;overflow:auto}
+nav a{position:relative}.upddot{position:absolute;top:5px;left:8px;width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 0 2px var(--hdr)}
+.row input[type=file]{min-width:0;padding:4px}
