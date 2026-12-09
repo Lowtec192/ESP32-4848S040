@@ -53,6 +53,10 @@ Hochgeladen wird über den CH340 (COM-Port). Bleibt der Upload hängen: BOOT hal
 
 ## Erstes Flashen (ohne Arduino IDE)
 
+Am einfachsten mit dem **Web-Installer** in Chrome oder Edge: https://lowtec192.github.io/ESP32-4848S040/
+
+Alternativ mit esptool:
+
 `Wandpanel-0.1.0-factory.bin` enthält Bootloader, Partitionstabelle und Firmware und wird an Adresse 0 geschrieben:
 
 ```
@@ -142,7 +146,7 @@ Alle Kacheln: `col`, `row`, `w`, `h`, `label`, `icon`, `color`.
 
 ## Entwicklung
 
-- GitHub Actions kompiliert bei jedem Push und legt ein Release an, sobald sich `FW_VERSION` in `config.h` ändert
+- GitHub Actions kompiliert bei jedem Push, legt ein Release an, sobald sich `FW_VERSION` in `config.h` ändert, und aktualisiert den Web-Installer (`flasher/`) auf GitHub Pages
 
 - `web/` ändern, danach `python3 tools/build_web.py` ausführen (erzeugt `Wandpanel/WebAssets.h`)
 - Icons in `tools/icons.txt` ergänzen, danach `python3 tools/make_fonts.py` ausführen (braucht Node.js und `npm i lv_font_conv @mdi/font @mdi/js @fontsource/source-sans-3` in `tools/`)

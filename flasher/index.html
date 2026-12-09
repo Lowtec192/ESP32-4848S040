@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wandpanel – Web-Installer</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<script type="module" src="ewt/install-button.js"></script>
+<style>
+:root{--green:#7ac143;--red:#d9534f;--blue:#1d63b8;--text:#333;--muted:#777;--bg:#f2f3f4;--card:#fff;--line:#ddd;--hdr:#383e42}
+@media (prefers-color-scheme:dark){:root{--text:#e3e5e8;--muted:#9aa1a9;--bg:#1b1e21;--card:#25292d;--line:#3a3f45;--blue:#6ea8f0}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 "Source Sans Pro","Source Sans 3","Segoe UI",system-ui,sans-serif;color:var(--text);background:var(--bg)}
+header{height:56px;background:var(--hdr);border-bottom:3px solid var(--green);display:flex;align-items:center;gap:10px;padding:0 16px;color:#fff}
+header img{width:30px;height:30px}
+header b{letter-spacing:.08em}
+header span{color:#b9c0c6;font-size:13px}
+header a{margin-left:auto;color:#cfe8b8;text-decoration:none;font-size:14px}
+main{max-width:900px;margin:0 auto;padding:20px 16px 40px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:16px 18px;margin-bottom:16px}
+h2{margin:0 0 10px;font-size:18px}
+.hero{display:flex;gap:20px;align-items:center;flex-wrap:wrap}
+.hero .info{flex:1;min-width:260px}
+.ver{font-size:13px;color:var(--muted)}
+esp-web-install-button button{font:inherit;font-weight:600;font-size:16px;background:var(--green);color:#fff;border:0;border-radius:4px;padding:10px 22px;cursor:pointer}
+.warn{border-left:4px solid var(--red);padding:8px 12px;background:rgba(217,83,79,.08);border-radius:4px}
+ol{padding-left:20px;margin:6px 0}li{margin:4px 0}
+code{font-family:ui-monospace,Consolas,monospace;font-size:.9em;background:rgba(127,127,127,.12);padding:1px 4px;border-radius:3px}
+pre{background:rgba(127,127,127,.12);padding:10px;border-radius:4px;overflow:auto;font-size:13px}
+a{color:var(--blue)}
+.muted{color:var(--muted)}
+</style>
+</head>
+<body>
+<header><img src="favicon.svg" alt=""><b>WANDPANEL</b><span>Web-Installer</span><a href="https://github.com/Lowtec192/ESP32-4848S040">GitHub</a></header>
+<main>
+  <div class="card hero">
+    <div class="info">
+      <h2>Firmware für das GUITION ESP32-4848S040</h2>
+      <p>Spielt die Wandpanel-Firmware direkt aus dem Browser auf das Panel. Dabei wird der Flash vollständig neu beschrieben (Tasmota, Hersteller-Demo usw. werden ersetzt).</p>
+      <p class="ver">Version {{VERSION}} · Build {{BUILD}}</p>
+    </div>
+    <esp-web-install-button manifest="manifest.json">
+      <button slot="activate">Installieren</button>
+      <span slot="unsupported" class="warn">Dein Browser unterstützt kein Web Serial. Bitte Chrome oder Edge am PC verwenden.</span>
+      <span slot="not-allowed" class="warn">Web Serial funktioniert nur über HTTPS.</span>
+    </esp-web-install-button>
+  </div>
+
+  <div class="card">
+    <h2>So geht's</h2>
+    <ol>
+      <li>Panel per USB-C an den PC anschließen. Es meldet sich als <b>USB-SERIAL CH340</b> (sonst den CH340-Treiber installieren).</li>
+      <li><b>Bootmodus:</b> BOOT-Taste halten, RESET kurz drücken, BOOT loslassen. Das Display bleibt danach dunkel.</li>
+      <li><b>Installieren</b> klicken, den COM-Port wählen und „Gerät löschen“ bestätigen.</li>
+      <li>Nach dem Schreiben RESET drücken oder USB kurz trennen.</li>
+      <li>Das Panel zeigt „WLAN einrichten“ mit QR-Code. Damit verbinden und das Heimnetz eintragen.</li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <h2>Wenn es nicht klappt</h2>
+    <p><b>„invalid header“ oder „device has been lost“:</b> Das Panel war nicht im Bootmodus oder die laufende Firmware sendet dazwischen. Bootmodus wie oben erzwingen und erneut versuchen. Hilft das nicht, mit esptool flashen:</p>
+    <pre>pip install esptool
+esptool --chip esp32s3 --port COM5 --baud 460800 write_flash 0x0 Wandpanel-{{VERSION}}-factory.bin</pre>
+    <p>Die Datei gibt es unter <a href="https://github.com/Lowtec192/ESP32-4848S040/releases">Releases</a> und direkt hier: <a href="Wandpanel-{{VERSION}}-factory.bin">Wandpanel-{{VERSION}}-factory.bin</a>.</p>
+    <p class="muted">Updates bei laufendem Panel gehen einfacher über die Web-Oberfläche des Panels: System → Firmware-Update mit <code>Wandpanel-{{VERSION}}.bin</code>.</p>
+  </div>
+</main>
+</body>
+</html>

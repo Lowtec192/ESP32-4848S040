@@ -8,6 +8,12 @@ on:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   ESP32_CORE: "3.3.8"
@@ -65,3 +71,33 @@ jobs:
               --title "Wandpanel $VER" --prerelease \
               --notes "Firmware $VER für das GUITION ESP32-4848S040. Erstinstallation: \`Wandpanel-$VER-factory.bin\` an 0x0 flashen. Update: \`Wandpanel-$VER.bin\` über System → Firmware-Update."
           fi
+
+      - name: Web-Installer zusammenstellen
+        if: github.event_name != 'pull_request'
+        run: |
+          mkdir -p site
+          cp out/Wandpanel-$VER-factory.bin out/Wandpanel-$VER.bin web/favicon.svg site/
+          sed -e "s/{{VERSION}}/$VER/g" -e "s/{{BUILD}}/${GITHUB_SHA::7}/g" flasher/index.html > site/index.html
+          cat > site/manifest.json <<EOF
+          {"name":"Wandpanel","version":"$VER","new_install_prompt_erase":true,
+           "builds":[{"chipFamily":"ESP32-S3","parts":[{"path":"Wandpanel-$VER-factory.bin","offset":0}]}]}
+          EOF
+          # ESP Web Tools mitliefern statt vom CDN laden
+          npm pack -q esp-web-tools@10.5.2 && tar xzf esp-web-tools-10.5.2.tgz && cp -r package/dist/web site/ewt
+          ls -la site
+
+      - uses: actions/upload-pages-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          path: site
+
+  pages:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
