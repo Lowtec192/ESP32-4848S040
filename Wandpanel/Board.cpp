@@ -24,15 +24,20 @@ Arduino_RGB_Display *gfx = new Arduino_RGB_Display(
     bus, GFX_NOT_DEFINED /* RST */, st7701_type9_init_operations, sizeof(st7701_type9_init_operations));
 
 static uint8_t blPct = 0;
+static bool blPwm = false;   // false = LEDC nicht verfügbar, Beleuchtung nur an/aus
 static uint8_t rot = 0;
 static bool touchFound = false;
 
 void setBacklight(uint8_t pct) {
   if (pct > 100) pct = 100;
+  if (pct != blPct) Serial.printf("[bl] %u %%\n", pct);
   blPct = pct;
-  // leicht quadratische Kennlinie, wirkt fürs Auge gleichmäßiger
-  uint32_t duty = (uint32_t)pct * pct * 1023 / 10000;
-  if (pct > 0 && duty == 0) duty = 1;
+  if (!blPwm) {
+    digitalWrite(PIN_BL, pct > 0 ? HIGH : LOW);
+    return;
+  }
+  // linear mit Mindestwert, damit auch gedimmt sicher etwas leuchtet
+  uint32_t duty = pct == 0 ? 0 : 60 + (uint32_t)pct * (1023 - 60) / 100;
   ledcWrite(PIN_BL, duty);
 }
 
@@ -122,8 +127,12 @@ bool touchRead(int16_t &x, int16_t &y) {
 
 // ---------------- Start ----------------
 bool begin() {
-  ledcAttach(PIN_BL, 20000, 10);
-  ledcWrite(PIN_BL, 0);
+  blPwm = ledcAttach(PIN_BL, 5000, 10);
+  if (!blPwm) {
+    Serial.println("[bl] LEDC nicht verfügbar, Beleuchtung nur an/aus");
+    pinMode(PIN_BL, OUTPUT);
+  }
+  setBacklight(100);   // während des Starts volle Helligkeit
   if (!gfx->begin()) {
     Serial.println("[gfx] begin fehlgeschlagen");
     return false;
