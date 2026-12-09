@@ -127,7 +127,9 @@ bool touchRead(int16_t &x, int16_t &y) {
 
 // ---------------- Start ----------------
 bool begin() {
-  blPwm = ledcAttach(PIN_BL, 5000, 10);
+  // 150 Hz wie in der ESPHome-Konfiguration für dieses Board – der Treiber der Beleuchtung
+  // reagiert auf höhere PWM-Frequenzen offenbar nicht
+  blPwm = ledcAttach(PIN_BL, 150, 10);
   if (!blPwm) {
     Serial.println("[bl] LEDC nicht verfügbar, Beleuchtung nur an/aus");
     pinMode(PIN_BL, OUTPUT);
