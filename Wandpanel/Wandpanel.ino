@@ -13,6 +13,7 @@
 #include "Net.h"
 #include "Web.h"
 #include "Link.h"
+#include <WiFi.h>
 
 // LVGL, JSON und Webserver laufen alle in loop(): 8 kB Standard-Stack reichen nicht sicher
 SET_LOOP_TASK_STACK_SIZE(24 * 1024);
@@ -21,7 +22,9 @@ SET_LOOP_TASK_STACK_SIZE(24 * 1024);
 static bool gfxOk = false;
 static int bootLine = 0;
 static void bootStep(const char *txt) {
-  Serial.printf("[boot] %s\n", txt);
+  Serial.printf("[boot] %s  (intern frei %u kB, groesster Block %u kB, PSRAM frei %u kB)\n", txt,
+                heap_caps_get_free_size(MALLOC_CAP_INTERNAL) >> 10, heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >> 10,
+                heap_caps_get_free_size(MALLOC_CAP_SPIRAM) >> 10);
   Serial.flush();
   if (!gfxOk) return;
   Board::gfx->setTextColor(RGB565_WHITE, RGB565_BLACK);
@@ -42,6 +45,10 @@ void setup() {
 
   bootStep("Einstellungen laden");
   settings.load();
+  // WLAN-Treiber zuerst starten: er braucht internen RAM, den sonst LVGL und Display belegen
+  bootStep("WLAN-Treiber starten");
+  WiFi.persistent(false);
+  WiFi.mode(WIFI_STA);
   bootStep("Display starten");
   gfxOk = Board::begin();
   Board::setBacklight(settings.brightness);   // sofort Licht, nicht erst nach dem Start

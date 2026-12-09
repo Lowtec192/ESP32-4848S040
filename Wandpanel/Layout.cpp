@@ -5,7 +5,20 @@
 
 namespace Layout {
 
-static JsonDocument layoutDoc;
+// JSON-Speicher im PSRAM statt im knappen internen RAM
+struct SpiRamAllocator : ArduinoJson::Allocator {
+  void *allocate(size_t n) override {
+    void *p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return p ? p : malloc(n);
+  }
+  void deallocate(void *p) override { heap_caps_free(p); }
+  void *reallocate(void *p, size_t n) override {
+    void *r = heap_caps_realloc(p, n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return r ? r : realloc(p, n);
+  }
+};
+static SpiRamAllocator spiAlloc;
+static JsonDocument layoutDoc(&spiAlloc);
 static uint32_t rev = 1;
 static bool fsMounted = false;
 
@@ -120,7 +133,7 @@ String json() {
 }
 
 bool set(const String &json, String &err) {
-  JsonDocument d;
+  JsonDocument d(&spiAlloc);
   DeserializationError e = deserializeJson(d, json);
   if (e) { err = String("JSON: ") + e.c_str(); return false; }
   if (!validate(d, err)) return false;

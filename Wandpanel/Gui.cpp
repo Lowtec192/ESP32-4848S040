@@ -647,10 +647,11 @@ void begin() {
   lv_init();
   lv_tick_set_cb([]() -> uint32_t { return millis(); });
   disp = lv_display_create(SCREEN_W, SCREEN_H);
-  const uint32_t lines = 48;
+  // Zeichenpuffer: 2 x 24 Zeilen intern (zusammen 45 kB), Rest des internen RAM bleibt für WLAN
+  const uint32_t lines = 24;
   size_t bytes = SCREEN_W * lines * 2;
-  void *b1 = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
-  void *b2 = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+  void *b1 = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  void *b2 = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   if (!b1) b1 = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
   if (!b2) b2 = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
   lv_display_set_buffers(disp, b1, b2, bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);

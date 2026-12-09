@@ -11,7 +11,7 @@
 // ============================================================
 
 #define FW_NAME     "Wandpanel"
-#define FW_VERSION  "0.1.1"
+#define FW_VERSION  "0.1.2"
 #define DEVICE_TYPE "wandpanel"   // Kennung für mDNS und ioBroker-Adapter
 
 // ---------- Display (ST7701S, RGB-Parallel) ----------
