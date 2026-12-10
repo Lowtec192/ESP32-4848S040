@@ -17,9 +17,10 @@ static Arduino_ESP32RGBPanel *rgbpanel = new Arduino_ESP32RGBPanel(
     1 /* hsync_polarity */, 10 /* hsync_front_porch */, 8 /* hsync_pulse_width */, 50 /* hsync_back_porch */,
     1 /* vsync_polarity */, 10 /* vsync_front_porch */, 8 /* vsync_pulse_width */, 20 /* vsync_back_porch */,
     0 /* pclk_active_neg */, 12000000 /* prefer_speed */, false /* useBigEndian */,
-    0 /* de_idle_high */, 0 /* pclk_idle_high */, SCREEN_W * 10 /* bounce_buffer_size_px */);
-// Bounce-Buffer: das Panel liest nicht mehr direkt aus dem PSRAM, sondern aus zwei kleinen
-// internen Puffern. Verhindert Flackern/Verschieben, wenn WLAN oder Flash den PSRAM-Bus belegen.
+    0 /* de_idle_high */, 0 /* pclk_idle_high */, 0 /* bounce_buffer_size_px */);
+// Kein Bounce-Buffer: Der wird bei Flash-Zugriffen (Speichern, Update) nicht nachgeladen und das
+// Bild verrutscht dauerhaft (0.1.5–0.2.0). Ohne Bounce-Buffer liest das Panel per DMA direkt aus
+// dem PSRAM; Aussetzer korrigiert der Treiber selbst im nächsten VSYNC (LCD_RGB_RESTART_IN_VSYNC).
 
 Arduino_RGB_Display *gfx = new Arduino_RGB_Display(
     SCREEN_W, SCREEN_H, rgbpanel, 0 /* rotation */, true /* auto_flush */,
