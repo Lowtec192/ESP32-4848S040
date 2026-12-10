@@ -18,6 +18,12 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/IoBroker.ESP32-4848S040](https
 - Relais der Relais-Variante als Datenpunkte `relay:1` bis `relay:3`
 - Bildschirmfoto über `/api/screen.bmp`
 
+## Build
+
+Die fertigen Releases (Web-Installer, Online-Update) baut GitHub Actions mit **pioarduino** (`platformio.ini`). Dabei werden die Arduino-Bibliotheken mit angepasster ESP-IDF-Konfiguration neu übersetzt: Programmcode läuft aus dem PSRAM, und die Display-Interrupts liegen im internen RAM. Ohne das verrutscht das Bild nach dem Speichern. Lokal: `pio run`, der erste Build dauert lange.
+
+Die Arduino IDE geht weiterhin (GitHub Actions prüft das bei jedem Push mit), dort fehlen aber diese Einstellungen.
+
 ## Arduino IDE
 
 **Boardverwalter:** esp32 von Espressif, getestet mit **3.3.8**
