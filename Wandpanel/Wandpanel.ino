@@ -1,7 +1,7 @@
 // ============================================================
 //  Wandpanel – eigene Firmware für das GUITION ESP32-4848S040
 //  LVGL 9 + Arduino_GFX, Web-UI mit Seiten-Designer,
-//  Anbindung an ioBroker über den Adapter ioBroker.wandpanel
+//  Anbindung an ioBroker über den Adapter ioBroker.esp32-4848s040
 //  Board-Einstellungen: siehe config.h
 // ============================================================
 #include "config.h"

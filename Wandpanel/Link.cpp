@@ -6,6 +6,7 @@
 #include "Values.h"
 #include "Gui.h"
 #include "Board.h"
+#include "Ota.h"
 #include <WebSocketsServer.h>
 #include <ArduinoJson.h>
 
@@ -39,7 +40,25 @@ static void sendToRole(Role r, JsonDocument &d) {
 static void fillIds(JsonDocument &d) {
   JsonArray a = d["ids"].to<JsonArray>();
   for (auto &id : Layout::ids()) a.add(id);
+  JsonArray t = d["titles"].to<JsonArray>();   // Seitennamen für den Adapter
+  for (JsonObject p : Layout::doc()["pages"].as<JsonArray>()) t.add(p["title"] | "");
 }
+
+// Zustand fürs Panel-Objekt im Adapter; wird bei jeder Änderung geschickt
+static void fillStatus(JsonDocument &d) {
+  d["t"] = "st";
+  d["page"] = Gui::page();
+  d["sleep"] = Gui::sleepLevel();
+  d["brightness"] = settings.brightness;
+  d["backlight"] = Board::backlight();
+  d["sd"] = Sd::mounted();
+  d["update"] = Ota::available() ? Ota::latestVersion() : String("");
+  if (settings.relays) {
+    JsonArray r = d["relays"].to<JsonArray>();
+    for (int i = 0; i < RELAY_COUNT; i++) r.add(Board::relayGet(i));
+  }
+}
+static String lastStatus;
 
 static void sendInfo(uint8_t num) {
   JsonDocument d;
@@ -53,6 +72,11 @@ static void sendInfo(uint8_t num) {
   d["pages"] = Gui::pageCount();
   fillIds(d);
   sendJson(num, d);
+  if (roles[num] == R_ADAPTER) {
+    JsonDocument st;
+    fillStatus(st);
+    sendJson(num, st);
+  }
   if (roles[num] == R_UI) {
     JsonDocument v;
     v["t"] = "vals";
@@ -112,6 +136,16 @@ static void handle(uint8_t num, const char *payload, size_t len) {
   } else if (!strcmp(t, "toast")) {
     Gui::wake();
     Gui::toast(d["text"] | "", d["ms"] | 3000);
+  } else if (!strcmp(t, "screen")) {          // {"t":"screen","on":false}
+    if (d["on"] | true) Gui::wake(); else Gui::screenOff();
+  } else if (!strcmp(t, "brightness")) {      // {"t":"brightness","v":60}
+    settings.brightness = constrain((int)(d["v"] | 80), 5, 100);
+    settings.save();
+    Board::panelResync();
+    Gui::wake();
+  } else if (!strcmp(t, "relay")) {           // {"t":"relay","n":1,"on":true}
+    int n = d["n"] | 0;
+    if (settings.relays && n >= 1 && n <= RELAY_COUNT) applyValue("relay:" + String(n), (d["on"] | false) ? "true" : "false");
   }
 }
 
@@ -141,7 +175,20 @@ void begin() {
   ws.enableHeartbeat(15000, 4000, 2);
 }
 
-void loop() { ws.loop(); }
+void loop() {
+  ws.loop();
+  static uint32_t lastCheck = 0;
+  if (millis() - lastCheck < 500 || !adapterConnected()) return;
+  lastCheck = millis();
+  JsonDocument d;
+  fillStatus(d);
+  String s;
+  serializeJson(d, s);
+  if (s == lastStatus) return;
+  lastStatus = s;
+  for (uint8_t i = 0; i < MAXC; i++)
+    if (roles[i] == R_ADAPTER) ws.sendTXT(i, s);
+}
 
 void sendSet(const String &id, const String &val) {
   JsonDocument d;

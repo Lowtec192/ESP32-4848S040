@@ -436,6 +436,8 @@ void progress(const String &title, int pct) {
 }
 
 // ---------------- Bildschirmschoner ----------------
+static void updateSleep();
+
 void wake() {
   lastActivity = millis();
   forcedOff = false;
@@ -446,6 +448,13 @@ void wake() {
 }
 
 uint8_t sleepLevel() { return sleepLvl; }
+
+void screenOff() {
+  closePopup();
+  menuClose(false);
+  forcedOff = true;
+  updateSleep();
+}
 
 static void updateSleep() {
   uint32_t idle = (millis() - lastActivity) / 1000;

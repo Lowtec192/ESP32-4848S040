@@ -164,7 +164,7 @@ Der Client meldet sich zuerst an:
 Das Panel antwortet mit `info` einschließlich der Liste aller verwendeten IDs:
 
 ```json
-{"t":"info","device":"wandpanel","version":"0.1.0","name":"…","serial":"a1b2c3","rev":3,"page":0,"pages":3,"ids":["…"]}
+{"t":"info","device":"wandpanel","version":"0.6.1","name":"…","serial":"a1b2c3","rev":3,"page":0,"pages":3,"ids":["…"],"titles":["Zuhause","…"]}
 ```
 
 | Richtung | Nachricht | Bedeutung |
@@ -172,9 +172,11 @@ Das Panel antwortet mit `info` einschließlich der Liste aller verwendeten IDs:
 | Adapter → Panel | `{"t":"vals","v":{"id":"wert",…}}` | Anfangswerte |
 | Adapter → Panel | `{"t":"val","id":"…","val":"…"}` | Wert geändert |
 | Panel → Adapter | `{"t":"set","id":"…","val":"…"}` | Bedienung am Panel → `setState` |
-| Panel → Adapter | `{"t":"ids","rev":4,"ids":[…]}` | Layout geändert → neu abonnieren |
+| Panel → Adapter | `{"t":"ids","rev":4,"ids":[…],"titles":[…]}` | Layout geändert → neu abonnieren |
+| Panel → Adapter | `{"t":"st","page":0,"sleep":0,"brightness":80,"backlight":80,"sd":true,"update":"","relays":[…]}` | Zustand, bei jeder Änderung (ab 0.6.1) |
 | Panel → Adapter | `{"t":"page","page":1}` | Seite gewechselt |
-| Adapter → Panel | `{"t":"page","page":1}`, `{"t":"wake"}`, `{"t":"toast","text":"…"}` | Steuerung |
+| Adapter → Panel | `{"t":"page","page":1}`, `{"t":"wake"}`, `{"t":"toast","text":"…","ms":3000}` | Steuerung |
+| Adapter → Panel | `{"t":"screen","on":false}`, `{"t":"brightness","v":60}`, `{"t":"relay","n":1,"on":true}` | Steuerung (ab 0.6.1) |
 
 Werte werden immer als Text übertragen. Den Typ (Zahl/Bool) wandelt der Adapter anhand von `common.type` um.
 

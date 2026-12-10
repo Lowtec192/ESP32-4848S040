@@ -25,6 +25,7 @@ namespace Gui {
   void setStatus(bool wifi, int rssi, bool link);
   void applyRotation();
   void wake();                        // Bildschirm aufwecken (Touch, Adapter, ...)
+  void screenOff();                   // Beleuchtung aus, bis zur nächsten Berührung oder wake()
   uint8_t sleepLevel();               // 0 = an, 1 = gedimmt, 2 = aus
   void toast(const String &text, uint32_t ms = 2500);
   void progress(const String &title, int pct);   // Vollbild-Fortschritt (Update), pct < 0 = ausblenden
