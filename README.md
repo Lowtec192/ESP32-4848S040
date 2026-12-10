@@ -4,7 +4,7 @@ Eigene Firmware für das **GUITION ESP32-4848S040** (4"-Touchpanel, 480 × 480, 
 
 Stand: **0.4.0 (Alpha)**, läuft auf dem Panel.
 
-Der passende ioBroker-Adapter liegt in [Lowtec192/IoBroker.ESP32-4848S040](https://github.com/Lowtec192/IoBroker.ESP32-4848S040). Fertige Firmware-Dateien gibt es unter [Releases](https://github.com/Lowtec192/ESP32-4848S040/releases).
+Der passende ioBroker-Adapter liegt in [Lowtec192/ioBroker.esp32-4848s040](https://github.com/Lowtec192/ioBroker.esp32-4848s040). Fertige Firmware-Dateien gibt es unter [Releases](https://github.com/Lowtec192/ESP32-4848S040/releases).
 
 ## Funktionen
 
