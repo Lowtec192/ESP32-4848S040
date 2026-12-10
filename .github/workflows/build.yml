@@ -20,6 +20,23 @@ env:
   FQBN: "esp32:esp32:esp32s3:FlashSize=16M,FlashMode=qio,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB,CDCOnBoot=default"
 
 jobs:
+  # Prüft nur, dass der Sketch weiterhin in der Arduino IDE kompiliert (ohne Display-Optimierungen)
+  arduino-ide:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 tools/build_web.py
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Core und Bibliotheken
+        run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@${ESP32_CORE} --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli lib install "lvgl@9.6.0" "GFX Library for Arduino@1.7.0" "WebSockets" "ArduinoJson@7.4.2"
+          cp extras/lv_conf.h ~/Arduino/libraries/lv_conf.h
+      - name: Kompilieren (Arduino IDE)
+        run: arduino-cli compile --fqbn "$FQBN" Wandpanel
+
+  # Release-Build mit pioarduino und angepasster ESP-IDF-Konfiguration (siehe platformio.ini)
   build:
     runs-on: ubuntu-latest
     steps:
@@ -30,28 +47,33 @@ jobs:
           node --check web/app.js
           python3 tools/build_web.py   # WebAssets.h immer aus web/ neu erzeugen
 
-      - uses: arduino/setup-arduino-cli@v2
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
 
-      - name: Core und Bibliotheken
-        run: |
-          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-          arduino-cli core install esp32:esp32@${ESP32_CORE} --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-          arduino-cli lib install "lvgl@9.6.0" "GFX Library for Arduino@1.7.0" "WebSockets" "ArduinoJson@7.4.2"
-          arduino-cli lib list
-          cp extras/lv_conf.h ~/Arduino/libraries/lv_conf.h
+      - name: PlatformIO-Cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            .pio
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini', 'extras/lv_conf.h') }}
 
-      - name: Kompilieren
+      - name: PlatformIO installieren
+        run: pip install -U platformio esptool
+
+      - name: Kompilieren (pioarduino)
         run: |
-          arduino-cli compile --fqbn "$FQBN" --output-dir out Wandpanel
+          pio run
           VER=$(grep -oP '#define FW_VERSION\s+"\K[^"]+' Wandpanel/config.h)
           echo "VER=$VER" >> $GITHUB_ENV
-          python3 - <<EOF
-          d = open('out/Wandpanel.ino.merged.bin', 'rb').read()
-          end = (len(d.rstrip(b'\xff')) + 15) // 16 * 16
-          open('out/Wandpanel-$VER-factory.bin', 'wb').write(d[:end])
-          EOF
-          cp out/Wandpanel.ino.bin out/Wandpanel-$VER.bin
-          cp out/Wandpanel.ino.elf out/Wandpanel-$VER.elf   # zum Entschlüsseln von Absturz-Backtraces
+          B=.pio/build/wandpanel
+          mkdir -p out
+          BOOTAPP=$(find ~/.platformio/packages -name boot_app0.bin -path "*arduinoespressif32*" | head -1)
+          esptool --chip esp32s3 merge-bin -o out/Wandpanel-$VER-factory.bin --flash-mode qio --flash-size 16MB \
+            0x0 $B/bootloader.bin 0x8000 $B/partitions.bin 0xe000 "$BOOTAPP" 0x10000 $B/firmware.bin
+          cp $B/firmware.bin out/Wandpanel-$VER.bin
+          cp $B/firmware.elf out/Wandpanel-$VER.elf   # zum Entschlüsseln von Absturz-Backtraces
           ls -la out
 
       - uses: actions/upload-artifact@v5

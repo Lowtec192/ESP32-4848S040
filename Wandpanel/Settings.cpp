@@ -37,7 +37,7 @@ void Settings::load() {
   decimalComma = prefs.getBool("dcomma", decimalComma);
   pclkMHz = constrain(prefs.getUChar("pclk", pclkMHz), 6, 16);
   bounceLines = prefs.getUChar("bounceL", bounceLines);
-  if (bounceLines && 480 % bounceLines) bounceLines = 20;
+  if (bounceLines && 480 % bounceLines) bounceLines = 30;
   relays = prefs.getBool("relays", relays);
   relayInvert = prefs.getBool("relinv", relayInvert);
   prefs.end();
@@ -136,7 +136,7 @@ bool Settings::fromJson(JsonObjectConst o) {
   uint8_t oldB = bounceLines;
   takeNum(o, "pclkMHz", pclkMHz, 6, 16);
   takeNum(o, "bounceLines", bounceLines, 0, 40);
-  if (bounceLines && 480 % bounceLines) bounceLines = 20;
+  if (bounceLines && 480 % bounceLines) bounceLines = 30;
   displayRestartNeeded = (oldP != pclkMHz) || (oldB != bounceLines);
   if (o["relays"].is<bool>()) relays = o["relays"];
   if (o["relayInvert"].is<bool>()) relayInvert = o["relayInvert"];

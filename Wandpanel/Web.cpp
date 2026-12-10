@@ -66,6 +66,11 @@ static void apiStatus() {
   d["device"] = DEVICE_TYPE;
   d["name"] = settings.name;
   d["version"] = FW_VERSION;
+#ifdef WANDPANEL_PIO_BUILD
+  d["build"] = "pioarduino";
+#else
+  d["build"] = "Arduino IDE";
+#endif
   d["serial"] = chipSuffix();
   d["hostname"] = settings.effectiveHostname();
   d["ip"] = Net::ip();
