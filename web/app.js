@@ -3,7 +3,11 @@
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const ico = (n, cls = '') => ICONS[n] ? `<svg viewBox="0 0 24 24" class="${cls}"><path d="${ICONS[n]}"/></svg>` : '';
+const UICONS = {};   // eigene Icons: Name -> PNG-Daten-URL (Maske)
+const ico = (n, cls = '') => {
+  if (n && n.startsWith('u:')) return UICONS[n.slice(2)] ? `<span class="uic ${cls}" style="--m:url(${UICONS[n.slice(2)]})"></span>` : '';
+  return ICONS[n] ? `<svg viewBox="0 0 24 24" class="${cls}"><path d="${ICONS[n]}"/></svg>` : '';
+};
 const S = { status: null, settings: null, values: {}, layout: null, saved: '', page: 0, tile: -1, tab: 'overview', ws: null, wsOk: false };
 
 async function api(path, opt = {}) {
@@ -196,22 +200,38 @@ function renderPageBtns() {
 $('#toastBtn').onclick = async () => { const t = $('#toastText').value.trim(); if (!t) return; await api('/api/display', { json: { toast: t } }); $('#toastText').value = ''; };
 
 // ---------------- Designer ----------------
-const TYPES = { value: 'Wert', switch: 'Schalter', button: 'Taster', thermostat: 'Thermostat', clock: 'Uhr', text: 'Text' };
+const TYPES = { value: 'Wert', switch: 'Schalter', button: 'Taster', scene: 'Szene', slider: 'Schieberegler', shutter: 'Rollladen',
+  color: 'Farbe / Farbtemperatur', thermostat: 'Thermostat', chart: 'Verlauf', clock: 'Uhr', text: 'Text' };
 const PV = { W: 480, H: 480, HDR: 48, GAP: 8, TOP: 6 };
+const LBL_PX = { s: 16, m: 20, l: 28 }, VAL_PX = { s: 20, m: 28, l: 48, xl: 96 };
+const SIZE_LBL = { '': 'Standard', s: 'klein', m: 'mittel', l: 'groß' }, SIZE_VAL = { '': 'Standard', s: 'klein', m: 'mittel', l: 'groß', xl: 'sehr groß' };
 function geo() {
   const g = S.layout.grid, cols = g.cols, rows = g.rows, areaH = PV.H - PV.HDR - PV.TOP - PV.GAP;
   const cw = Math.floor((PV.W - (cols + 1) * PV.GAP) / cols), ch = Math.floor((areaH - (rows - 1) * PV.GAP) / rows);
   return { cols, rows, cw, ch, x: c => PV.GAP + c * (cw + PV.GAP), y: r => PV.HDR + PV.TOP + r * (ch + PV.GAP), w: n => n * cw + (n - 1) * PV.GAP, h: n => n * ch + (n - 1) * PV.GAP };
 }
 const curPage = () => S.layout.pages[S.page];
+const theme = () => (S.layout.theme = S.layout.theme || {});
+const saver = () => (S.layout.saver = S.layout.saver || {});
 function setDirty() { const d = JSON.stringify(S.layout) !== S.saved; $('#dirty').classList.toggle('hidden', !d); $('#saveBtn').disabled = !d; $('#discardBtn').disabled = !d; }
 
 function renderDesigner() {
   if (!S.layout) return;
   if (S.page >= S.layout.pages.length) S.page = 0;
-  const sel = (id, n, v) => { $(id).innerHTML = Array.from({ length: 5 }, (_, i) => `<option ${i + 2 === v ? 'selected' : ''}>${i + 2}</option>`).join(''); };
-  sel('#gCols', 0, S.layout.grid.cols); sel('#gRows', 0, S.layout.grid.rows);
-  $('#gAccent').value = S.layout.theme?.accent || '#7ac143';
+  const sel = (id, v) => { $(id).innerHTML = Array.from({ length: 5 }, (_, i) => `<option ${i + 2 === v ? 'selected' : ''}>${i + 2}</option>`).join(''); };
+  sel('#gCols', S.layout.grid.cols); sel('#gRows', S.layout.grid.rows);
+  const th = theme(), sv = saver();
+  $('#gAccent').value = th.accent || '#7ac143';
+  $('#gMode').value = th.mode || 'dark';
+  $('#gBg').checked = !!th.bgImage;
+  $('#gOpa').value = th.tileOpa ?? 100; $('#vOpa').textContent = $('#gOpa').value + ' %';
+  $('#vDark').textContent = $('#bgDark').value + ' %';
+  $('#bgBox').style.backgroundImage = S.bgUrl ? `url(${S.bgUrl})` : '';
+  $('#bgBox').textContent = S.bgUrl ? '' : 'kein Bild';
+  $('#svMode').value = sv.mode || 'dim';
+  $('#svState').value = sv.state || ''; $('#svLabel').value = sv.label || ''; $('#svUnit').value = sv.unit || ''; $('#svDec').value = sv.decimals ?? '';
+  $('#svOpts').classList.toggle('hidden', (sv.mode || 'dim') !== 'clock');
+  renderUserIcons();
   renderPageList(); renderPreview(); renderProps(); setDirty();
 }
 function renderPageList() {
@@ -231,7 +251,14 @@ function movePage(i, d) {
 $('#addPage').onclick = () => { S.layout.pages.push({ title: 'Neue Seite', icon: 'home', tiles: [] }); S.page = S.layout.pages.length - 1; S.tile = -1; renderDesigner(); };
 $('#gCols').onchange = e => { S.layout.grid.cols = +e.target.value; clampTiles(); renderDesigner(); };
 $('#gRows').onchange = e => { S.layout.grid.rows = +e.target.value; clampTiles(); renderDesigner(); };
-$('#gAccent').oninput = e => { S.layout.theme = { ...(S.layout.theme || {}), accent: e.target.value }; renderPreview(); setDirty(); };
+$('#gAccent').oninput = e => { theme().accent = e.target.value; renderPreview(); setDirty(); };
+$('#gMode').onchange = e => { theme().mode = e.target.value; renderPreview(); setDirty(); };
+$('#gBg').onchange = e => { if (e.target.checked) theme().bgImage = true; else delete theme().bgImage; renderPreview(); setDirty(); };
+$('#gOpa').oninput = e => { theme().tileOpa = +e.target.value; $('#vOpa').textContent = e.target.value + ' %'; renderPreview(); setDirty(); };
+$('#bgDark').oninput = e => { $('#vDark').textContent = e.target.value + ' %'; };
+$('#svMode').onchange = e => { saver().mode = e.target.value; $('#svOpts').classList.toggle('hidden', e.target.value !== 'clock'); setDirty(); };
+[['#svState', 'state'], ['#svLabel', 'label'], ['#svUnit', 'unit']].forEach(([id, k]) => $(id).oninput = e => { if (e.target.value) saver()[k] = e.target.value; else delete saver()[k]; setDirty(); });
+$('#svDec').oninput = e => { if (e.target.value === '') delete saver().decimals; else saver().decimals = +e.target.value; setDirty(); };
 function clampTiles() {
   const g = S.layout.grid;
   for (const p of S.layout.pages) for (const t of p.tiles) {
@@ -251,65 +278,108 @@ function fits(tiles, skip, col, row, w, h) {
   return true;
 }
 
+// ---- Vorschau der Kacheln (gleiche Maße wie auf dem Panel) ----
+const fsz = (map, k, def) => map[k] || def;
 function tileHtml(t, G) {
   const w = G.w(t.w), h = G.h(t.h), big = t.w >= 2 || t.h >= 2, v = S.values;
   let inner = '', cls = 'tile ' + t.type;
-  const label = `<div class="lb">${esc(t.label || '')}</div>`;
+  const lbPx = fsz(LBL_PX, t.labelSize, 16);
+  const label = `<div class="lb" style="font-size:${lbPx}px">${esc(t.label || '')}</div>`;
+  const vpx = def => fsz(VAL_PX, t.valueSize, def);
+  const smallTop = (txt, icon = t.icon) => `<div class="th-top" style="font-size:${lbPx}px;font-weight:400">${ico(icon)}<span style="opacity:.75;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${esc(t.label || '')}</span><span class="ist" style="font-size:${vpx(t.h >= 2 ? 28 : 20)}px;font-weight:600">${esc(txt)}</span></div>`;
   switch (t.type) {
     case 'value': {
       const raw = v[t.state];
       const txt = raw == null ? '–' : fmt(raw, t.decimals ?? -1, t.unit, t.map);
       const numeric = toNum(raw) !== null && !t.map;
-      const pos = t.w >= 2 ? `right:10px;top:${h / 2 - (numeric && t.h >= 2 ? 30 : 20)}px` : `left:10px;top:${h / 2 - 18}px`;
-      inner = `<div class="ic ${big ? '' : 's'}">${ico(t.icon)}</div><div class="va ${numeric && t.h >= 2 ? 'big' : ''}" style="${pos}">${esc(txt)}</div>${label}`;
+      const fs = vpx(numeric && t.h >= 2 ? 48 : 28);
+      const pos = t.w >= 2 ? `right:10px;top:${h / 2 - fs * .7}px` : `left:10px;top:${h / 2 - fs * .65}px`;
+      inner = `<div class="ic ${big ? '' : 's'}">${ico(t.icon)}</div><div class="va" style="${pos};font-size:${fs}px">${esc(txt)}</div>${label}`;
       break;
     }
     case 'switch': {
       const raw = v[t.state], on = t.onValue ? raw === t.onValue : isTrue(raw);
       if (on) cls += ' on';
       const st = raw == null ? '–' : t.map ? fmt(raw, -1, '', t.map) : on ? 'An' : 'Aus';
-      inner = `<div class="ic">${ico(t.icon)}</div><div class="st">${esc(st)}</div>${label}`;
+      inner = `<div class="ic">${ico(t.icon)}</div><div class="st" style="font-size:${vpx(16)}px">${esc(st)}</div>${label}`;
       break;
     }
-    case 'button': {
+    case 'button': case 'scene': {
       if (t.fb) { const raw = v[t.fb]; if (t.fbValue ? raw === t.fbValue : isTrue(raw)) cls += ' on'; }
       inner = `<div class="ic">${ico(t.icon)}</div>${label}`;
+      break;
+    }
+    case 'slider': {
+      const raw = toNum(v[t.state]), mn = t.min ?? 0, mx = t.max ?? 100;
+      const pct = raw == null ? 0 : Math.max(0, Math.min(100, (raw - mn) / (mx - mn) * 100));
+      const th = t.h >= 2 ? 22 : 14;
+      inner = smallTop(raw == null ? '–' : fmt(v[t.state], t.decimals ?? -1, t.unit)) +
+        `<div class="sl" style="height:${th}px;bottom:${t.h >= 2 ? 24 : 18}px"><i style="width:${pct}%"></i><b style="left:${pct}%"></b></div>`;
+      break;
+    }
+    case 'shutter': {
+      let open = toNum(v[t.state]);
+      if (open != null && t.invert) open = 100 - open;
+      const txt = open == null ? '–' : open >= 100 ? 'offen' : open <= 0 ? 'zu' : Math.round(open) + ' %';
+      const bh = t.h >= 2 ? 56 : 40;
+      inner = smallTop(txt, t.icon || 'blinds') + `<div class="shb" style="height:${h - 20}px"><i style="height:${open == null ? 0 : 100 - open}%"></i></div>
+        <div class="shbtns" style="height:${bh}px"><div>${ico('chevron-up')}</div>${t.stop ? `<div>${ico('stop')}</div>` : ''}<div>${ico('chevron-down')}</div></div>`;
+      break;
+    }
+    case 'color': {
+      const col = v[t.state];
+      const sw = col && /^#?[0-9a-f]{6}$/i.test(col) ? (col[0] === '#' ? col : '#' + col) : '#808080';
+      inner = `<div class="ic">${ico(t.icon)}</div><div class="sw" style="background:${sw}"></div>${label}`;
+      break;
+    }
+    case 'chart': {
+      const raw = v[t.state], ch = h - 20 - 30;
+      const pts = Array.from({ length: 24 }, (_, i) => `${i / 23 * (w - 20)},${ch / 2 + Math.sin(i / 3) * ch / 5}`).join(' ');
+      inner = `<div class="th-top" style="font-size:${lbPx}px;font-weight:400"><span style="opacity:.75">${esc(t.label || '')}</span><span class="ist" style="font-size:${vpx(20)}px;font-weight:600">${raw == null ? '–' : esc(fmt(raw, t.decimals ?? 1, t.unit))}</span></div>
+        <svg class="chart" width="${w - 20}" height="${ch}" style="opacity:.55"><polyline points="${pts}" fill="none" stroke="var(--acc,#7ac143)" stroke-width="2" stroke-dasharray="4 4"/></svg>`;
       break;
     }
     case 'thermostat': {
       const dec = t.decimals ?? 1, unit = t.unit ?? '°C';
       const ist = v[t.state] == null ? '–' : fmt(v[t.state], dec, unit), soll = v[t.target] == null ? '–' : fmt(v[t.target], dec, unit);
-      const bs = t.h >= 2 ? 64 : 46, big2 = t.h >= 2 && t.w >= 2;
-      inner = `<div class="th-top">${ico(t.icon)}<span>${esc(t.label || '')}</span><span class="ist" style="font-size:${t.h >= 2 ? 28 : 20}px">${esc(ist)}</span></div>
+      const bs = t.h >= 2 ? 64 : 46, big2 = t.h >= 2 && t.w >= 2, sp = vpx(big2 ? 48 : 28);
+      inner = `<div class="th-top" style="font-size:${fsz(LBL_PX, t.labelSize, 20)}px">${ico(t.icon)}<span>${esc(t.label || '')}</span><span class="ist" style="font-size:${t.h >= 2 ? 28 : 20}px">${esc(ist)}</span></div>
         <div class="th-btn" data-th="-1" style="left:10px;width:${bs}px;height:${bs - 8}px">${ico('minus')}</div>
         <div class="th-btn" data-th="1" style="right:10px;width:${bs}px;height:${bs - 8}px">${ico('plus')}</div>
-        ${t.h >= 2 ? `<div class="th-cap" style="bottom:${big2 ? 72 : 52}px">Soll</div>` : ''}
-        <div class="th-soll" style="font-size:${big2 ? 48 : 28}px;line-height:${big2 ? 56 : 36}px">${esc(soll)}</div>`;
+        ${t.h >= 2 ? `<div class="th-cap" style="bottom:${sp + 24}px">Soll</div>` : ''}
+        <div class="th-soll" style="font-size:${sp}px;line-height:${sp + 8}px">${esc(soll)}</div>`;
       break;
     }
     case 'clock': {
       const d = new Date(), hm = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
       const dt = d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
-      if (t.bg) cls += ' bgon';
-      const fs = h >= 90 ? 48 : 28;
-      inner = t.w >= 3
-        ? `<div class="va" style="left:14px;top:${h / 2 - fs * .65}px;font-size:${fs}px">${hm}</div><div style="position:absolute;right:14px;top:${h / 2 - 13}px;font-size:20px;opacity:.75">${dt}</div>`
-        : `<div class="va" style="left:0;right:0;text-align:center;top:${h / 2 - fs * .75 - 12}px;font-size:${fs}px">${hm}</div><div style="position:absolute;left:0;right:0;bottom:8px;text-align:center;font-size:20px;opacity:.75">${dt}</div>`;
+      const fs = vpx(h >= 90 ? 48 : 28), dp = fsz(LBL_PX, t.labelSize, 20);
+      inner = t.w >= 3 && fs < 96
+        ? `<div class="va" style="left:14px;top:${h / 2 - fs * .65}px;font-size:${fs}px">${hm}</div><div style="position:absolute;right:14px;top:${h / 2 - dp * .65}px;font-size:${dp}px;opacity:.75">${dt}</div>`
+        : `<div class="va" style="left:0;right:0;text-align:center;top:${h / 2 - fs * .75 - 12}px;font-size:${fs}px">${hm}</div><div style="position:absolute;left:0;right:0;bottom:8px;text-align:center;font-size:${dp}px;opacity:.75">${dt}</div>`;
       break;
     }
     case 'text':
-      inner = `<div class="tx" style="font-size:${big ? 20 : 16}px">${esc(t.text || '')}</div>`;
+      inner = `<div class="tx" style="font-size:${fsz(LBL_PX, t.labelSize, big ? 20 : 16)}px">${esc(t.text || '')}</div>`;
       break;
   }
-  const bg = t.color && !cls.includes(' on') ? `background:${t.color};` : (t.bg && (t.type === 'clock' || t.type === 'text') ? 'background:#262a33;' : '');
+  let bg = '';
+  if (t.color && !cls.includes(' on')) bg = `background:${t.color};`;
+  else if ((t.type === 'clock' || t.type === 'text') && !t.bg) bg = 'background:transparent;box-shadow:none;';
   return `<div class="${cls}" style="left:${G.x(t.col)}px;top:${G.y(t.row)}px;width:${w}px;height:${h}px;${bg}">${inner}<div class="rs"></div></div>`;
 }
 
+function hexRgba(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
 function renderPreview() {
   if (!S.layout || S.tab !== 'designer') return;
-  const pv = $('#pv'), G = geo(), p = curPage(), acc = S.layout.theme?.accent || '#7ac143';
+  const pv = $('#pv'), G = geo(), p = curPage(), th = theme(), acc = th.accent || '#7ac143', light = th.mode === 'light';
+  const useBg = th.bgImage && S.bgUrl, opa = useBg ? (th.tileOpa ?? 100) / 100 : 1;
+  pv.classList.toggle('light', light);
   pv.style.setProperty('--acc', acc);
-  let html = `<div class="pvh"><span class="ti">${esc(p.title || '')}</span>${S.layout.pages.length > 1 ? `<span class="dots">${S.layout.pages.map((_, i) => `<i class="${i === S.page ? 'a' : ''}"></i>`).join('')}</span>` : ''}
+  pv.style.setProperty('--tile', hexRgba(light ? '#ffffff' : '#262a33', opa));
+  pv.style.setProperty('--btn', light ? '#e3e7ec' : '#3a404d');
+  pv.style.backgroundImage = useBg ? `url(${S.bgUrl})` : '';
+  let html = `<div class="pvh" style="${useBg ? 'opacity:.92' : ''}"><span class="ti">${esc(p.title || '')}</span>${S.layout.pages.length > 1 ? `<span class="dots">${S.layout.pages.map((_, i) => `<i class="${i === S.page ? 'a' : ''}"></i>`).join('')}</span>` : ''}
     <span class="hi">${ico(S.status?.adapter ? 'link-variant' : 'link-variant-off')}${ico('wifi-strength-4')}</span><span>${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</span></div>`;
   const occ = occupied(p.tiles, -1);
   for (let r = 0; r < G.rows; r++) for (let c = 0; c < G.cols; c++)
@@ -362,13 +432,16 @@ function addTile(col, row) {
   pv.addEventListener('pointerup', end); pv.addEventListener('pointercancel', end);
 })();
 
+// ---- Eigenschaften ----
 function field(key, label, opt = {}) {
   const t = curPage().tiles[S.tile], v = t[key] ?? '';
   const hint = opt.hint ? `<div class="hint">${opt.hint}</div>` : '';
-  if (opt.type === 'check') return `<label class="chk"><input type="checkbox" data-k="${key}" ${v ? 'checked' : ''}> ${label}</label>`;
-  if (opt.options) return `<label>${label}<select data-k="${key}">${Object.entries(opt.options).map(([k, n]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
+  if (opt.type === 'check') return `<label class="chk"><input type="checkbox" data-k="${key}" ${v ? 'checked' : ''}> ${label}</label>${hint}`;
+  if (opt.options) return `<label>${label}<select data-k="${key}">${Object.entries(opt.options).map(([k, n]) => `<option value="${k}" ${String(k) === String(v) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>${hint}`;
+  if (opt.area) return `<label>${label}<textarea data-k="${key}" rows="${opt.area}" placeholder="${esc(opt.ph || '')}">${esc(v)}</textarea></label>${hint}`;
   return `<label>${label}<input data-k="${key}" ${opt.num ? 'type="number" step="any"' : ''} value="${esc(v)}" placeholder="${esc(opt.ph || '')}"></label>${hint}`;
 }
+const VALUE_SIZED = ['value', 'switch', 'thermostat', 'slider', 'shutter', 'chart', 'clock'];
 function renderProps() {
   const box = $('#props'), p = curPage();
   if (S.tile < 0 || !p.tiles[S.tile]) {
@@ -384,23 +457,44 @@ function renderProps() {
     return;
   }
   const t = p.tiles[S.tile];
-  let h = `<h3>Kachel</h3>${field('type', 'Typ', { options: TYPES })}`;
-  if (!['clock', 'text'].includes(t.type)) h += field('label', 'Beschriftung') + `<label>Icon</label><div class="icsel">${ico(t.icon)}<button class="small ghost" id="tIcon">${esc(t.icon || 'wählen')}</button><button class="small ghost" id="tIconX">kein</button></div>`;
   const ID = 'ioBroker-ID, z. B. 0_userdata.0.licht';
+  let h = `<h3>Kachel</h3>${field('type', 'Typ', { options: TYPES })}`;
+  if (t.type !== 'text') h += field('label', t.type === 'clock' ? 'Beschriftung (nicht angezeigt)' : 'Beschriftung');
+  if (!['clock', 'text', 'chart'].includes(t.type)) h += `<label>Icon</label><div class="icsel">${ico(t.icon)}<button class="small ghost" id="tIcon">${esc(t.icon || 'wählen')}</button><button class="small ghost" id="tIconX">kein</button></div>`;
   switch (t.type) {
-    case 'value': h += field('state', 'Datenpunkt', { ph: ID }) + field('unit', 'Einheit', { ph: '°C, %, W …' }) + field('decimals', 'Nachkommastellen', { num: 1, ph: 'wie geliefert' }) +
+    case 'value': h += field('state', 'Datenpunkt', { ph: ID }) + `<div class="row2">${field('unit', 'Einheit', { ph: '°C, %, W' })}${field('decimals', 'Nachkomma', { num: 1, ph: 'wie geliefert' })}</div>` +
       field('map', 'Textzuordnung', { ph: 'true=Offen;false=Zu', hint: 'Optional: Werte durch Texte ersetzen, Paare mit ; trennen' }); break;
-    case 'switch': h += field('state', 'Datenpunkt', { ph: ID }) + field('onValue', 'Wert für „an“', { ph: 'true' }) + field('offValue', 'Wert für „aus“', { ph: 'false' }) +
+    case 'switch': h += field('state', 'Datenpunkt', { ph: ID }) + `<div class="row2">${field('onValue', 'Wert „an“', { ph: 'true' })}${field('offValue', 'Wert „aus“', { ph: 'false' })}</div>` +
       field('map', 'Statustext', { ph: 'true=An;false=Aus' }); break;
     case 'button': h += field('state', 'Datenpunkt', { ph: ID }) + field('value', 'Gesendeter Wert', { ph: 'true' }) +
       field('fb', 'Rückmeldung (optional)', { ph: 'ID, die „aktiv“ anzeigt' }) + field('fbValue', 'Aktiv bei Wert', { ph: 'true' }); break;
+    case 'scene': h += field('actions', 'Aktionen', { area: 4, ph: '0_userdata.0.licht=false\nhm-rpc.0.rollo.LEVEL=0', hint: 'Je Zeile <code>ID=Wert</code>. <code>page=2</code> wechselt zur Seite 2.' }) +
+      field('fb', 'Rückmeldung (optional)', { ph: 'ID, die „aktiv“ anzeigt' }) + field('fbValue', 'Aktiv bei Wert', { ph: 'true' }); break;
+    case 'slider': h += field('state', 'Datenpunkt', { ph: ID }) +
+      `<div class="row2">${field('min', 'Minimum', { num: 1, ph: '0' })}${field('max', 'Maximum', { num: 1, ph: '100' })}</div>
+       <div class="row2">${field('step', 'Schritt', { num: 1, ph: '1' })}${field('decimals', 'Nachkomma', { num: 1, ph: 'auto' })}</div>` + field('unit', 'Einheit', { ph: '%' }); break;
+    case 'shutter': h += field('state', 'Position (Ist)', { ph: ID }) + field('target', 'Position setzen (optional)', { ph: 'ID, z. B. …LEVEL', hint: 'Mit Sollposition öffnet ein Tipp auf die Kachel einen Regler.' }) +
+      field('up', 'Auf (optional)', { ph: 'ID für Auf' }) + field('down', 'Ab (optional)', { ph: 'ID für Ab' }) + field('stop', 'Stopp (optional)', { ph: 'ID für Stopp' }) +
+      `<div class="row2">${field('upValue', 'Wert Auf', { ph: 'true' })}${field('downValue', 'Wert Ab', { ph: 'true' })}</div>` + field('stopValue', 'Wert Stopp', { ph: 'true' }) +
+      field('invert', 'Datenpunkt zählt „geschlossen“ (100 = zu)', { type: 'check' }); break;
+    case 'color': h += field('state', 'Farbe (#RRGGBB, optional)', { ph: 'ID, z. B. …color' }) + field('ct', 'Farbtemperatur (optional)', { ph: 'ID, z. B. …colortemp' }) +
+      `<div class="row2">${field('ctMin', 'min. K', { num: 1, ph: '2000' })}${field('ctMax', 'max. K', { num: 1, ph: '6500' })}</div>` +
+      field('ctMired', 'Farbtemperatur in Mired statt Kelvin', { type: 'check' }); break;
+    case 'chart': h += field('state', 'Datenpunkt', { ph: ID }) + field('hours', 'Zeitraum', { options: { 1: '1 Stunde', 3: '3 Stunden', 6: '6 Stunden', 12: '12 Stunden', 24: '24 Stunden' } }) +
+      `<div class="row2">${field('unit', 'Einheit', { ph: '°C' })}${field('decimals', 'Nachkomma', { num: 1, ph: '1' })}</div>
+       <div class="row2">${field('min', 'Achse min', { num: 1, ph: 'auto' })}${field('max', 'Achse max', { num: 1, ph: 'auto' })}</div>
+       <div class="hint">Das Panel zeichnet die Werte selbst auf, nach einem Neustart beginnt der Verlauf neu.</div>`; break;
     case 'thermostat': h += field('state', 'Ist-Temperatur', { ph: ID }) + field('target', 'Soll-Temperatur', { ph: ID }) +
       `<div class="row2">${field('step', 'Schritt', { num: 1, ph: '0.5' })}${field('decimals', 'Nachkomma', { num: 1, ph: '1' })}</div>
        <div class="row2">${field('min', 'Minimum', { num: 1, ph: '5' })}${field('max', 'Maximum', { num: 1, ph: '30' })}</div>` + field('unit', 'Einheit', { ph: '°C' }); break;
     case 'clock': h += field('bg', 'mit Hintergrund', { type: 'check' }); break;
-    case 'text': h += field('text', 'Text') + field('bg', 'mit Hintergrund', { type: 'check' }); break;
+    case 'text': h += field('text', 'Text', { area: 2 }) + field('bg', 'mit Hintergrund', { type: 'check' }); break;
   }
+  h += `<h3 style="margin-top:14px">Schrift</h3><div class="row2">${field('labelSize', t.type === 'clock' ? 'Datum' : 'Beschriftung', { options: SIZE_LBL })}${VALUE_SIZED.includes(t.type) ? field('valueSize', t.type === 'clock' ? 'Uhrzeit' : 'Wert', { options: SIZE_VAL }) : '<span></span>'}</div>`;
   if (!['clock', 'text'].includes(t.type)) h += `<label>Hintergrundfarbe<div class="row"><input type="color" id="tColor" value="${t.color || '#262a33'}"><button class="small ghost" id="tColorX">Standard</button></div></label>`;
+  h += `<h3 style="margin-top:14px">Bedienung</h3>`;
+  if (['switch', 'button', 'scene'].includes(t.type)) h += field('confirm', 'Vor dem Auslösen nachfragen', { type: 'check' });
+  h += field('longAction', 'Langes Drücken', { area: 2, ph: 'page=1\noder ID=Wert', hint: 'Optional. Gleiches Format wie bei Szenen.' });
   h += `<p class="muted small">Position Spalte ${t.col + 1}, Zeile ${t.row + 1} · Größe ${t.w}×${t.h}</p>
     <div class="btnrow"><button class="small ghost" id="tDup">Duplizieren</button><button class="small ghost danger" id="tDel">Löschen</button><button class="small ghost" id="tDesel">Fertig</button></div>`;
   box.innerHTML = h;
@@ -409,6 +503,7 @@ function renderProps() {
     const upd = () => {
       let v = inp.type === 'checkbox' ? inp.checked : inp.value;
       if (inp.type === 'number') v = inp.value === '' ? undefined : +inp.value;
+      if (k === 'hours') v = +v;
       if (v === '' || v === undefined || v === false) delete t[k]; else t[k] = v;
       if (k === 'type') renderProps();
       renderPreview(); setDirty();
@@ -429,17 +524,103 @@ function renderProps() {
   };
 }
 
-// Icon-Auswahl
+// ---- Icon-Auswahl ----
 let iconCb = null;
 function pickIcon(cb) { iconCb = cb; $('#iconSearch').value = ''; drawIcons(); $('#iconPick').classList.remove('hidden'); $('#iconSearch').focus(); }
 function drawIcons() {
   const q = $('#iconSearch').value.trim().toLowerCase();
-  $('#iconGrid').innerHTML = Object.keys(ICONS).filter(n => n.includes(q)).map(n => `<a data-n="${n}">${ico(n)}<span>${n}</span></a>`).join('');
+  const names = [...Object.keys(UICONS).map(n => 'u:' + n), ...Object.keys(ICONS)].filter(n => n.includes(q));
+  $('#iconGrid').innerHTML = names.map(n => `<a data-n="${n}">${ico(n)}<span>${n.startsWith('u:') ? n.slice(2) + ' (eigen)' : n}</span></a>`).join('');
   $$('#iconGrid a').forEach(a => a.onclick = () => { $('#iconPick').classList.add('hidden'); iconCb && iconCb(a.dataset.n); });
 }
 $('#iconSearch').oninput = drawIcons;
 $('#iconClose').onclick = () => $('#iconPick').classList.add('hidden');
 $('#iconPick').onclick = e => { if (e.target.id === 'iconPick') $('#iconPick').classList.add('hidden'); };
+
+// ---- Bilder: Umrechnung im Browser, das Panel speichert nur Rohdaten ----
+function loadImg(file) {
+  return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Bild nicht lesbar')); i.src = URL.createObjectURL(file); });
+}
+async function uploadBlob(url, blob) {
+  const fd = new FormData(); fd.append('file', blob, 'data.bin');
+  const r = await fetch(url, { method: 'POST', body: fd });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(j.error || 'HTTP ' + r.status);
+}
+function a8ToUrl(a8, n) {   // Alpha-Maske -> PNG (weiß mit Alpha)
+  const c = document.createElement('canvas'); c.width = c.height = n;
+  const x = c.getContext('2d'), d = x.createImageData(n, n);
+  for (let i = 0; i < n * n; i++) { d.data[i * 4] = d.data[i * 4 + 1] = d.data[i * 4 + 2] = 255; d.data[i * 4 + 3] = a8[i]; }
+  x.putImageData(d, 0, 0); return c.toDataURL();
+}
+function rgb565ToUrl(buf) {
+  const c = document.createElement('canvas'); c.width = c.height = 480;
+  const x = c.getContext('2d'), d = x.createImageData(480, 480), u = new Uint16Array(buf);
+  for (let i = 0; i < u.length; i++) { const p = u[i]; d.data[i * 4] = (p >> 11) * 255 / 31; d.data[i * 4 + 1] = ((p >> 5) & 63) * 255 / 63; d.data[i * 4 + 2] = (p & 31) * 255 / 31; d.data[i * 4 + 3] = 255; }
+  x.putImageData(d, 0, 0); return c.toDataURL('image/jpeg', .85);
+}
+async function loadBg() {
+  try { const r = await fetch('/api/bg'); S.bgUrl = r.ok ? rgb565ToUrl(await r.arrayBuffer()) : null; } catch (e) { S.bgUrl = null; }
+}
+async function loadUserIcons() {
+  try {
+    const names = await api('/api/icons');
+    for (const k of Object.keys(UICONS)) if (!names.includes(k)) delete UICONS[k];
+    await Promise.all(names.map(async n => { if (UICONS[n]) return; const r = await fetch('/api/icons/' + n); if (r.ok) UICONS[n] = a8ToUrl(new Uint8Array(await r.arrayBuffer()), 40); }));
+  } catch (e) {}
+}
+function renderUserIcons() {
+  const n = Object.keys(UICONS);
+  $('#uiconList').innerHTML = n.map(k => `<div title="${k}">${ico('u:' + k)}<b data-del="${k}" title="löschen">×</b></div>`).join('');
+  $$('#uiconList [data-del]').forEach(b => b.onclick = async () => {
+    if (!confirm('Icon „' + b.dataset.del + '“ löschen? Kacheln, die es verwenden, zeigen dann kein Icon.')) return;
+    await api('/api/icons/' + b.dataset.del + '/delete', { method: 'POST' });
+    delete UICONS[b.dataset.del]; renderDesigner();
+  });
+}
+$('#bgPick').onclick = () => $('#bgFile').click();
+$('#bgFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const img = await loadImg(f), c = document.createElement('canvas'); c.width = c.height = 480;
+    const x = c.getContext('2d'), s = Math.max(480 / img.width, 480 / img.height);
+    x.drawImage(img, (480 - img.width * s) / 2, (480 - img.height * s) / 2, img.width * s, img.height * s);
+    x.fillStyle = `rgba(0,0,0,${$('#bgDark').value / 100})`; x.fillRect(0, 0, 480, 480);
+    const d = x.getImageData(0, 0, 480, 480).data, out = new Uint16Array(480 * 480);
+    for (let i = 0; i < out.length; i++) out[i] = ((d[i * 4] >> 3) << 11) | ((d[i * 4 + 1] >> 2) << 5) | (d[i * 4 + 2] >> 3);
+    $('#bgBox').textContent = 'lädt hoch …';
+    await uploadBlob('/api/bg', new Blob([out.buffer]));
+    S.bgUrl = c.toDataURL('image/jpeg', .85);
+    theme().bgImage = true;
+    renderDesigner();
+    if (JSON.stringify(S.layout) !== S.saved) $('#dirty').textContent = 'Bild hochgeladen – Layout noch speichern';
+  } catch (x) { alert('Hochladen fehlgeschlagen: ' + x.message); renderDesigner(); }
+};
+$('#bgDel').onclick = async () => {
+  if (!confirm('Hintergrundbild vom Panel löschen?')) return;
+  await api('/api/bg/delete', { method: 'POST' }); S.bgUrl = null; delete theme().bgImage; renderDesigner();
+};
+$('#uiPick').onclick = () => $('#uiFile').click();
+$('#uiFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const def = f.name.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').slice(0, 24);
+  const name = (prompt('Name für das Icon (a–z, 0–9, - und _):', def) || '').trim();
+  if (!name) return;
+  if (!/^[a-z0-9_-]{1,24}$/i.test(name)) return alert('Name ungültig');
+  try {
+    const img = await loadImg(f), N = 40, c = document.createElement('canvas'); c.width = c.height = N;
+    const x = c.getContext('2d'), s = Math.min(N / img.width, N / img.height) || 1;
+    x.drawImage(img, (N - img.width * s) / 2, (N - img.height * s) / 2, img.width * s, img.height * s);
+    const d = x.getImageData(0, 0, N, N).data, a8 = new Uint8Array(N * N);
+    let transparent = false;
+    for (let i = 0; i < N * N; i++) if (d[i * 4 + 3] < 250) { transparent = true; break; }
+    // mit Transparenz: Alpha übernehmen; ohne: dunkle Bildteile werden zum Icon
+    for (let i = 0; i < N * N; i++) a8[i] = transparent ? d[i * 4 + 3] : 255 - Math.round((d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3);
+    await uploadBlob('/api/icons/' + name, new Blob([a8]));
+    UICONS[name] = a8ToUrl(a8, N);
+    renderDesigner();
+  } catch (x) { alert('Hochladen fehlgeschlagen: ' + x.message); }
+};
 
 $('#saveBtn').onclick = async () => {
   $('#saveBtn').disabled = true;
@@ -464,7 +645,9 @@ $('#importFile').onchange = async e => {
 };
 window.addEventListener('beforeunload', e => { if (S.layout && JSON.stringify(S.layout) !== S.saved) { e.preventDefault(); e.returnValue = ''; } });
 
+let assetsLoaded = false;
 async function loadLayout() {
+  if (!assetsLoaded) { assetsLoaded = true; await Promise.all([loadBg(), loadUserIcons()]); }
   const l = await api('/api/layout');
   S.saved = JSON.stringify(l);
   S.layout = JSON.parse(S.saved);
@@ -472,7 +655,7 @@ async function loadLayout() {
 }
 
 // ---------------- Einstellungen ----------------
-const SET_FIELDS = ['name', 'hostname', 'ssid', 'ntp', 'tz', 'webUser', 'brightness', 'dimBrightness', 'dimAfter', 'offAfter', 'homeAfter', 'rotation', 'decimalComma', 'pclkMHz', 'bounceLines', 'relays', 'relayInvert'];
+const SET_FIELDS = ['name', 'hostname', 'ssid', 'ntp', 'tz', 'webUser', 'brightness', 'dimBrightness', 'dimAfter', 'offAfter', 'homeAfter', 'rotation', 'decimalComma', 'pclkMHz', 'bounceLines', 'relays', 'relayInvert', 'buzzerPin', 'buzzerPassive', 'clickSound'];
 async function loadSettings() {
   try {
     const s = S.settings = await api('/api/settings');
@@ -499,7 +682,7 @@ $('#scanBtn').onclick = async () => {
 };
 $('#setSave').onclick = async () => {
   const o = {};
-  for (const k of SET_FIELDS) { const el = $('#s_' + k); if (!el) continue; o[k] = el.type === 'checkbox' ? el.checked : (el.type === 'number' || el.type === 'range' || el.tagName === 'SELECT') ? +el.value : el.value; }
+  for (const k of SET_FIELDS) { const el = $('#s_' + k); if (!el) continue; o[k] = el.type === 'checkbox' ? el.checked : (el.value === 'true' || el.value === 'false') ? el.value === 'true' : (el.type === 'number' || el.type === 'range' || el.tagName === 'SELECT') ? +el.value : el.value; }
   for (const k of ['wifiPass', 'webPass', 'apiKey']) { const v = $('#s_' + k).value; if (v !== '') o[k] = v.trim() === '' ? '' : v; }
   try {
     const r = await api('/api/settings', { json: o });

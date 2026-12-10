@@ -40,6 +40,9 @@ void Settings::load() {
   if (bounceLines && 480 % bounceLines) bounceLines = 30;
   relays = prefs.getBool("relays", relays);
   relayInvert = prefs.getBool("relinv", relayInvert);
+  buzzerPin = prefs.getChar("bzpin", buzzerPin);
+  buzzerPassive = prefs.getBool("bzpas", buzzerPassive);
+  clickSound = prefs.getBool("click", clickSound);
   prefs.end();
 }
 
@@ -65,6 +68,9 @@ void Settings::save() {
   prefs.putUChar("bounceL", bounceLines);
   prefs.putBool("relays", relays);
   prefs.putBool("relinv", relayInvert);
+  prefs.putChar("bzpin", buzzerPin);
+  prefs.putBool("bzpas", buzzerPassive);
+  prefs.putBool("click", clickSound);
   prefs.end();
 }
 
@@ -87,6 +93,9 @@ void Settings::toJson(JsonObject o, bool withSecrets) const {
   o["bounceLines"] = bounceLines;
   o["relays"] = relays;
   o["relayInvert"] = relayInvert;
+  o["buzzerPin"] = buzzerPin;
+  o["buzzerPassive"] = buzzerPassive;
+  o["clickSound"] = clickSound;
   // Passwörter werden nie ausgeliefert, nur ob eins gesetzt ist
   o["wifiPassSet"] = wifiPass.length() > 0;
   o["webPassSet"] = webPass.length() > 0;
@@ -140,5 +149,11 @@ bool Settings::fromJson(JsonObjectConst o) {
   displayRestartNeeded = (oldP != pclkMHz) || (oldB != bounceLines);
   if (o["relays"].is<bool>()) relays = o["relays"];
   if (o["relayInvert"].is<bool>()) relayInvert = o["relayInvert"];
+  if (o["buzzerPin"].is<int>()) {
+    int p = o["buzzerPin"];
+    buzzerPin = (p == 1 || p == 2 || p == 40) ? p : -1;   // nur freie Pins (Relais-Pins der Variante ohne Relais)
+  }
+  if (o["buzzerPassive"].is<bool>()) buzzerPassive = o["buzzerPassive"];
+  if (o["clickSound"].is<bool>()) clickSound = o["clickSound"];
   return netChanged;
 }

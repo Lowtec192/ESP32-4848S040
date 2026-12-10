@@ -51,7 +51,8 @@ static const char DEFAULT_LAYOUT[] PROGMEM = R"JSON({
  ]}
 ]})JSON";
 
-static const char *TYPES[] = {"value", "switch", "button", "thermostat", "clock", "text"};
+static const char *TYPES[] = {"value", "switch", "button", "thermostat", "clock", "text",
+                              "slider", "shutter", "color", "chart", "scene"};
 
 static bool knownType(const char *t) {
   if (!t) return false;
@@ -151,10 +152,12 @@ std::vector<String> ids() {
   std::set<String> s;
   for (JsonObject p : layoutDoc["pages"].as<JsonArray>())
     for (JsonObject t : p["tiles"].as<JsonArray>())
-      for (const char *k : {"state", "target", "fb"}) {
+      for (const char *k : {"state", "target", "fb", "ct"}) {
         const char *v = t[k];
         if (v && *v && strncmp(v, "relay:", 6) != 0) s.insert(String(v));
       }
+  const char *sv = layoutDoc["saver"]["state"];
+  if (sv && *sv) s.insert(String(sv));
   return std::vector<String>(s.begin(), s.end());
 }
 

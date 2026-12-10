@@ -15,6 +15,10 @@ namespace Board {
   bool touchOk();
   bool touchRead(int16_t &x, int16_t &y);   // true = gedrückt, Koordinaten bereits gedreht
 
+  void buzzerBegin();                   // nach Änderung der Einstellung erneut aufrufen
+  void beep(uint16_t freq, uint16_t ms);
+  void loop();                          // beendet Töne
+
   void relaysBegin();
   void relaySet(uint8_t i, bool on);    // i = 0..RELAY_COUNT-1
   bool relayGet(uint8_t i);

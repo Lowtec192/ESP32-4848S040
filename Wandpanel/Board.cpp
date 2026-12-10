@@ -164,6 +164,49 @@ bool begin() {
   return true;
 }
 
+// ---------------- Summer ----------------
+static int8_t bzPin = -1;
+static bool bzPassive = true;
+static uint32_t bzOff = 0;
+
+void buzzerBegin() {
+  if (bzPin >= 0) {
+    if (bzPassive) ledcDetach(bzPin);
+    pinMode(bzPin, INPUT);
+  }
+  bzPin = -1;
+  if (settings.buzzerPin < 0) return;
+  // nicht zusammen mit den Relais betreiben: dieselben Pins
+  if (settings.relays) return;
+  bzPin = settings.buzzerPin;
+  bzPassive = settings.buzzerPassive;
+  if (bzPassive) {
+    ledcAttach(bzPin, 4000, 8);
+    ledcWrite(bzPin, 0);
+  } else {
+    pinMode(bzPin, OUTPUT);
+    digitalWrite(bzPin, LOW);
+  }
+}
+
+void beep(uint16_t freq, uint16_t ms) {
+  if (bzPin < 0) return;
+  if (bzPassive) ledcWriteTone(bzPin, freq);
+  else digitalWrite(bzPin, HIGH);
+  bzOff = millis() + ms;
+  if (!bzOff) bzOff = 1;
+}
+
+void loop() {
+  if (bzOff && (int32_t)(millis() - bzOff) >= 0) {
+    bzOff = 0;
+    if (bzPin >= 0) {
+      if (bzPassive) ledcWriteTone(bzPin, 0);
+      else digitalWrite(bzPin, LOW);
+    }
+  }
+}
+
 // ---------------- Relais ----------------
 static bool relayState[RELAY_COUNT] = {false};
 

@@ -1,0 +1,692 @@
+// Kacheln: Aufbau, Aktualisierung, Bedienung
+#include "Gui.h"
+#include "GuiInternal.h"
+#include "config.h"
+#include "Board.h"
+#include "Settings.h"
+#include "Values.h"
+#include "Icons.h"
+#include <map>
+
+namespace Gui {
+
+std::vector<Tile> tiles;
+static lv_style_t stTile, stTilePr, stTileOn, stBtn, stBtnPr;
+
+// ---------------- Hilfen ----------------
+const char *iconGlyph(const char *name) {
+  if (!name || !*name) return "";
+  int lo = 0, hi = (int)ICON_COUNT - 1;
+  while (lo <= hi) {
+    int mid = (lo + hi) / 2;
+    int c = strcmp(name, ICONS[mid].name);
+    if (c == 0) return ICONS[mid].glyph;
+    if (c < 0) hi = mid - 1; else lo = mid + 1;
+  }
+  return "";
+}
+
+uint32_t parseColor(const char *s, uint32_t def) {
+  if (!s || s[0] != '#' || strlen(s) != 7) return def;
+  return strtoul(s + 1, nullptr, 16);
+}
+
+lv_obj_t *mkLabel(lv_obj_t *parent, const lv_font_t *font, const char *txt) {
+  lv_obj_t *l = lv_label_create(parent);
+  lv_obj_set_style_text_font(l, font, 0);
+  lv_label_set_text(l, txt);
+  return l;
+}
+
+// Icon aus der Schrift oder eigenes Bild ("u:name")
+lv_obj_t *mkIcon(lv_obj_t *parent, const char *name, bool big) {
+  const lv_image_dsc_t *img = Assets::icon(name);
+  if (img) {
+    lv_obj_t *i = lv_image_create(parent);
+    lv_image_set_src(i, img);
+    lv_obj_set_style_image_recolor_opa(i, LV_OPA_COVER, 0);
+    lv_obj_set_style_image_recolor(i, lv_color_hex(th.text), 0);
+    if (!big) {
+      lv_image_set_scale(i, 256 * 24 / ICON_PX);
+      lv_obj_set_size(i, 24, 24);
+      lv_image_set_inner_align(i, LV_IMAGE_ALIGN_CENTER);
+    }
+    return i;
+  }
+  return mkLabel(parent, big ? &font_icon_40 : &font_icon_24, iconGlyph(name));
+}
+
+void setIconColor(lv_obj_t *icon, uint32_t color) {
+  if (!icon) return;
+  if (lv_obj_check_type(icon, &lv_image_class)) lv_obj_set_style_image_recolor(icon, lv_color_hex(color), 0);
+  else lv_obj_set_style_text_color(icon, lv_color_hex(color), 0);
+}
+
+String numToSend(double d) {
+  char buf[24];
+  snprintf(buf, sizeof(buf), "%.2f", d);
+  String s = buf;
+  while (s.endsWith("0")) s.remove(s.length() - 1);
+  if (s.endsWith(".")) s.remove(s.length() - 1);
+  return s;
+}
+
+static SetHandler *setHandlerPtr = nullptr;
+void setSetHandler(SetHandler *h) { setHandlerPtr = h; }
+
+void emitSet(const String &id, const String &val) {
+  if (!id.length()) return;
+  Values::set(id, val);   // sofort anzeigen, Adapter bestätigt später
+  if (setHandlerPtr && *setHandlerPtr) (*setHandlerPtr)(id, val);
+}
+
+void runActions(const char *actions) {
+  if (!actions) return;
+  String a = actions;
+  a.replace("\r", "");
+  a.replace(';', '\n');
+  int pos = 0;
+  while (pos < (int)a.length()) {
+    int nl = a.indexOf('\n', pos);
+    if (nl < 0) nl = a.length();
+    String line = a.substring(pos, nl);
+    pos = nl + 1;
+    line.trim();
+    int eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    String k = line.substring(0, eq), v = line.substring(eq + 1);
+    k.trim();
+    v.trim();
+    if (k == "page") showPage(v.toInt() - 1);
+    else emitSet(k, v);
+  }
+}
+
+void feedback() {
+  if (settings.clickSound) Board::beep(4000, 12);
+}
+
+static bool hasNonAscii(const String &s) {
+  for (size_t i = 0; i < s.length(); i++)
+    if ((uint8_t)s[i] > 0x7E) return true;
+  return false;
+}
+
+// Schriftgröße der Beschriftung: s/m/l
+static const lv_font_t *labelFont(JsonObject c, const lv_font_t *def) {
+  const char *s = c["labelSize"] | "";
+  if (!strcmp(s, "s")) return &font_text_16;
+  if (!strcmp(s, "m")) return &font_text_20;
+  if (!strcmp(s, "l")) return &font_text_28;
+  return def;
+}
+
+// Schriftgröße des Werts: s/m/l/xl, große Ziffernschriften nur für Zahlen
+static const lv_font_t *valueFont(JsonObject c, const String &txt, bool numeric, const lv_font_t *def) {
+  const char *s = c["valueSize"] | "";
+  bool ascii = !hasNonAscii(txt);
+  if (!strcmp(s, "s")) return &font_text_20;
+  if (!strcmp(s, "m")) return &font_text_28;
+  if (!strcmp(s, "l")) return ascii ? &font_num_48 : &font_text_28;
+  if (!strcmp(s, "xl")) return ascii ? &font_num_96 : &font_text_28;
+  if (def == &font_num_48 && !ascii) return &font_text_28;
+  return def;
+}
+
+static void setChecked(Tile &t, bool on) {
+  if (on) lv_obj_add_state(t.obj, LV_STATE_CHECKED); else lv_obj_remove_state(t.obj, LV_STATE_CHECKED);
+  setIconColor(t.icon, on ? th.onText : th.text);
+}
+
+// ---------------- Verlaufsdiagramme ----------------
+static const int CHART_PTS = 96;
+struct Hist {
+  float v[CHART_PTS];
+  int n = 0, head = 0;              // Ringpuffer
+  uint32_t interval = 225, last = 0;  // Sekunden
+};
+static std::map<String, Hist> hist;   // überlebt den Neuaufbau der Oberfläche
+
+static String histKey(Tile &t) { return t.state + "|" + String((int)(t.cfg["hours"] | 6)); }
+
+static void histPush(Hist &h, float v) {
+  h.v[h.head] = v;
+  h.head = (h.head + 1) % CHART_PTS;
+  if (h.n < CHART_PTS) h.n++;
+}
+
+static void refreshChart(Tile &t) {
+  auto it = hist.find(histKey(t));
+  if (it == hist.end() || !t.ctrl) return;
+  Hist &h = it->second;
+  int dec = t.cfg["decimals"] | 1;
+  float mul = powf(10, dec);
+  float mn = 1e9, mx = -1e9;
+  for (int i = 0; i < h.n; i++) { mn = min(mn, h.v[i]); mx = max(mx, h.v[i]); }
+  if (t.cfg["min"].is<float>()) mn = t.cfg["min"];
+  if (t.cfg["max"].is<float>()) mx = t.cfg["max"];
+  if (h.n == 0) { mn = 0; mx = 1; }
+  if (mx - mn < 1.0f / mul) { mx += 0.5f; mn -= 0.5f; }
+  float pad = (mx - mn) * 0.1f;
+  lv_chart_set_axis_range(t.ctrl, LV_CHART_AXIS_PRIMARY_Y, (int32_t)((mn - pad) * mul), (int32_t)((mx + pad) * mul));
+  int start = (h.head - h.n + CHART_PTS) % CHART_PTS;
+  for (int i = 0; i < CHART_PTS; i++) {
+    int k = i - (CHART_PTS - h.n);   // rechtsbündig: neueste Werte rechts
+    int32_t val = k < 0 ? LV_CHART_POINT_NONE : (int32_t)(h.v[(start + k) % CHART_PTS] * mul);
+    lv_chart_set_series_value_by_id(t.ctrl, t.ser, i, val);
+  }
+  lv_chart_refresh(t.ctrl);
+}
+
+void tilesTick() {
+  uint32_t now = millis() / 1000;
+  for (auto &t : tiles) {
+    if (t.type != T_CHART) continue;
+    Hist &h = hist[histKey(t)];
+    h.interval = max(1, (int)((t.cfg["hours"] | 6) * 3600 / CHART_PTS));
+    double v;
+    if (!Values::toNumber(Values::get(t.state, ""), v)) continue;
+    if (h.n == 0 || now - h.last >= h.interval) {
+      histPush(h, v);
+      h.last = now;
+      refreshChart(t);
+    }
+  }
+}
+
+// ---------------- Aktualisieren ----------------
+void refreshTile(Tile &t) {
+  JsonObject c = t.cfg;
+  switch (t.type) {
+    case T_VALUE: {
+      String raw = Values::get(t.state, "");
+      String txt = raw.length() ? formatTileValue(raw.c_str(), c["decimals"] | -1, c["unit"], c["map"]) : String("–");
+      double d;
+      bool numeric = Values::toNumber(raw, d) && !(c["map"].is<const char *>());
+      lv_obj_set_style_text_font(t.value, valueFont(c, txt, numeric, (numeric && t.h >= 2) ? &font_num_48 : &font_text_28), 0);
+      lv_label_set_text(t.value, txt.c_str());
+      break;
+    }
+    case T_SWITCH: {
+      String raw = Values::get(t.state, "");
+      const char *onV = c["onValue"];
+      bool on = onV ? raw == onV : Values::isTrue(raw);
+      setChecked(t, on);
+      String txt;
+      if (!raw.length()) txt = "–";
+      else if (c["map"].is<const char *>()) txt = formatTileValue(raw.c_str(), -1, nullptr, c["map"]);
+      else txt = on ? "An" : "Aus";
+      lv_label_set_text(t.value, txt.c_str());
+      break;
+    }
+    case T_BUTTON:
+    case T_SCENE: {
+      if (t.fb.length()) {
+        String raw = Values::get(t.fb, "");
+        const char *fv = c["fbValue"];
+        setChecked(t, (fv && *fv) ? raw == fv : Values::isTrue(raw));
+      }
+      break;
+    }
+    case T_THERMO: {
+      int dec = c["decimals"] | 1;
+      const char *unit = c["unit"] | "°C";
+      String ist = Values::get(t.state, ""), soll = Values::get(t.target, "");
+      lv_label_set_text(t.value, ist.length() ? formatTileValue(ist.c_str(), dec, unit, nullptr).c_str() : "–");
+      lv_label_set_text(t.sub, soll.length() ? formatTileValue(soll.c_str(), dec, unit, nullptr).c_str() : "–");
+      break;
+    }
+    case T_SLIDER: {
+      if (t.dragging) break;   // nicht gegen den Finger arbeiten
+      String raw = Values::get(t.state, "");
+      double v;
+      bool ok = Values::toNumber(raw, v);
+      if (ok) lv_slider_set_value(t.ctrl, (int32_t)lround(v * t.div), LV_ANIM_OFF);
+      lv_label_set_text(t.value, ok ? formatTileValue(raw.c_str(), c["decimals"] | -1, c["unit"], nullptr).c_str() : "–");
+      break;
+    }
+    case T_SHUTTER: {
+      String raw = Values::get(t.state, "");
+      double v;
+      bool ok = Values::toNumber(raw, v);
+      if (ok) {
+        int open = constrain((int)lround(v), 0, 100);
+        if (c["invert"] | false) open = 100 - open;   // Datenpunkt meldet "geschlossen in %"
+        // Balken von oben: geschlossener Anteil
+        lv_bar_set_start_value(t.ctrl, open, LV_ANIM_ON);
+        lv_bar_set_value(t.ctrl, 100, LV_ANIM_OFF);
+        String txt = open >= 100 ? String("offen") : open <= 0 ? String("zu") : String(open) + " %";
+        lv_label_set_text(t.value, txt.c_str());
+      } else {
+        lv_label_set_text(t.value, "–");
+      }
+      break;
+    }
+    case T_COLOR: {
+      String col = Values::get(t.state, ""), ct = Values::get(t.ct, "");
+      uint32_t rgb = 0;
+      bool hasCol = col.length() >= 7 && col[0] == '#';
+      if (hasCol) rgb = strtoul(col.c_str() + 1, nullptr, 16);
+      else if (col.length() == 6) { rgb = strtoul(col.c_str(), nullptr, 16); hasCol = true; }
+      double k;
+      bool hasCt = Values::toNumber(ct, k);
+      if (hasCt && (c["ctMired"] | false) && k > 0) k = 1000000.0 / k;
+      if (hasCol) lv_obj_set_style_bg_color(t.ctrl, lv_color_hex(rgb), 0);
+      else if (hasCt) lv_obj_set_style_bg_color(t.ctrl, lv_color_hex(k < 3500 ? 0xffb46b : k < 5000 ? 0xfff1e0 : 0xdce8ff), 0);
+      String txt = hasCt && !hasCol ? String((int)k) + " K" : hasCol ? col : String("–");
+      lv_label_set_text(t.value, txt.c_str());
+      break;
+    }
+    case T_CHART: {
+      String raw = Values::get(t.state, "");
+      lv_label_set_text(t.value, raw.length() ? formatTileValue(raw.c_str(), c["decimals"] | 1, c["unit"], nullptr).c_str() : "–");
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+void onValue(const String &id, const String &val) {
+  for (auto &t : tiles)
+    if (t.state == id || t.target == id || t.fb == id || t.ct == id) refreshTile(t);
+  tilesTick();   // erster Wert sofort ins Diagramm
+}
+
+// ---------------- Bedienung ----------------
+static void primaryAction(size_t i) {
+  if (i >= tiles.size()) return;
+  Tile &t = tiles[i];
+  JsonObject c = t.cfg;
+  switch (t.type) {
+    case T_SWITCH: {
+      String raw = Values::get(t.state, "");
+      const char *onV = c["onValue"];
+      bool on = onV ? raw == onV : Values::isTrue(raw);
+      emitSet(t.state, on ? String(c["offValue"] | "false") : String(c["onValue"] | "true"));
+      break;
+    }
+    case T_BUTTON: emitSet(t.state, String(c["value"] | "true")); break;
+    case T_SCENE: runActions(c["actions"]); break;
+    case T_COLOR: openColorPicker(i); return;
+    case T_SHUTTER: if (t.target.length()) openPositionPicker(i); return;
+    default: return;
+  }
+  feedback();
+}
+
+static void tileEvent(lv_event_t *e) {
+  size_t i = (size_t)lv_event_get_user_data(e);
+  if (i >= tiles.size()) return;
+  Tile &t = tiles[i];
+  JsonObject c = t.cfg;
+  if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) {
+    if (c["longAction"].is<const char *>()) {
+      feedback();
+      runActions(c["longAction"]);
+    }
+    return;
+  }
+  // kurzer Klick
+  bool needsConfirm = (c["confirm"] | false) && (t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE);
+  if (needsConfirm) {
+    String q = String(c["label"] | "Aktion") + "\nwirklich ausführen?";
+    confirm(q, [i]() { primaryAction(i); });
+  } else {
+    primaryAction(i);
+  }
+}
+
+static void thermoStep(size_t i, int dir) {
+  if (i >= tiles.size()) return;
+  Tile &t = tiles[i];
+  JsonObject c = t.cfg;
+  double step = c["step"] | 0.5, mn = c["min"] | 5.0, mx = c["max"] | 30.0, cur;
+  if (!Values::toNumber(Values::get(t.target, ""), cur)) cur = c["default"] | 20.0;
+  cur = round((cur + dir * step) / step) * step;
+  cur = constrain(cur, mn, mx);
+  feedback();
+  emitSet(t.target, numToSend(cur));
+}
+static void thermoMinus(lv_event_t *e) { thermoStep((size_t)lv_event_get_user_data(e), -1); }
+static void thermoPlus(lv_event_t *e) { thermoStep((size_t)lv_event_get_user_data(e), +1); }
+
+static void sliderEvent(lv_event_t *e) {
+  size_t i = (size_t)lv_event_get_user_data(e);
+  if (i >= tiles.size()) return;
+  Tile &t = tiles[i];
+  JsonObject c = t.cfg;
+  double v = lv_slider_get_value(t.ctrl) / t.div;
+  double step = c["step"] | 1.0;
+  if (step >= 1) v = round(v / step) * step;
+  lv_event_code_t code = lv_event_get_code(e);
+  if (code == LV_EVENT_PRESSED) t.dragging = true;
+  String s = numToSend(v);
+  lv_label_set_text(t.value, formatTileValue(s.c_str(), c["decimals"] | -1, c["unit"], nullptr).c_str());
+  if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+    t.dragging = false;
+    feedback();
+    emitSet(t.state, s);
+  }
+}
+
+static void shutterCmd(size_t i, int cmd) {   // 1 = auf, 0 = stopp, -1 = ab
+  if (i >= tiles.size()) return;
+  Tile &t = tiles[i];
+  JsonObject c = t.cfg;
+  bool inv = c["invert"] | false;
+  feedback();
+  if (cmd == 1) {
+    if (c["up"].is<const char *>() && strlen(c["up"])) emitSet(c["up"].as<const char *>(), String(c["upValue"] | "true"));
+    else if (t.target.length()) emitSet(t.target, inv ? "0" : "100");
+  } else if (cmd == -1) {
+    if (c["down"].is<const char *>() && strlen(c["down"])) emitSet(c["down"].as<const char *>(), String(c["downValue"] | "true"));
+    else if (t.target.length()) emitSet(t.target, inv ? "100" : "0");
+  } else {
+    if (c["stop"].is<const char *>() && strlen(c["stop"])) emitSet(c["stop"].as<const char *>(), String(c["stopValue"] | "true"));
+  }
+}
+static void shUp(lv_event_t *e) { shutterCmd((size_t)lv_event_get_user_data(e), 1); }
+static void shStop(lv_event_t *e) { shutterCmd((size_t)lv_event_get_user_data(e), 0); }
+static void shDown(lv_event_t *e) { shutterCmd((size_t)lv_event_get_user_data(e), -1); }
+
+// ---------------- Stile ----------------
+void initTileStyles() {
+  lv_style_init(&stTile);
+  lv_style_init(&stTilePr);
+  lv_style_init(&stTileOn);
+  lv_style_init(&stBtn);
+  lv_style_init(&stBtnPr);
+  applyThemeToStyles();
+}
+
+void applyThemeToStyles() {
+  lv_style_set_bg_color(&stTile, lv_color_hex(th.tile));
+  lv_style_set_bg_opa(&stTile, th.tileOpa);
+  lv_style_set_radius(&stTile, 14);
+  lv_style_set_pad_all(&stTile, 10);
+  lv_style_set_text_color(&stTile, lv_color_hex(th.text));
+  if (th.light) {
+    lv_style_set_shadow_width(&stTile, 10);
+    lv_style_set_shadow_opa(&stTile, 30);
+    lv_style_set_shadow_offset_y(&stTile, 2);
+  } else {
+    lv_style_set_shadow_width(&stTile, 0);
+  }
+  lv_style_set_bg_color(&stTilePr, lv_color_hex(th.tilePr));
+  lv_style_set_transform_scale(&stTilePr, 245);
+  lv_style_set_bg_color(&stTileOn, lv_color_hex(th.accent));
+  lv_style_set_bg_opa(&stTileOn, LV_OPA_COVER);
+  lv_style_set_text_color(&stTileOn, lv_color_hex(th.onText));
+  lv_style_set_bg_color(&stBtn, lv_color_hex(th.btn));
+  lv_style_set_bg_opa(&stBtn, LV_OPA_COVER);
+  lv_style_set_radius(&stBtn, 10);
+  lv_style_set_text_color(&stBtn, lv_color_hex(th.text));
+  lv_style_set_bg_color(&stBtnPr, lv_color_hex(th.accent));
+  lv_style_set_text_color(&stBtnPr, lv_color_hex(th.onText));
+}
+
+static lv_obj_t *mkSmallBtn(lv_obj_t *parent, const char *icon, lv_event_cb_t cb, size_t idx) {
+  lv_obj_t *b = lv_button_create(parent);
+  lv_obj_remove_style_all(b);
+  lv_obj_add_style(b, &stBtn, 0);
+  lv_obj_add_style(b, &stBtnPr, LV_STATE_PRESSED);
+  lv_obj_set_ext_click_area(b, 4);
+  lv_obj_t *l = mkLabel(b, &font_icon_24, iconGlyph(icon));
+  lv_obj_center(l);
+  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)idx);
+  return b;
+}
+
+// Regler und Diagramme sollen das Wischen zwischen den Seiten nicht auslösen
+static void noScrollChain(lv_obj_t *o) {
+  lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLL_CHAIN_HOR);
+  lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLL_CHAIN_VER);
+  lv_obj_remove_flag(o, LV_OBJ_FLAG_GESTURE_BUBBLE);
+}
+
+static TileType parseType(const char *type) {
+  static const struct { const char *n; TileType t; } M[] = {
+      {"switch", T_SWITCH}, {"button", T_BUTTON}, {"thermostat", T_THERMO}, {"clock", T_CLOCK},
+      {"text", T_TEXT}, {"slider", T_SLIDER}, {"shutter", T_SHUTTER}, {"color", T_COLOR},
+      {"chart", T_CHART}, {"scene", T_SCENE}};
+  for (auto &m : M)
+    if (!strcmp(type, m.n)) return m.t;
+  return T_VALUE;
+}
+
+// ---------------- Aufbau ----------------
+void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int top) {
+  Tile t;
+  t.cfg = c;
+  t.type = parseType(c["type"] | "value");
+  t.state = c["state"] | "";
+  t.target = c["target"] | "";
+  t.fb = c["fb"] | "";
+  t.ct = c["ct"] | "";
+  int col = c["col"] | 0, row = c["row"] | 0;
+  t.w = c["w"] | 1;
+  t.h = c["h"] | 1;
+  int x = gap + col * (cellW + gap), y = top + row * (cellH + gap);
+  int w = t.w * cellW + (t.w - 1) * gap, h = t.h * cellH + (t.h - 1) * gap;
+  t.pxW = w;
+  t.pxH = h;
+  size_t idx = tiles.size();
+
+  lv_obj_t *o = lv_obj_create(page);
+  lv_obj_remove_style_all(o);
+  lv_obj_add_style(o, &stTile, 0);
+  lv_obj_add_style(o, &stTileOn, LV_STATE_CHECKED);
+  lv_obj_set_pos(o, x, y);
+  lv_obj_set_size(o, w, h);
+  lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+  t.obj = o;
+  bool big = t.w >= 2 || t.h >= 2;
+  const char *icon = c["icon"];
+  const char *label = c["label"] | "";
+  if (c["color"].is<const char *>()) lv_obj_set_style_bg_color(o, lv_color_hex(parseColor(c["color"], th.tile)), 0);
+
+  bool primary = t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE || t.type == T_COLOR ||
+                 (t.type == T_SHUTTER && t.target.length());
+  bool longAct = c["longAction"].is<const char *>() && strlen(c["longAction"]);
+  if (primary || longAct) {
+    lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(o, tileEvent, LV_EVENT_SHORT_CLICKED, (void *)idx);
+    lv_obj_add_event_cb(o, tileEvent, LV_EVENT_LONG_PRESSED, (void *)idx);
+  }
+  if (t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE || t.type == T_COLOR)
+    lv_obj_add_style(o, &stTilePr, LV_STATE_PRESSED);
+
+  // Standard-Aufbau: Icon oben links, Beschriftung unten links
+  bool std = t.type == T_VALUE || t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE || t.type == T_COLOR;
+  if (std) {
+    t.icon = mkIcon(o, icon, !(t.type == T_VALUE && !big));
+    lv_obj_align(t.icon, LV_ALIGN_TOP_LEFT, 0, 0);
+    t.label = mkLabel(o, labelFont(c, &font_text_16), label);
+    lv_obj_set_width(t.label, w - 20);
+    lv_label_set_long_mode(t.label, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_text_opa(t.label, 190, 0);
+    lv_obj_align(t.label, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  }
+
+  switch (t.type) {
+    case T_VALUE:
+      t.value = mkLabel(o, &font_text_28, "–");
+      if (t.w >= 2) lv_obj_align(t.value, LV_ALIGN_RIGHT_MID, 0, -6);
+      else lv_obj_align(t.value, LV_ALIGN_LEFT_MID, 0, 2);
+      break;
+    case T_SWITCH:
+      t.value = mkLabel(o, valueFont(c, "", false, &font_text_16), "–");
+      lv_obj_align(t.value, LV_ALIGN_TOP_RIGHT, 0, 2);
+      break;
+    case T_COLOR:
+      t.ctrl = lv_obj_create(o);
+      lv_obj_remove_style_all(t.ctrl);
+      lv_obj_set_size(t.ctrl, 30, 30);
+      lv_obj_set_style_radius(t.ctrl, LV_RADIUS_CIRCLE, 0);
+      lv_obj_set_style_bg_opa(t.ctrl, LV_OPA_COVER, 0);
+      lv_obj_set_style_bg_color(t.ctrl, lv_color_hex(0x808080), 0);
+      lv_obj_set_style_border_width(t.ctrl, 2, 0);
+      lv_obj_set_style_border_color(t.ctrl, lv_color_hex(th.text), 0);
+      lv_obj_set_style_border_opa(t.ctrl, 120, 0);
+      lv_obj_remove_flag(t.ctrl, LV_OBJ_FLAG_CLICKABLE);
+      lv_obj_align(t.ctrl, LV_ALIGN_TOP_RIGHT, 0, 4);
+      t.value = mkLabel(o, &font_text_16, "–");
+      lv_obj_set_style_text_opa(t.value, 160, 0);
+      lv_obj_align(t.value, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+      if (t.w < 2) lv_obj_add_flag(t.value, LV_OBJ_FLAG_HIDDEN);
+      break;
+    case T_THERMO: {
+      t.icon = mkIcon(o, icon, false);
+      lv_obj_align(t.icon, LV_ALIGN_TOP_LEFT, 0, 0);
+      t.label = mkLabel(o, labelFont(c, &font_text_20), label);
+      lv_obj_align(t.label, LV_ALIGN_TOP_LEFT, icon ? 30 : 0, 0);
+      t.value = mkLabel(o, t.h >= 2 ? &font_text_28 : &font_text_20, "–");
+      lv_obj_align(t.value, LV_ALIGN_TOP_RIGHT, 0, t.h >= 2 ? -4 : 0);
+      int bs = t.h >= 2 ? 64 : 46;
+      lv_obj_t *mi = mkSmallBtn(o, "minus", thermoMinus, idx);
+      lv_obj_set_size(mi, bs, bs - 8);
+      lv_obj_align(mi, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+      lv_obj_t *pl = mkSmallBtn(o, "plus", thermoPlus, idx);
+      lv_obj_set_size(pl, bs, bs - 8);
+      lv_obj_align(pl, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+      t.sub = mkLabel(o, valueFont(c, "", true, (t.h >= 2 && t.w >= 2) ? &font_num_48 : &font_text_28), "–");
+      lv_obj_set_style_text_color(t.sub, lv_color_hex(th.accent), 0);
+      lv_obj_align(t.sub, LV_ALIGN_BOTTOM_MID, 0, t.h >= 2 ? 0 : 2);
+      if (t.h >= 2) {
+        lv_obj_t *cap = mkLabel(o, &font_text_16, "Soll");
+        lv_obj_set_style_text_opa(cap, 150, 0);
+        lv_obj_align_to(cap, t.sub, LV_ALIGN_OUT_TOP_MID, 0, -2);
+      }
+      break;
+    }
+    case T_SLIDER: {
+      t.icon = mkIcon(o, icon, false);
+      lv_obj_align(t.icon, LV_ALIGN_TOP_LEFT, 0, 0);
+      t.label = mkLabel(o, labelFont(c, &font_text_16), label);
+      lv_obj_set_width(t.label, w - 20 - 30 - 60);
+      lv_label_set_long_mode(t.label, LV_LABEL_LONG_MODE_DOTS);
+      lv_obj_set_style_text_opa(t.label, 190, 0);
+      lv_obj_align(t.label, LV_ALIGN_TOP_LEFT, icon ? 30 : 0, 2);
+      t.value = mkLabel(o, valueFont(c, "", true, t.h >= 2 ? &font_text_28 : &font_text_20), "–");
+      lv_obj_align(t.value, LV_ALIGN_TOP_RIGHT, 0, 0);
+      double step = c["step"] | 1.0;
+      t.div = step < 1 ? round(1.0 / step) : 1;
+      t.ctrl = lv_slider_create(o);
+      lv_slider_set_range(t.ctrl, (int32_t)lround((c["min"] | 0.0) * t.div), (int32_t)lround((c["max"] | 100.0) * t.div));
+      lv_obj_set_size(t.ctrl, w - 20 - 24, t.h >= 2 ? 22 : 14);
+      lv_obj_align(t.ctrl, LV_ALIGN_BOTTOM_MID, 0, t.h >= 2 ? -14 : -8);
+      lv_obj_set_ext_click_area(t.ctrl, 16);
+      lv_obj_set_style_bg_color(t.ctrl, lv_color_hex(th.btn), LV_PART_MAIN);
+      lv_obj_set_style_bg_opa(t.ctrl, LV_OPA_COVER, LV_PART_MAIN);
+      lv_obj_set_style_bg_color(t.ctrl, lv_color_hex(th.accent), LV_PART_INDICATOR);
+      lv_obj_set_style_bg_color(t.ctrl, lv_color_hex(0xffffff), LV_PART_KNOB);
+      lv_obj_set_style_pad_all(t.ctrl, t.h >= 2 ? 6 : 5, LV_PART_KNOB);
+      lv_obj_set_style_shadow_width(t.ctrl, 6, LV_PART_KNOB);
+      lv_obj_set_style_shadow_opa(t.ctrl, 80, LV_PART_KNOB);
+      noScrollChain(t.ctrl);
+      lv_obj_add_event_cb(t.ctrl, sliderEvent, LV_EVENT_PRESSED, (void *)idx);
+      lv_obj_add_event_cb(t.ctrl, sliderEvent, LV_EVENT_VALUE_CHANGED, (void *)idx);
+      lv_obj_add_event_cb(t.ctrl, sliderEvent, LV_EVENT_RELEASED, (void *)idx);
+      lv_obj_add_event_cb(t.ctrl, sliderEvent, LV_EVENT_PRESS_LOST, (void *)idx);
+      break;
+    }
+    case T_SHUTTER: {
+      t.icon = mkIcon(o, icon ? icon : "blinds", false);
+      lv_obj_align(t.icon, LV_ALIGN_TOP_LEFT, 0, 0);
+      t.label = mkLabel(o, labelFont(c, &font_text_16), label);
+      lv_obj_set_width(t.label, w - 20 - 30 - 50);
+      lv_label_set_long_mode(t.label, LV_LABEL_LONG_MODE_DOTS);
+      lv_obj_set_style_text_opa(t.label, 190, 0);
+      lv_obj_align(t.label, LV_ALIGN_TOP_LEFT, 30, 2);
+      t.value = mkLabel(o, valueFont(c, "", true, t.h >= 2 ? &font_text_28 : &font_text_20), "–");
+      lv_obj_align(t.value, LV_ALIGN_TOP_RIGHT, -16, 0);
+      // senkrechter Balken rechts: geschlossener Anteil
+      t.ctrl = lv_bar_create(o);
+      lv_bar_set_range(t.ctrl, 0, 100);
+      lv_bar_set_orientation(t.ctrl, LV_BAR_ORIENTATION_VERTICAL);
+      lv_obj_set_size(t.ctrl, 8, h - 20);
+      lv_obj_align(t.ctrl, LV_ALIGN_TOP_RIGHT, 6, 0);
+      lv_obj_set_style_bg_color(t.ctrl, lv_color_hex(th.btn), LV_PART_MAIN);
+      lv_obj_set_style_bg_color(t.ctrl, lv_color_hex(th.accent), LV_PART_INDICATOR);
+      lv_bar_set_mode(t.ctrl, LV_BAR_MODE_RANGE);
+      lv_bar_set_value(t.ctrl, 100, LV_ANIM_OFF);
+      lv_bar_set_start_value(t.ctrl, 100, LV_ANIM_OFF);
+      lv_obj_remove_flag(t.ctrl, LV_OBJ_FLAG_CLICKABLE);
+      // Tasten auf / stopp / ab
+      lv_obj_t *row = lv_obj_create(o);
+      lv_obj_remove_style_all(row);
+      lv_obj_set_size(row, w - 20 - 14, t.h >= 2 ? 56 : 40);
+      lv_obj_align(row, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+      lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+      lv_obj_set_style_pad_column(row, 6, 0);
+      lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+      lv_event_cb_t cbs[3] = {shUp, shStop, shDown};
+      const char *ics[3] = {"chevron-up", "stop", "chevron-down"};
+      for (int k = 0; k < 3; k++) {
+        lv_obj_t *b = mkSmallBtn(row, ics[k], cbs[k], idx);
+        lv_obj_set_height(b, lv_pct(100));
+        lv_obj_set_flex_grow(b, 1);
+      }
+      if (!(c["stop"].is<const char *>() && strlen(c["stop"]))) lv_obj_add_flag(lv_obj_get_child(row, 1), LV_OBJ_FLAG_HIDDEN);
+      break;
+    }
+    case T_CHART: {
+      t.label = mkLabel(o, labelFont(c, &font_text_16), label);
+      lv_obj_set_style_text_opa(t.label, 190, 0);
+      lv_obj_align(t.label, LV_ALIGN_TOP_LEFT, 0, 2);
+      t.value = mkLabel(o, valueFont(c, "", true, &font_text_20), "–");
+      lv_obj_align(t.value, LV_ALIGN_TOP_RIGHT, 0, 0);
+      t.ctrl = lv_chart_create(o);
+      lv_obj_set_size(t.ctrl, w - 20, h - 20 - 30);
+      lv_obj_align(t.ctrl, LV_ALIGN_BOTTOM_MID, 0, 0);
+      lv_chart_set_type(t.ctrl, LV_CHART_TYPE_LINE);
+      lv_chart_set_point_count(t.ctrl, CHART_PTS);
+      lv_chart_set_div_line_count(t.ctrl, 3, 0);
+      lv_obj_set_style_bg_opa(t.ctrl, LV_OPA_TRANSP, 0);
+      lv_obj_set_style_border_width(t.ctrl, 0, 0);
+      lv_obj_set_style_pad_all(t.ctrl, 0, 0);
+      lv_obj_set_style_line_color(t.ctrl, lv_color_hex(th.text), LV_PART_MAIN);
+      lv_obj_set_style_line_opa(t.ctrl, 30, LV_PART_MAIN);
+      lv_obj_set_style_line_width(t.ctrl, 2, LV_PART_ITEMS);
+      lv_obj_set_style_width(t.ctrl, 0, LV_PART_INDICATOR);
+      lv_obj_set_style_height(t.ctrl, 0, LV_PART_INDICATOR);
+      lv_obj_remove_flag(t.ctrl, LV_OBJ_FLAG_CLICKABLE);
+      t.ser = lv_chart_add_series(t.ctrl, lv_color_hex(th.accent), LV_CHART_AXIS_PRIMARY_Y);
+      lv_chart_set_all_values(t.ctrl, t.ser, LV_CHART_POINT_NONE);
+      break;
+    }
+    case T_CLOCK: {
+      lv_obj_set_style_bg_opa(o, c["bg"] | false ? th.tileOpa : LV_OPA_TRANSP, 0);
+      const lv_font_t *f = valueFont(c, "00:00", true, (h >= 90) ? &font_num_48 : &font_text_28);
+      t.value = mkLabel(o, f, "--:--");
+      t.sub = mkLabel(o, labelFont(c, &font_text_20), "");
+      lv_obj_set_style_text_opa(t.sub, 190, 0);
+      if (t.w >= 3 && f != &font_num_96) {
+        lv_obj_align(t.value, LV_ALIGN_LEFT_MID, 4, 0);
+        lv_obj_align(t.sub, LV_ALIGN_RIGHT_MID, -4, 0);
+      } else {
+        lv_obj_align(t.value, LV_ALIGN_CENTER, 0, -12);
+        lv_obj_align(t.sub, LV_ALIGN_BOTTOM_MID, 0, 0);
+      }
+      break;
+    }
+    case T_TEXT: {
+      lv_obj_set_style_bg_opa(o, c["bg"] | false ? th.tileOpa : LV_OPA_TRANSP, 0);
+      t.value = mkLabel(o, labelFont(c, big ? &font_text_20 : &font_text_16), c["text"] | "");
+      lv_obj_set_width(t.value, w - 20);
+      lv_label_set_long_mode(t.value, LV_LABEL_LONG_MODE_WRAP);
+      lv_obj_set_style_text_align(t.value, LV_TEXT_ALIGN_CENTER, 0);
+      lv_obj_set_style_text_opa(t.value, 170, 0);
+      lv_obj_center(t.value);
+      break;
+    }
+    default:
+      break;
+  }
+  tiles.push_back(t);
+  refreshTile(tiles.back());
+  if (t.type == T_CHART) refreshChart(tiles.back());
+}
+
+}  // namespace Gui

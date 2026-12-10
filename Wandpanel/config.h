@@ -11,7 +11,7 @@
 // ============================================================
 
 #define FW_NAME     "Wandpanel"
-#define FW_VERSION  "0.3.0"
+#define FW_VERSION  "0.4.0"
 #define DEVICE_TYPE "wandpanel"   // Kennung für mDNS und ioBroker-Adapter
 #define GITHUB_REPO "Lowtec192/ESP32-4848S040"   // Quelle für das Online-Update
 
@@ -43,3 +43,6 @@ static const int RELAY_PINS[RELAY_COUNT] = {40, 2, 1};
 
 // ---------- Dateien ----------
 #define LAYOUT_FILE "/layout.json"
+#define BG_FILE     "/bg.rgb565"
+#define ICON_DIR    "/icons"
+#define ICON_PX     40

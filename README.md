@@ -2,19 +2,22 @@
 
 Eigene Firmware für das **GUITION ESP32-4848S040** (4"-Touchpanel, 480 × 480, 86er-Dose). Die Oberfläche läuft mit LVGL 9, die Seiten entstehen im Designer der Web-Oberfläche. ioBroker wird über einen eigenen Adapter per WebSocket angebunden.
 
-Stand: **0.2.0 (Alpha)**, läuft auf dem Panel; Bild, Touch und Ausdauer werden noch getestet.
+Stand: **0.4.0 (Alpha)**, läuft auf dem Panel.
 
 Der passende ioBroker-Adapter liegt in [Lowtec192/IoBroker.ESP32-4848S040](https://github.com/Lowtec192/IoBroker.ESP32-4848S040). Fertige Firmware-Dateien gibt es unter [Releases](https://github.com/Lowtec192/ESP32-4848S040/releases).
 
 ## Funktionen
 
 - Kachel-Seiten im Raster (2–6 Spalten/Zeilen), Wechsel per Wischen in der richtigen Richtung
-- Kacheltypen: **Wert**, **Schalter**, **Taster** (mit optionaler Rückmeldung), **Thermostat** (Ist/Soll mit − / +), **Uhr**, **Text**
-- 126 Material-Design-Icons, Schrift Source Sans 3 mit Umlauten
+- Kacheltypen: **Wert**, **Schalter**, **Taster** (mit Rückmeldung), **Szene** (mehrere Datenpunkte auf einmal), **Schieberegler/Dimmer**, **Rollladen** (Auf/Stopp/Ab, Position), **Farbe/Farbtemperatur** (Farbwahl-Fenster), **Thermostat** (Ist/Soll mit − / +), **Verlauf** (Diagramm 1–24 h, im Panel aufgezeichnet), **Uhr**, **Text**
+- Je Kachel: Schriftgröße für Beschriftung und Wert, Hintergrundfarbe, Rückfrage vor dem Auslösen, zweite Aktion bei langem Drücken
+- Helles oder dunkles Design, Akzentfarbe, Hintergrundbild mit halbtransparenten Kacheln
+- 126 Material-Design-Icons plus eigene Icons (PNG/SVG hochladen), Schrift Source Sans 3 mit Umlauten
+- Bildschirmschoner: abdunkeln oder große Uhr mit Datum und einem Wert (z. B. Außentemperatur); erste Berührung weckt nur auf
+- Optionaler Summer an einem freien GPIO für einen Klickton
 - Web-Oberfläche im USB-Gate-Design: Übersicht, Seiten-Designer mit Live-Vorschau, Einstellungen, System
-- Bildschirmschoner (dimmen / aus), erste Berührung weckt nur auf, Rücksprung zur ersten Seite
 - WLAN-Einrichtung über einen eigenen Access Point mit QR-Code auf dem Display
-- Firmware-Update über die Web-Oberfläche: per Datei oder online aus den GitHub-Releases (tägliche Prüfung, TLS mit Zertifikatsprüfung, SHA-256-Kontrolle)
+- Firmware-Update per Datei oder online aus den GitHub-Releases (tägliche Prüfung, TLS mit Zertifikatsprüfung, SHA-256-Kontrolle)
 - Relais der Relais-Variante als Datenpunkte `relay:1` bis `relay:3`
 - Bildschirmfoto über `/api/screen.bmp`
 
@@ -100,6 +103,8 @@ Ist ein Passwort gesetzt, gilt Basic-Auth oder der Header `X-API-Key`.
 | POST | `/api/display` | `{"wake":true}`, `{"toast":"Text","ms":3000}`, `{"brightness":60}` |
 | POST | `/api/relay` | `{"relay":1,"on":true}` |
 | GET | `/api/screen.bmp` | Bildschirmfoto (blockiert das Panel ca. 1 s) |
+| GET/POST | `/api/bg` | Hintergrundbild (480×480 RGB565, multipart), `POST /api/bg/delete` |
+| GET | `/api/icons` | Liste der eigenen Icons; `GET/POST /api/icons/<name>` (40×40 A8), `POST /api/icons/<name>/delete` |
 | POST | `/api/update` | Firmware (multipart) |
 | GET/POST | `/api/update/github` | Online-Update: Stand abfragen, `{"action":"check"}`, `{"action":"install"}` |
 | POST | `/api/restart` | Neustart |
@@ -145,11 +150,18 @@ Werte werden immer als Text übertragen. Den Typ (Zahl/Bool) wandelt der Adapter
 | `value` | `state`, `unit`, `decimals`, `map` („true=Offen;false=Zu“) |
 | `switch` | `state`, `onValue`, `offValue`, `map` |
 | `button` | `state`, `value`, `fb`, `fbValue` |
+| `scene` | `actions` (je Zeile `ID=Wert`, `page=2`), `fb`, `fbValue` |
+| `slider` | `state`, `min`, `max`, `step`, `unit`, `decimals` |
+| `shutter` | `state` (Position), `target` (Sollposition), `up`/`down`/`stop` + `upValue`/`downValue`/`stopValue`, `invert` |
+| `color` | `state` (`#RRGGBB`), `ct` (Farbtemperatur), `ctMin`, `ctMax`, `ctMired` |
 | `thermostat` | `state` (Ist), `target` (Soll), `step`, `min`, `max`, `decimals`, `unit` |
+| `chart` | `state`, `hours` (1/3/6/12/24), `unit`, `decimals`, `min`, `max` |
 | `clock` | `bg` |
 | `text` | `text`, `bg` |
 
-Alle Kacheln: `col`, `row`, `w`, `h`, `label`, `icon`, `color`.
+Alle Kacheln: `col`, `row`, `w`, `h`, `label`, `icon` (eingebaut oder `u:name` für eigene), `color`, `labelSize` (s/m/l), `valueSize` (s/m/l/xl), `confirm`, `longAction` (wie `actions`).
+
+Außerdem auf oberster Ebene: `theme` (`mode` dark/light, `accent`, `bgImage`, `tileOpa`) und `saver` (`mode` dim/clock, `state`, `label`, `unit`, `decimals`).
 
 ## Entwicklung
 

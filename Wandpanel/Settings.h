@@ -27,6 +27,9 @@ struct Settings {
   // Hardware
   bool relays = false;            // Variante mit Relais
   bool relayInvert = false;
+  int8_t buzzerPin = -1;          // Summer an freiem GPIO, -1 = keiner
+  bool buzzerPassive = true;      // passiv (Ton per PWM) oder aktiv (an/aus)
+  bool clickSound = false;        // Ton beim Tippen
 
   void load();
   void save();

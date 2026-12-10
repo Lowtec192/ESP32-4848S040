@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Size: 16 px
  * Bpp: 4
- * Opts: --bpp 4 --size 16 --no-compress --format lvgl --lv-include lvgl.h --lv-font-name font_text_16 --font /home/claude/fonttools/node_modules/@fontsource/source-sans-3/files/source-sans-3-latin-400-normal.woff --range 0x20-0x7E,0xA0-0xFF,0x2013,0x2014,0x2018-0x201E,0x2022,0x2026,0x20AC,0x2190-0x2193,0x2212 -o /home/claude/Wandpanel/Wandpanel/font_text_16.c
+ * Opts: --bpp 4 --size 16 --no-compress --format lvgl --lv-include lvgl.h --lv-font-name font_text_16 --font /home/claude/fonttools/node_modules/@fontsource/source-sans-3/files/source-sans-3-latin-400-normal.woff --range 0x20-0x7E,0xA0-0xFF,0x2013,0x2014,0x2018-0x201E,0x2022,0x2026,0x20AC,0x2190-0x2193,0x2212 -o /home/claude/esp32-4848s040/Wandpanel/font_text_16.c
  ******************************************************************************/
 
 #ifdef LV_LVGL_H_INCLUDE_SIMPLE

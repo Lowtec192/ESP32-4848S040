@@ -22,12 +22,15 @@ MDI_TTF = os.path.join(NM, "@mdi", "font", "fonts", "materialdesignicons-webfont
 # Latin-1 + gängige Satzzeichen (– — „ “ ” ‚ ‘ ’ … • € → ↑ ↓ −)
 LATIN = "0x20-0x7E,0xA0-0xFF,0x2013,0x2014,0x2018-0x201E,0x2022,0x2026,0x20AC,0x2190-0x2193,0x2212"
 NUM = "0x20-0x7E,0xB0,0xB2,0xB3,0xB5,0x2013,0x2212"
+# sehr große Schrift (Bildschirmschoner, Wert-Größe XL): ASCII ohne Umlaute
+DIGITS = "0x20-0x7E,0xB0,0xB2,0xB3,0x2212"
 
 TEXT_FONTS = [  # Name, Gewicht, Größe, Zeichen
     ("font_text_16", 400, 16, LATIN),
     ("font_text_20", 600, 20, LATIN),
     ("font_text_28", 600, 28, LATIN),
     ("font_num_48", 600, 48, NUM),
+    ("font_num_96", 600, 96, DIGITS),
 ]
 ICON_FONTS = [("font_icon_24", 24), ("font_icon_40", 40)]
 

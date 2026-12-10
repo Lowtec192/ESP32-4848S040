@@ -1,0 +1,77 @@
+#pragma once
+// Gemeinsame Teile der Oberfläche (nur für Gui*.cpp)
+#include <Arduino.h>
+#include <ArduinoJson.h>
+#include <lvgl.h>
+#include <functional>
+#include <vector>
+
+LV_FONT_DECLARE(font_text_16);
+LV_FONT_DECLARE(font_text_20);
+LV_FONT_DECLARE(font_text_28);
+LV_FONT_DECLARE(font_num_48);
+LV_FONT_DECLARE(font_num_96);
+LV_FONT_DECLARE(font_icon_24);
+LV_FONT_DECLARE(font_icon_40);
+
+namespace Gui {
+
+// Farben des aktuellen Designs (dunkel/hell, aus layout.theme)
+struct Theme {
+  uint32_t bg, header, tile, tilePr, text, btn, onText, accent, red;
+  uint8_t tileOpa = 255;   // Deckkraft der Kacheln (für Hintergrundbild)
+  bool light = false;
+  bool bgImage = false;
+};
+extern Theme th;
+
+enum TileType : uint8_t { T_VALUE, T_SWITCH, T_BUTTON, T_THERMO, T_CLOCK, T_TEXT,
+                          T_SLIDER, T_SHUTTER, T_COLOR, T_CHART, T_SCENE };
+
+struct Tile {
+  TileType type;
+  JsonObject cfg;
+  lv_obj_t *obj = nullptr, *icon = nullptr, *label = nullptr, *value = nullptr, *sub = nullptr;
+  lv_obj_t *ctrl = nullptr;            // Regler, Balken, Diagramm oder Farbfeld
+  lv_chart_series_t *ser = nullptr;
+  String state, target, fb, ct;
+  int w = 1, h = 1;
+  int pxW = 0, pxH = 0;
+  double div = 1;                      // Regler: Ganzzahl = Wert * div
+  bool dragging = false;
+};
+
+extern std::vector<Tile> tiles;
+
+// Hilfen (GuiTiles.cpp)
+lv_obj_t *mkLabel(lv_obj_t *parent, const lv_font_t *font, const char *txt = "");
+lv_obj_t *mkIcon(lv_obj_t *parent, const char *name, bool big);
+void setIconColor(lv_obj_t *icon, uint32_t color);
+const char *iconGlyph(const char *name);
+uint32_t parseColor(const char *s, uint32_t def);
+String numToSend(double d);
+void emitSet(const String &id, const String &val);
+void setSetHandler(std::function<void(const String &, const String &)> *h);
+void runActions(const char *actions);          // "id=wert" je Zeile oder mit ; getrennt, "page=2"
+void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int top);
+void refreshTile(Tile &t);
+void tilesTick();                              // Verlaufsdiagramme aufzeichnen (1 x pro Sekunde)
+void initTileStyles();
+void applyThemeToStyles();
+void feedback();                               // Klickton
+
+// Fenster (GuiPopup.cpp)
+void confirm(const String &text, std::function<void()> yes);
+void openColorPicker(size_t tileIdx);
+void openPositionPicker(size_t tileIdx);
+void closePopup();
+bool popupOpen();
+
+// Bilder (Assets.cpp)
+namespace Assets {
+  const lv_image_dsc_t *background();          // nullptr, wenn keins hochgeladen
+  const lv_image_dsc_t *icon(const char *name);   // eigenes Icon "u:name" (A8, 40x40)
+  void invalidate();                           // nach Upload/Löschen
+}
+
+}  // namespace Gui

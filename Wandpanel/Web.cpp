@@ -13,6 +13,8 @@
 #include <WiFi.h>
 #include <Update.h>
 #include <ArduinoJson.h>
+#include <FFat.h>
+#include <uri/UriBraces.h>
 
 namespace Web {
 
@@ -126,6 +128,7 @@ static void apiSettingsPost() {
   if (settings.displayRestartNeeded) { restartPending = true; pendingAt = millis(); }
   if (settings.rotation != oldRot) Gui::applyRotation();
   if (settings.relays != oldRelays) Board::relaysBegin();
+  Board::buzzerBegin();
   Gui::wake();
   Gui::rebuild();   // Dezimalkomma usw. sofort anwenden
   if (net) {
@@ -267,6 +270,74 @@ static void apiRestart() {
   pendingAt = millis();
 }
 
+// ---------------- Hintergrundbild und eigene Icons ----------------
+// Hochladen als multipart (Feld "file"); die Daten sind schon im Zielformat (Browser rechnet um)
+static File upFile;
+static String upError;
+static size_t upExpect = 0, upGot = 0;
+
+static void rawUpload(const String &path, size_t expect) {
+  HTTPUpload &up = server.upload();
+  if (up.status == UPLOAD_FILE_START) {
+    upError = "";
+    upGot = 0;
+    upExpect = expect;
+    if (!auth()) { upError = "Anmeldung"; return; }
+    if (!FFat.exists(ICON_DIR)) FFat.mkdir(ICON_DIR);
+    upFile = FFat.open(path + ".tmp", FILE_WRITE);
+    if (!upFile) upError = "Datei kann nicht angelegt werden";
+  } else if (up.status == UPLOAD_FILE_WRITE) {
+    if (upFile && upFile.write(up.buf, up.currentSize) != up.currentSize) upError = "Schreiben fehlgeschlagen";
+    upGot += up.currentSize;
+  } else if (up.status == UPLOAD_FILE_END) {
+    if (upFile) upFile.close();
+    if (!upError.length() && upGot != upExpect) upError = "falsche Größe (" + String(upGot) + " statt " + String(upExpect) + " Bytes)";
+    if (upError.length()) FFat.remove(path + ".tmp");
+    else { FFat.remove(path); FFat.rename(path + ".tmp", path); }
+  } else if (up.status == UPLOAD_FILE_ABORTED) {
+    if (upFile) upFile.close();
+    FFat.remove(path + ".tmp");
+    upError = "abgebrochen";
+  }
+}
+
+static void uploadDone() {
+  Board::panelResync();
+  if (!auth()) return;
+  if (upError.length()) return sendErr(upError);
+  Gui::reloadAssets();
+  sendOk();
+}
+
+static void sendFile(const char *path) {
+  if (!auth()) return;
+  File f = FFat.open(path);
+  if (!f) return sendErr("nicht vorhanden", 404);
+  server.sendHeader("Cache-Control", "no-store");
+  server.streamFile(f, "application/octet-stream");
+  f.close();
+}
+
+static bool validIconName(const String &n) {
+  if (!n.length() || n.length() > 24) return false;
+  for (char ch : n)
+    if (!isalnum((unsigned char)ch) && ch != '-' && ch != '_') return false;
+  return true;
+}
+
+static void apiIconList() {
+  if (!auth()) return;
+  JsonDocument d;
+  JsonArray a = d.to<JsonArray>();
+  File dir = FFat.open(ICON_DIR);
+  if (dir && dir.isDirectory())
+    for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+      String n = f.name();
+      if (n.endsWith(".a8")) a.add(n.substring(0, n.length() - 3));
+    }
+  sendJson(d);
+}
+
 // ---------------- Online-Update (GitHub) ----------------
 static void apiGithubGet() {
   if (!auth()) return;
@@ -364,6 +435,35 @@ void begin() {
   server.on("/api/restart", HTTP_POST, apiRestart);
   server.on("/api/update", HTTP_POST, updateDone, updateUpload);
   server.on("/api/update/github", HTTP_GET, apiGithubGet);
+  server.on("/api/bg", HTTP_GET, []() { sendFile(BG_FILE); });
+  server.on("/api/bg", HTTP_POST, uploadDone, []() { rawUpload(BG_FILE, SCREEN_W * SCREEN_H * 2); });
+  server.on("/api/bg/delete", HTTP_POST, []() {
+    if (!auth()) return;
+    FFat.remove(BG_FILE);
+    Board::panelResync();
+    Gui::reloadAssets();
+    sendOk();
+  });
+  server.on("/api/icons", HTTP_GET, apiIconList);
+  server.on(UriBraces("/api/icons/{}"), HTTP_GET, []() {
+    String n = server.pathArg(0);
+    if (!validIconName(n)) return sendErr("Name ungültig");
+    sendFile((String(ICON_DIR "/") + n + ".a8").c_str());
+  });
+  server.on(UriBraces("/api/icons/{}"), HTTP_POST, uploadDone, []() {
+    String n = server.pathArg(0);
+    if (!validIconName(n)) { upError = "Name ungültig (a-z, 0-9, - und _)"; return; }
+    rawUpload(String(ICON_DIR "/") + n + ".a8", ICON_PX * ICON_PX);
+  });
+  server.on(UriBraces("/api/icons/{}/delete"), HTTP_POST, []() {
+    if (!auth()) return;
+    String n = server.pathArg(0);
+    if (!validIconName(n)) return sendErr("Name ungültig");
+    FFat.remove(String(ICON_DIR "/") + n + ".a8");
+    Board::panelResync();
+    Gui::reloadAssets();
+    sendOk();
+  });
   server.on("/api/update/github", HTTP_POST, apiGithubPost);
   server.onNotFound(notFound);
   server.begin();

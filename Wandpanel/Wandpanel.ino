@@ -67,6 +67,7 @@ void setup() {
     bootStep("Display FEHLER");
   }
   Board::relaysBegin();
+  Board::buzzerBegin();
   bootStep("Dateisystem (1. Start: formatieren...)");
   Layout::begin();
   bootStep("Oberflaeche starten");
@@ -105,6 +106,7 @@ void loop() {
   Web::loop();
   Link::loop();
   Ota::loop();
+  Board::loop();
   Gui::loop();
   if (millis() - lastStatus > 1000) {
     lastStatus = millis();

@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Size: 48 px
  * Bpp: 4
- * Opts: --bpp 4 --size 48 --no-compress --format lvgl --lv-include lvgl.h --lv-font-name font_num_48 --font /home/claude/fonttools/node_modules/@fontsource/source-sans-3/files/source-sans-3-latin-600-normal.woff --range 0x20-0x7E,0xB0,0xB2,0xB3,0xB5,0x2013,0x2212 -o /home/claude/Wandpanel/Wandpanel/font_num_48.c
+ * Opts: --bpp 4 --size 48 --no-compress --format lvgl --lv-include lvgl.h --lv-font-name font_num_48 --font /home/claude/fonttools/node_modules/@fontsource/source-sans-3/files/source-sans-3-latin-600-normal.woff --range 0x20-0x7E,0xB0,0xB2,0xB3,0xB5,0x2013,0x2212 -o /home/claude/esp32-4848s040/Wandpanel/font_num_48.c
  ******************************************************************************/
 
 #ifdef LV_LVGL_H_INCLUDE_SIMPLE
