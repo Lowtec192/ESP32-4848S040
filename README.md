@@ -15,6 +15,8 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/IoBroker.ESP32-4848S040](https
 - 126 Material-Design-Icons plus eigene Icons (PNG/SVG hochladen), Schrift Source Sans 3 mit Umlauten
 - Bildschirmschoner: abdunkeln oder große Uhr mit Datum und einem Wert (z. B. Außentemperatur); erste Berührung weckt nur auf
 - Optionaler Summer an einem freien GPIO für einen Klickton
+- **Schnellmenü** über die Kopfzeile (nach unten ziehen oder antippen): Helligkeit, Putzmodus (30 s Touch-Sperre), Bildschirm aus, Status (WLAN, IP, Adapter, Firmware), Hinweis auf neue Firmware mit Installieren-Knopf, bis zu 4 eigene Kacheln, WLAN-Wechsel mit Bildschirmtastatur
+- Optionale PIN (bis 8 Ziffern) für WLAN-Wechsel und Update am Panel; ein neues WLAN wird erst getestet und bei Fehlschlag nach 20 s auf das alte zurückgestellt
 - Web-Oberfläche im USB-Gate-Design: Übersicht, Seiten-Designer mit Live-Vorschau, Einstellungen, System
 - WLAN-Einrichtung über einen eigenen Access Point mit QR-Code auf dem Display
 - Firmware-Update per Datei oder online aus den GitHub-Releases (tägliche Prüfung, TLS mit Zertifikatsprüfung, SHA-256-Kontrolle)
@@ -161,7 +163,7 @@ Werte werden immer als Text übertragen. Den Typ (Zahl/Bool) wandelt der Adapter
 
 Alle Kacheln: `col`, `row`, `w`, `h`, `label`, `icon` (eingebaut oder `u:name` für eigene), `color`, `labelSize` (s/m/l), `valueSize` (s/m/l/xl), `confirm`, `longAction` (wie `actions`).
 
-Außerdem auf oberster Ebene: `theme` (`mode` dark/light, `accent`, `bgImage`, `tileOpa`) und `saver` (`mode` dim/clock, `state`, `label`, `unit`, `decimals`).
+Außerdem auf oberster Ebene: `theme` (`mode` dark/light, `accent`, `bgImage`, `tileOpa`) `saver` (`mode` dim/clock, `state`, `label`, `unit`, `decimals`) und `quick` (`tiles`: bis zu 4 Kacheln des Schnellmenüs, `row` 0, `h` 1, `col` 0–3).
 
 ## Entwicklung
 

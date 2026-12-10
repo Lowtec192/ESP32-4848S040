@@ -207,6 +207,10 @@ void begin() {}
 
 void requestCheck() { wantCheck = true; }
 void requestInstall() { wantInstall = true; }
+bool available() { return latest.length() && compareVersions(latest, FW_VERSION) > 0 && binUrl.length(); }
+String latestVersion() { return latest; }
+String releaseNotes() { return notes; }
+String lastError() { return error; }
 bool busy() { return state == CHECKING || state == INSTALLING; }
 
 void loop() {

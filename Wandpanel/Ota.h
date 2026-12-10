@@ -12,5 +12,9 @@ namespace Ota {
   void toJson(JsonObject o);       // Status für /api/status und /api/update/github
 
   bool busy();
+  bool available();                // neuere Version auf GitHub
+  String latestVersion();
+  String releaseNotes();
+  String lastError();
   int compareVersions(const String &a, const String &b);   // <0, 0, >0
 }

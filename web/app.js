@@ -205,19 +205,26 @@ const TYPES = { value: 'Wert', switch: 'Schalter', button: 'Taster', scene: 'Sze
 const PV = { W: 480, H: 480, HDR: 48, GAP: 8, TOP: 6 };
 const LBL_PX = { s: 16, m: 20, l: 28 }, VAL_PX = { s: 20, m: 28, l: 48, xl: 96 };
 const SIZE_LBL = { '': 'Standard', s: 'klein', m: 'mittel', l: 'groß' }, SIZE_VAL = { '': 'Standard', s: 'klein', m: 'mittel', l: 'groß', xl: 'sehr groß' };
+const isQuick = () => S.page === -1;
+const quickPage = () => (S.layout.quick = S.layout.quick || { tiles: [] }, S.layout.quick.tiles = S.layout.quick.tiles || [], { title: 'Schnellmenü', tiles: S.layout.quick.tiles });
+const grid = () => isQuick() ? { cols: 4, rows: 1 } : S.layout.grid;
 function geo() {
+  if (isQuick()) {   // wie im Schnellmenü des Panels: 4 Kacheln, 96 px hoch
+    const cw = Math.floor((480 - 32 - 3 * PV.GAP) / 4), ch = 96;
+    return { cols: 4, rows: 1, cw, ch, x: c => 16 + c * (cw + PV.GAP), y: () => 150, w: n => n * cw + (n - 1) * PV.GAP, h: () => ch };
+  }
   const g = S.layout.grid, cols = g.cols, rows = g.rows, areaH = PV.H - PV.HDR - PV.TOP - PV.GAP;
   const cw = Math.floor((PV.W - (cols + 1) * PV.GAP) / cols), ch = Math.floor((areaH - (rows - 1) * PV.GAP) / rows);
   return { cols, rows, cw, ch, x: c => PV.GAP + c * (cw + PV.GAP), y: r => PV.HDR + PV.TOP + r * (ch + PV.GAP), w: n => n * cw + (n - 1) * PV.GAP, h: n => n * ch + (n - 1) * PV.GAP };
 }
-const curPage = () => S.layout.pages[S.page];
+const curPage = () => isQuick() ? quickPage() : S.layout.pages[S.page];
 const theme = () => (S.layout.theme = S.layout.theme || {});
 const saver = () => (S.layout.saver = S.layout.saver || {});
 function setDirty() { const d = JSON.stringify(S.layout) !== S.saved; $('#dirty').classList.toggle('hidden', !d); $('#saveBtn').disabled = !d; $('#discardBtn').disabled = !d; }
 
 function renderDesigner() {
   if (!S.layout) return;
-  if (S.page >= S.layout.pages.length) S.page = 0;
+  if (S.page >= S.layout.pages.length || S.page < -1) S.page = 0;
   const sel = (id, v) => { $(id).innerHTML = Array.from({ length: 5 }, (_, i) => `<option ${i + 2 === v ? 'selected' : ''}>${i + 2}</option>`).join(''); };
   sel('#gCols', S.layout.grid.cols); sel('#gRows', S.layout.grid.rows);
   const th = theme(), sv = saver();
@@ -236,7 +243,8 @@ function renderDesigner() {
 }
 function renderPageList() {
   $('#pageList').innerHTML = S.layout.pages.map((p, i) => `<li class="${i === S.page ? 'sel' : ''}" data-i="${i}">${ico(p.icon)}<span class="pn">${esc(p.title || 'Seite ' + (i + 1))}</span>
-    <button data-up="${i}" title="nach oben">▲</button><button data-dn="${i}" title="nach unten">▼</button></li>`).join('');
+    <button data-up="${i}" title="nach oben">▲</button><button data-dn="${i}" title="nach unten">▼</button></li>`).join('') +
+    `<li class="${isQuick() ? 'sel' : ''}" data-i="-1" style="margin-top:6px;border-top:1px dashed var(--line)">${ico('chevron-down')}<span class="pn">Schnellmenü</span></li>`;
   $$('#pageList li').forEach(li => li.onclick = e => {
     const i = +li.dataset.i;
     if (e.target.dataset.up !== undefined) movePage(i, -1);
@@ -267,12 +275,12 @@ function clampTiles() {
   }
 }
 function occupied(tiles, skip) {
-  const g = S.layout.grid, occ = Array.from({ length: g.rows }, () => Array(g.cols).fill(-1));
+  const g = grid(), occ = Array.from({ length: g.rows }, () => Array(g.cols).fill(-1));
   tiles.forEach((t, i) => { if (i === skip) return; for (let r = t.row; r < t.row + t.h; r++) for (let c = t.col; c < t.col + t.w; c++) if (occ[r]) occ[r][c] = i; });
   return occ;
 }
 function fits(tiles, skip, col, row, w, h) {
-  const g = S.layout.grid; if (col < 0 || row < 0 || col + w > g.cols || row + h > g.rows) return false;
+  const g = grid(); if (col < 0 || row < 0 || col + w > g.cols || row + h > g.rows) return false;
   const occ = occupied(tiles, skip);
   for (let r = row; r < row + h; r++) for (let c = col; c < col + w; c++) if (occ[r][c] >= 0) return false;
   return true;
@@ -379,6 +387,18 @@ function renderPreview() {
   pv.style.setProperty('--tile', hexRgba(light ? '#ffffff' : '#262a33', opa));
   pv.style.setProperty('--btn', light ? '#e3e7ec' : '#3a404d');
   pv.style.backgroundImage = useBg ? `url(${S.bgUrl})` : '';
+  if (isQuick()) {   // Vorschau des Schnellmenüs
+    let q = `<div style="position:absolute;inset:0;background:${light ? '#f4f5f7' : '#1b1e24'}"></div>
+      <div style="position:absolute;left:16px;right:16px;top:16px;height:26px;display:flex;align-items:center;gap:10px;opacity:.8">${ico('brightness-5')}<div class="sl" style="position:relative;left:0;right:0;flex:1;height:16px"><i style="width:80%"></i><b style="left:80%"></b></div><span style="font-size:20px">80 %</span></div>
+      <div style="position:absolute;left:16px;right:16px;top:66px;height:76px;display:flex;gap:8px;opacity:.8">${['spray-bottle|Putzmodus', 'monitor-off|Bildschirm aus', 'wifi-cog|WLAN'].map(x => { const [i, l] = x.split('|'); return `<div style="flex:1;background:var(--btn);border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:16px"><span style="width:24px;height:24px;display:inline-block">${ico(i)}</span>${l}</div>`; }).join('')}</div>
+      <div style="position:absolute;left:16px;right:16px;top:266px;height:176px;background:var(--tile);border-radius:14px;opacity:.6;padding:14px;font-size:16px;line-height:34px">WLAN · IP · Adapter · Firmware</div>`;
+    for (let c = 0; c < 4; c++) if (occupied(p.tiles, -1)[0][c] < 0) q += `<div class="cell" data-c="${c}" data-r="0" style="left:${G.x(c)}px;top:${G.y(0)}px;width:${G.cw}px;height:${G.ch}px"></div>`;
+    q += p.tiles.map(t => tileHtml(t, G)).join('');
+    pv.innerHTML = q;
+    pv.querySelectorAll('.tile').forEach((el, i) => { if (i === S.tile) el.classList.add('sel'); el.dataset.i = i; });
+    pv.querySelectorAll('.cell').forEach(c => c.onclick = () => addTile(+c.dataset.c, 0));
+    return;
+  }
   let html = `<div class="pvh" style="${useBg ? 'opacity:.92' : ''}"><span class="ti">${esc(p.title || '')}</span>${S.layout.pages.length > 1 ? `<span class="dots">${S.layout.pages.map((_, i) => `<i class="${i === S.page ? 'a' : ''}"></i>`).join('')}</span>` : ''}
     <span class="hi">${ico(S.status?.adapter ? 'link-variant' : 'link-variant-off')}${ico('wifi-strength-4')}</span><span>${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</span></div>`;
   const occ = occupied(p.tiles, -1);
@@ -423,7 +443,8 @@ function addTile(col, row) {
     if (Math.abs(dx) + Math.abs(dy) > 6) drag.moved = true;
     let n = { ...drag.t0 };
     if (drag.mode === 'move') { n.col = drag.t0.col + Math.round(dx / (G.cw + PV.GAP)); n.row = drag.t0.row + Math.round(dy / (G.ch + PV.GAP)); }
-    else { n.w = Math.max(1, drag.t0.w + Math.round(dx / (G.cw + PV.GAP))); n.h = Math.max(1, drag.t0.h + Math.round(dy / (G.ch + PV.GAP))); }
+    else { n.w = Math.max(1, drag.t0.w + Math.round(dx / (G.cw + PV.GAP))); n.h = isQuick() ? 1 : Math.max(1, drag.t0.h + Math.round(dy / (G.ch + PV.GAP))); }
+    if (isQuick()) n.row = 0;
     if ((n.col !== t.col || n.row !== t.row || n.w !== t.w || n.h !== t.h) && fits(curPage().tiles, drag.i, n.col, n.row, n.w, n.h)) {
       Object.assign(t, { col: n.col, row: n.row, w: n.w, h: n.h }); renderPreview(); setDirty();
     }
@@ -444,6 +465,11 @@ function field(key, label, opt = {}) {
 const VALUE_SIZED = ['value', 'switch', 'thermostat', 'slider', 'shutter', 'chart', 'clock'];
 function renderProps() {
   const box = $('#props'), p = curPage();
+  if ((S.tile < 0 || !p.tiles[S.tile]) && isQuick()) {
+    S.tile = -1;
+    box.innerHTML = `<h3>Schnellmenü</h3><p class="muted small">Bis zu 4 Kacheln, die im Schnellmenü des Panels erscheinen (von der Kopfzeile herunterziehen oder antippen). Freies Feld anklicken für eine neue Kachel. Die Kacheln sind immer eine Zeile hoch.</p>`;
+    return;
+  }
   if (S.tile < 0 || !p.tiles[S.tile]) {
     S.tile = -1;
     box.innerHTML = `<h3>Seite</h3>
@@ -663,6 +689,8 @@ async function loadSettings() {
     $('#s_hostname').placeholder = s.hostnameDefault;
     $('#s_wifiPass').value = ''; $('#s_webPass').value = ''; $('#s_apiKey').value = '';
     $('#webPassInfo').textContent = s.webPassSet ? 'Ein Passwort ist gesetzt. Leer lassen = unverändert, ein Leerzeichen = Passwort entfernen.' : 'Kein Passwort gesetzt – die Oberfläche ist im Netz frei erreichbar.';
+    $('#s_menuPin').value = '';
+    $('#menuPinInfo').textContent = s.menuPinSet ? 'Eine PIN ist gesetzt. Ein Leerzeichen eintragen = PIN entfernen.' : 'Keine PIN – WLAN und Update sind am Panel frei zugänglich. Nur Ziffern, bis 8 Stellen.';
     $('#apiKeyInfo').textContent = s.apiKeySet ? 'Ein Schlüssel ist gesetzt. Ein Leerzeichen eintragen = Schlüssel entfernen.' : 'Kein Schlüssel gesetzt – der Adapter verbindet sich ohne.';
     $('#userBox').classList.toggle('hidden', !s.webPassSet);
     $('#userName').textContent = s.webUser;
@@ -683,7 +711,7 @@ $('#scanBtn').onclick = async () => {
 $('#setSave').onclick = async () => {
   const o = {};
   for (const k of SET_FIELDS) { const el = $('#s_' + k); if (!el) continue; o[k] = el.type === 'checkbox' ? el.checked : (el.value === 'true' || el.value === 'false') ? el.value === 'true' : (el.type === 'number' || el.type === 'range' || el.tagName === 'SELECT') ? +el.value : el.value; }
-  for (const k of ['wifiPass', 'webPass', 'apiKey']) { const v = $('#s_' + k).value; if (v !== '') o[k] = v.trim() === '' ? '' : v; }
+  for (const k of ['wifiPass', 'webPass', 'apiKey', 'menuPin']) { const v = $('#s_' + k).value; if (v !== '') o[k] = v.trim() === '' ? '' : v; }
   try {
     const r = await api('/api/settings', { json: o });
     $('#setMsg').innerHTML = '<span class="ok">Gespeichert.</span>' + (r.restart ? ' Das Panel startet wegen der Bildausgabe neu …' : r.reconnect ? ' WLAN verbindet neu – die Seite ist evtl. kurz nicht erreichbar.' : '');

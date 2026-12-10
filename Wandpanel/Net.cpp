@@ -2,9 +2,11 @@
 #include "config.h"
 #include "Settings.h"
 #include "Gui.h"
+#include "Board.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <DNSServer.h>
+#include <algorithm>
 
 namespace Net {
 
@@ -15,6 +17,12 @@ static bool wasConnected = false;
 static bool mdnsUp = false;
 static uint32_t staStart = 0, connectedSince = 0;
 static String apName;
+static bool scanning = false;
+static String tSsid, tPass;
+static uint8_t tState = 0;
+static uint32_t tStart = 0;
+
+static void testLoop();
 
 static void startAp() {
   if (ap) return;
@@ -76,6 +84,7 @@ void reconnect() {
 
 void loop() {
   if (ap) dns.processNextRequest();
+  testLoop();
   bool c = WiFi.status() == WL_CONNECTED;
   if (c && !wasConnected) {
     everConnected = true;
@@ -92,6 +101,61 @@ void loop() {
   }
   // Seit dem Start nie verbunden -> nach 20 s Einrichtungs-AP
   if (!ap && !everConnected && !c && millis() - staStart > 20000) startAp();
+}
+
+void scanStart() {
+  if (scanning) return;
+  WiFi.scanDelete();
+  scanning = WiFi.scanNetworks(true, false) == WIFI_SCAN_RUNNING;
+}
+
+bool scanDone(std::vector<Found> &out) {
+  int n = WiFi.scanComplete();
+  if (n == WIFI_SCAN_RUNNING) return false;
+  scanning = false;
+  out.clear();
+  for (int i = 0; i < n; i++) {
+    String s = WiFi.SSID(i);
+    if (!s.length()) continue;
+    bool dup = false;
+    for (auto &f : out)
+      if (f.ssid == s) dup = true;
+    if (!dup) out.push_back({s, WiFi.RSSI(i), WiFi.encryptionType(i) == WIFI_AUTH_OPEN});
+  }
+  WiFi.scanDelete();
+  std::sort(out.begin(), out.end(), [](const Found &a, const Found &b) { return a.rssi > b.rssi; });
+  return true;
+}
+
+void testConnect(const String &ssid, const String &pass) {
+  tSsid = ssid;
+  tPass = pass;
+  tState = 1;
+  tStart = millis();
+  Serial.printf("[wifi] teste %s\n", ssid.c_str());
+  WiFi.disconnect(false);
+  delay(50);
+  WiFi.begin(ssid.c_str(), pass.c_str());
+}
+
+uint8_t testState() { return tState; }
+
+static void testLoop() {
+  if (tState != 1) return;
+  if (WiFi.status() == WL_CONNECTED && WiFi.SSID() == tSsid) {
+    settings.ssid = tSsid;
+    settings.wifiPass = tPass;
+    settings.save();
+    Board::panelResync();
+    tState = 2;
+    Serial.println("[wifi] neues Netz übernommen");
+  } else if (millis() - tStart > 20000) {
+    tState = 3;
+    Serial.println("[wifi] Test fehlgeschlagen, zurück zum alten Netz");
+    WiFi.disconnect(false);
+    delay(50);
+    if (settings.ssid.length()) WiFi.begin(settings.ssid.c_str(), settings.wifiPass.c_str());
+  }
 }
 
 bool connected() { return WiFi.status() == WL_CONNECTED; }

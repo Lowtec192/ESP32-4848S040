@@ -66,6 +66,22 @@ void openColorPicker(size_t tileIdx);
 void openPositionPicker(size_t tileIdx);
 void closePopup();
 bool popupOpen();
+lv_obj_t *popupBox(int w, int h);
+lv_obj_t *popupBtn(lv_obj_t *parent, const char *txt, bool primary, lv_event_cb_t cb);
+lv_obj_t *popupSlider(lv_obj_t *parent, int w, int32_t mn, int32_t mx, lv_event_cb_t cb);
+void popupCloseCb(lv_event_t *);
+
+// Schnellmenü (GuiMenu.cpp)
+void menuBuild(lv_obj_t *scr, lv_obj_t *hdr);
+void menuOpen();
+void menuClose(bool anim = true);
+bool menuIsOpen();
+void menuTick();                               // 1 x pro Sekunde
+void askPin(std::function<void()> ok);         // fragt die PIN, falls eingestellt
+void openWifi();
+void openUpdate();
+extern bool forcedOff;                         // "Bildschirm aus" aus dem Menü
+extern uint32_t cleaningUntil;                 // Putzmodus bis millis()
 
 // Bilder (Assets.cpp)
 namespace Assets {

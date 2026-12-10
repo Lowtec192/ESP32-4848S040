@@ -14,6 +14,7 @@ struct Settings {
   String webUser = "admin";
   String webPass;                 // leer = kein Login
   String apiKey;                  // leer = Adapter/REST ohne Schlüssel
+  String menuPin;                 // PIN für WLAN/Update am Panel, leer = keine
   // Anzeige
   uint8_t brightness = 80;        // 5..100 %
   uint8_t dimBrightness = 15;     // 0..100 % (0 = aus)

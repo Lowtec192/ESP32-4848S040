@@ -69,6 +69,17 @@ static bool validate(JsonDocument &d, String &err) {
   d["grid"]["cols"] = cols;
   d["grid"]["rows"] = rows;
   if (!d["theme"]["accent"].is<const char *>()) d["theme"]["accent"] = "#7ac143";
+  // Schnellmenü: bis zu 4 Kacheln in einer Zeile
+  if (d["quick"]["tiles"].is<JsonArray>()) {
+    JsonArray q = d["quick"]["tiles"];
+    while (q.size() > 4) q.remove(4);
+    for (JsonObject t : q) {
+      if (!knownType(t["type"])) { err = "Schnellmenü: unbekannter Kacheltyp"; return false; }
+      int c = constrain((int)(t["col"] | 0), 0, 3);
+      t["col"] = c; t["row"] = 0; t["h"] = 1;
+      t["w"] = constrain((int)(t["w"] | 1), 1, 4 - c);
+    }
+  }
   JsonArray pages = d["pages"];
   if (pages.size() == 0) { err = "mindestens eine Seite nötig"; return false; }
   if (pages.size() > 12) { err = "höchstens 12 Seiten"; return false; }
@@ -156,6 +167,11 @@ std::vector<String> ids() {
         const char *v = t[k];
         if (v && *v && strncmp(v, "relay:", 6) != 0) s.insert(String(v));
       }
+  for (JsonObject t : layoutDoc["quick"]["tiles"].as<JsonArray>())
+    for (const char *k : {"state", "target", "fb", "ct"}) {
+      const char *v = t[k];
+      if (v && *v && strncmp(v, "relay:", 6) != 0) s.insert(String(v));
+    }
   const char *sv = layoutDoc["saver"]["state"];
   if (sv && *sv) s.insert(String(sv));
   return std::vector<String>(s.begin(), s.end());

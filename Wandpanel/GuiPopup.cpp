@@ -23,7 +23,7 @@ static void overlayClicked(lv_event_t *e) {
   if (lv_event_get_target(e) == overlay) closePopup();   // Klick neben das Fenster schließt es
 }
 
-static lv_obj_t *mkBox(int w, int h) {
+lv_obj_t *popupBox(int w, int h) {
   closePopup();
   overlay = lv_obj_create(lv_layer_top());
   lv_obj_remove_style_all(overlay);
@@ -48,7 +48,7 @@ static lv_obj_t *mkBox(int w, int h) {
   return box;
 }
 
-static lv_obj_t *mkBtn(lv_obj_t *parent, const char *txt, bool primary, lv_event_cb_t cb) {
+lv_obj_t *popupBtn(lv_obj_t *parent, const char *txt, bool primary, lv_event_cb_t cb) {
   lv_obj_t *b = lv_button_create(parent);
   lv_obj_remove_style_all(b);
   lv_obj_set_style_bg_color(b, lv_color_hex(primary ? th.accent : th.btn), 0);
@@ -63,9 +63,9 @@ static lv_obj_t *mkBtn(lv_obj_t *parent, const char *txt, bool primary, lv_event
   return b;
 }
 
-static void closeCb(lv_event_t *) { closePopup(); }
+void popupCloseCb(lv_event_t *) { closePopup(); }
 
-static lv_obj_t *mkSlider(lv_obj_t *parent, int w, int32_t mn, int32_t mx, lv_event_cb_t cb) {
+lv_obj_t *popupSlider(lv_obj_t *parent, int w, int32_t mn, int32_t mx, lv_event_cb_t cb) {
   lv_obj_t *s = lv_slider_create(parent);
   lv_obj_set_size(s, w, 22);
   lv_slider_set_range(s, mn, mx);
@@ -91,17 +91,17 @@ static void yesCb(lv_event_t *) {
 }
 
 void confirm(const String &text, std::function<void()> yes) {
-  lv_obj_t *box = mkBox(380, 220);
+  lv_obj_t *box = popupBox(380, 220);
   pendingYes = yes;
   lv_obj_t *l = mkLabel(box, &font_text_20, text.c_str());
   lv_obj_set_width(l, 344);
   lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
   lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
   lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 8);
-  lv_obj_t *no = mkBtn(box, "Abbrechen", false, closeCb);
+  lv_obj_t *no = popupBtn(box, "Abbrechen", false, popupCloseCb);
   lv_obj_set_width(no, 160);
   lv_obj_align(no, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-  lv_obj_t *ok = mkBtn(box, "Ja", true, yesCb);
+  lv_obj_t *ok = popupBtn(box, "Ja", true, yesCb);
   lv_obj_set_width(ok, 160);
   lv_obj_align(ok, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
 }
@@ -198,7 +198,7 @@ void openColorPicker(size_t i) {
   popTile = i;
   bool hasCol = t.state.length() > 0, hasCt = t.ct.length() > 0;
   int h = 120 + (hasCol ? 170 : 0) + (hasCt ? 70 : 0);
-  lv_obj_t *box = mkBox(420, h);
+  lv_obj_t *box = popupBox(420, h);
   lv_obj_t *title = mkLabel(box, &font_text_20, t.cfg["label"] | "Farbe");
   lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 6);
   swatch = lv_obj_create(box);
@@ -218,14 +218,14 @@ void openColorPicker(size_t i) {
   if (hasCol) {
     float hh, ss;
     rgb2hs(rgb, hh, ss);
-    hueS = mkSlider(box, RB_W, 0, 359, colorSliderCb);
+    hueS = popupSlider(box, RB_W, 0, 359, colorSliderCb);
     lv_obj_set_style_bg_image_src(hueS, rainbow(), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(hueS, LV_OPA_TRANSP, LV_PART_INDICATOR);
     lv_obj_set_style_radius(hueS, 4, LV_PART_MAIN);
     lv_slider_set_value(hueS, (int32_t)hh, LV_ANIM_OFF);
     lv_obj_align(hueS, LV_ALIGN_TOP_MID, 0, y);
     y += 50;
-    satS = mkSlider(box, RB_W, 0, 100, colorSliderCb);
+    satS = popupSlider(box, RB_W, 0, 100, colorSliderCb);
     lv_obj_set_style_bg_color(satS, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_set_style_bg_grad_color(satS, lv_color_hex(hsv2rgb(hh, 1, 1)), LV_PART_MAIN);
     lv_obj_set_style_bg_grad_dir(satS, LV_GRAD_DIR_HOR, LV_PART_MAIN);
@@ -260,7 +260,7 @@ void openColorPicker(size_t i) {
     lv_obj_set_style_text_opa(l, 170, 0);
     lv_obj_align(l, LV_ALIGN_TOP_LEFT, 12, y - 8);
     int mn = t.cfg["ctMin"] | 2000, mx = t.cfg["ctMax"] | 6500;
-    ctS = mkSlider(box, RB_W, mn, mx, ctSliderCb);
+    ctS = popupSlider(box, RB_W, mn, mx, ctSliderCb);
     lv_obj_set_style_bg_color(ctS, lv_color_hex(0xffb46b), LV_PART_MAIN);
     lv_obj_set_style_bg_grad_color(ctS, lv_color_hex(0xcfe0ff), LV_PART_MAIN);
     lv_obj_set_style_bg_grad_dir(ctS, LV_GRAD_DIR_HOR, LV_PART_MAIN);
@@ -272,7 +272,7 @@ void openColorPicker(size_t i) {
     }
     lv_obj_align(ctS, LV_ALIGN_TOP_MID, 0, y + 18);
   }
-  lv_obj_t *done = mkBtn(box, "Fertig", true, closeCb);
+  lv_obj_t *done = popupBtn(box, "Fertig", true, popupCloseCb);
   lv_obj_set_width(done, 160);
   lv_obj_align(done, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
 }
@@ -291,12 +291,12 @@ void openPositionPicker(size_t i) {
   if (i >= tiles.size()) return;
   Tile &t = tiles[i];
   popTile = i;
-  lv_obj_t *box = mkBox(420, 230);
+  lv_obj_t *box = popupBox(420, 230);
   lv_obj_t *title = mkLabel(box, &font_text_20, t.cfg["label"] | "Rollladen");
   lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 4);
   posLbl = mkLabel(box, &font_text_28, "");
   lv_obj_align(posLbl, LV_ALIGN_TOP_RIGHT, 0, 0);
-  posS = mkSlider(box, 380, 0, 100, posCb);
+  posS = popupSlider(box, 380, 0, 100, posCb);
   double v;
   int open = 50;
   if (Values::toNumber(Values::get(t.state, ""), v)) open = constrain((int)lround(v), 0, 100);
@@ -304,7 +304,7 @@ void openPositionPicker(size_t i) {
   lv_slider_set_value(posS, open, LV_ANIM_OFF);
   lv_label_set_text_fmt(posLbl, "%d %% offen", open);
   lv_obj_align(posS, LV_ALIGN_TOP_MID, 0, 74);
-  lv_obj_t *done = mkBtn(box, "Fertig", true, closeCb);
+  lv_obj_t *done = popupBtn(box, "Fertig", true, popupCloseCb);
   lv_obj_set_width(done, 160);
   lv_obj_align(done, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
 }

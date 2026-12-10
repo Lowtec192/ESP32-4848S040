@@ -260,6 +260,7 @@ void rebuild() {
     lv_obj_set_style_bg_color(dot, lv_color_hex(th.text), 0);
   }
   if (n <= 1) lv_obj_add_flag(hdrDots, LV_OBJ_FLAG_HIDDEN);
+  menuBuild(scrMain, hdr);
   if (curPage >= n) curPage = 0;
   lv_tileview_set_tile_by_index(tv, curPage, 0, LV_ANIM_OFF);
 
@@ -379,6 +380,7 @@ void progress(const String &title, int pct) {
 // ---------------- Bildschirmschoner ----------------
 void wake() {
   lastActivity = millis();
+  forcedOff = false;
   if (sleepLvl) {
     sleepLvl = 0;
     hideSaver();
@@ -392,11 +394,14 @@ static void updateSleep() {
   uint8_t lvl = 0;
   if (settings.offAfter && idle >= settings.offAfter) lvl = 2;
   else if (settings.dimAfter && idle >= settings.dimAfter) lvl = 1;
+  if (forcedOff) lvl = 2;
+  if (cleaningUntil) lvl = 0;
   if (progBox) lvl = 0;
   if (scrSetup && lv_screen_active() == scrSetup) lvl = 0;   // Einrichtung nie abdunkeln
   if (lvl != sleepLvl) Serial.printf("[gui] Anzeige %s\n", lvl == 2 ? "aus" : lvl == 1 ? "Bildschirmschoner" : "an");
   sleepLvl = lvl;
-  if (lvl >= 1 && saverClock() && lv_screen_active() == scrMain) showSaver();
+  if (lvl >= 1) menuClose(false);
+  if (lvl >= 1 && saverClock() && lv_screen_active() == scrMain && !forcedOff) showSaver();
   if (lvl == 0) hideSaver();
   int bl = lvl == 2 ? 0 : lvl == 1 ? min(settings.dimBrightness, settings.brightness) : settings.brightness;
   if (bl != appliedBl) {
@@ -405,6 +410,7 @@ static void updateSleep() {
   }
   if (settings.homeAfter && idle >= settings.homeAfter && curPage != 0 && lv_screen_active() != scrSetup) {
     closePopup();
+    menuClose(false);
     showPage(0, false);
   }
 }
@@ -470,6 +476,7 @@ void loop() {
     updateClock();
     updateSleep();
     tilesTick();
+    menuTick();
   }
 }
 
