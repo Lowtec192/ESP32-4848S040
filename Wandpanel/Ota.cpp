@@ -76,14 +76,14 @@ int compareVersions(const String &a, const String &b) {
   return 0;
 }
 
-static bool doCheck() {
+static bool checkOnce() {
   state = CHECKING;
   error = "";
   NetworkClientSecure client;
   secureClient(client);
   HTTPClient http;
   http.setUserAgent(FW_NAME "/" FW_VERSION);
-  http.useHTTP10(true);   // ohne Chunked-Encoding, damit der Stream direkt geparst werden kann
+  http.useHTTP10(true);   // ohne Chunked-Encoding, Antwort kommt am Stück
   if (!http.begin(client, API_LATEST)) { error = "Verbindung fehlgeschlagen"; return false; }
   http.addHeader("Accept", "application/vnd.github+json");
   int code = http.GET();
@@ -101,9 +101,37 @@ static bool doCheck() {
   filter["assets"][0]["browser_download_url"] = true;
   filter["assets"][0]["size"] = true;
   filter["assets"][0]["digest"] = true;
-  JsonDocument d;
-  DeserializationError e = deserializeJson(d, http.getStream(), DeserializationOption::Filter(filter));
+  // Antwort erst komplett einlesen: direkt aus dem TLS-Stream zu parsen bricht ab,
+  // sobald GitHub mal länger als die Stream-Wartezeit (1 s) nichts schickt
+  int len = http.getSize();
+  size_t cap = len > 0 ? (size_t)len : 64 * 1024;
+  if (cap > 256 * 1024) { http.end(); error = "Antwort zu groß"; return false; }
+  char *buf = (char *)heap_caps_malloc(cap + 1, MALLOC_CAP_SPIRAM);
+  if (!buf) { http.end(); error = "kein Speicher für die Antwort"; return false; }
+  NetworkClient *s = http.getStreamPtr();
+  size_t got = 0;
+  uint32_t last = millis();
+  while (got < cap && millis() - last < 15000) {
+    int n = s->available();
+    if (n > 0) {
+      n = s->read((uint8_t *)buf + got, min((size_t)n, cap - got));
+      if (n > 0) { got += n; last = millis(); }
+    } else if (!s->connected()) {
+      break;
+    } else {
+      delay(5);
+    }
+  }
   http.end();
+  buf[got] = 0;
+  if (len > 0 && got < (size_t)len) {
+    heap_caps_free(buf);
+    error = "Antwort unvollständig (" + String(got) + " von " + String(len) + " Bytes)";
+    return false;
+  }
+  JsonDocument d;
+  DeserializationError e = deserializeJson(d, buf, got, DeserializationOption::Filter(filter));
+  heap_caps_free(buf);
   if (e) { error = String("Antwort unlesbar: ") + e.c_str(); return false; }
 
   String tag = d["tag_name"] | "";
@@ -126,6 +154,18 @@ static bool doCheck() {
   checkedOnce = true;
   Serial.printf("[ota] neueste Version %s (installiert %s)\n", latest.c_str(), FW_VERSION);
   return true;
+}
+
+// bis zu drei Versuche, Fehler bei GitHub oder im WLAN sind oft nur kurz
+static bool doCheck() {
+  for (int i = 0; i < 3; i++) {
+    if (i) {
+      Serial.printf("[ota] Prüfung fehlgeschlagen (%s), neuer Versuch\n", error.c_str());
+      delay(1000);
+    }
+    if (checkOnce()) return true;
+  }
+  return false;
 }
 
 static bool doInstall() {
