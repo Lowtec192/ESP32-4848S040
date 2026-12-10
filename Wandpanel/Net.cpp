@@ -3,6 +3,7 @@
 #include "Settings.h"
 #include "Gui.h"
 #include "Board.h"
+#include "Sd.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <DNSServer.h>
@@ -92,7 +93,9 @@ void loop() {
     Serial.printf("[wifi] verbunden, IP %s, RSSI %d\n", WiFi.localIP().toString().c_str(), WiFi.RSSI());
     startMdns();
     if (!ap) Gui::showMain();
+    Events::add("WLAN %s verbunden, IP %s", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
   }
+  if (!c && wasConnected) Events::add("WLAN-Verbindung verloren");
   wasConnected = c;
   // Nach erfolgreicher Verbindung den AP noch kurz offen lassen, damit die Einrichtungsseite die neue IP anzeigen kann
   if (ap && c && millis() - connectedSince > 30000) {

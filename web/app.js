@@ -41,9 +41,17 @@ function showTab(t) {
   $$('.tab').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + t));
   if (t === 'settings') loadSettings();
   if (t === 'designer') renderDesigner();
+  if (t === 'files') loadFiles();
+  if (t === 'system') loadSystemExtras();
   history.replaceState(null, '', '#' + t);
 }
 $$('nav a').forEach(a => a.onclick = () => showTab(a.dataset.tab));
+// Verweise auf Ordner der SD-Karte (data-goto)
+const GOTO = { slides: '/wandpanel/diashow', backup: '/wandpanel/sicherung', log: '/wandpanel/protokoll' };
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-goto]'); if (!a) return;
+  e.preventDefault(); F.fs = 'sd'; F.path = GOTO[a.dataset.goto] || '/'; showTab('files');
+});
 window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (t && t !== S.tab) showTab(t); });
 
 // ---------------- Formatierung ----------------
@@ -66,6 +74,8 @@ function fmt(raw, dec, unit, map) {
 }
 function uptime(s) { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + ' T ' : '') + (d || h ? h + ' h ' : '') + m + ' min'; }
 const kb = b => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' kB';
+const gb = b => b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b >= 1048576 ? (b / 1048576).toFixed(0) + ' MB' : kb(b);
+const fsize = b => b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(b < 10240 ? 1 : 0) + ' kB' : (b / 1048576).toFixed(1) + ' MB';
 
 // ---------------- Status / Seitenleiste ----------------
 async function pollStatus() {
@@ -93,6 +103,7 @@ function renderStatus() {
     bar('Heap', kb(s.heapSize - s.heapFree) + ' / ' + kb(s.heapSize), heapUsed, heapUsed > 85) +
     bar('PSRAM', kb(s.psramSize - s.psramFree) + ' / ' + kb(s.psramSize), psUsed) +
     bar('Dateisystem', kb(s.fsUsed) + ' / ' + kb(s.fsTotal), s.fsTotal ? s.fsUsed / s.fsTotal * 100 : 0) +
+    (s.sd && s.sd.mounted ? bar('SD-Karte', gb(s.sd.used) + ' / ' + gb(s.sd.total), s.sd.used / s.sd.total * 100) : '') +
     bar('Firmware', kb(s.sketchSize) + ' / ' + kb(s.sketchSize + s.sketchFree), s.sketchSize / (s.sketchSize + s.sketchFree) * 100) +
     bar('WLAN', s.ap && !s.ssid ? 'AP' : s.rssi + ' dBm', q, q < 30) +
     bar('Laufzeit', uptime(s.uptime), 100);
@@ -115,7 +126,7 @@ let otaWasInstalling = false;
 function renderOta(o) {
   if (!o) return;
   const fmtDate = d => d ? new Date(d).toLocaleDateString('de-DE') : '';
-  $('#updDot').classList.toggle('hidden', !o.available);
+  $('#updDot').classList.toggle('hidden', !o.available && !o.sdVersion);
   $('#otaTbl').innerHTML = [['Installiert', o.current], ['Neueste auf GitHub', o.latest ? `${esc(o.latest)} <span class="muted">${fmtDate(o.published)}</span>` : (o.checked ? '–' : 'noch nicht geprüft')],
     ['Quelle', `<a href="https://github.com/${o.repo}/releases" target="_blank">${o.repo}</a>`]].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
   const inst = o.state === 'installing';
@@ -237,7 +248,10 @@ function renderDesigner() {
   $('#bgBox').textContent = S.bgUrl ? '' : 'kein Bild';
   $('#svMode').value = sv.mode || 'dim';
   $('#svState').value = sv.state || ''; $('#svLabel').value = sv.label || ''; $('#svUnit').value = sv.unit || ''; $('#svDec').value = sv.decimals ?? '';
-  $('#svOpts').classList.toggle('hidden', (sv.mode || 'dim') !== 'clock');
+  $('#svInterval').value = String(sv.interval || 20); $('#svOverlay').value = sv.overlay || 'clock'; $('#svShuffle').checked = !!sv.shuffle;
+  $('#svBright').value = sv.bright || 0; $('#vSvBright').textContent = sv.bright ? sv.bright + ' %' : 'wie gedimmt';
+  saverVis();
+  renderPageBgs();
   renderUserIcons();
   renderPageList(); renderPreview(); renderProps(); setDirty();
 }
@@ -264,7 +278,16 @@ $('#gMode').onchange = e => { theme().mode = e.target.value; renderPreview(); se
 $('#gBg').onchange = e => { if (e.target.checked) theme().bgImage = true; else delete theme().bgImage; renderPreview(); setDirty(); };
 $('#gOpa').oninput = e => { theme().tileOpa = +e.target.value; $('#vOpa').textContent = e.target.value + ' %'; renderPreview(); setDirty(); };
 $('#bgDark').oninput = e => { $('#vDark').textContent = e.target.value + ' %'; };
-$('#svMode').onchange = e => { saver().mode = e.target.value; $('#svOpts').classList.toggle('hidden', e.target.value !== 'clock'); setDirty(); };
+function saverVis() {
+  const sv = saver(), m = sv.mode || 'dim';
+  $('#svSlides').classList.toggle('hidden', m !== 'slides');
+  $('#svOpts').classList.toggle('hidden', !(m === 'clock' || (m === 'slides' && (sv.overlay || 'clock') !== 'none')));
+}
+$('#svMode').onchange = e => { saver().mode = e.target.value; saverVis(); setDirty(); };
+$('#svInterval').onchange = e => { saver().interval = +e.target.value; setDirty(); };
+$('#svOverlay').onchange = e => { if (e.target.value === 'none') saver().overlay = 'none'; else delete saver().overlay; saverVis(); setDirty(); };
+$('#svShuffle').onchange = e => { if (e.target.checked) saver().shuffle = true; else delete saver().shuffle; setDirty(); };
+$('#svBright').oninput = e => { const v = +e.target.value; if (v) saver().bright = v; else delete saver().bright; $('#vSvBright').textContent = v ? v + ' %' : 'wie gedimmt'; setDirty(); };
 [['#svState', 'state'], ['#svLabel', 'label'], ['#svUnit', 'unit']].forEach(([id, k]) => $(id).oninput = e => { if (e.target.value) saver()[k] = e.target.value; else delete saver()[k]; setDirty(); });
 $('#svDec').oninput = e => { if (e.target.value === '') delete saver().decimals; else saver().decimals = +e.target.value; setDirty(); };
 function clampTiles() {
@@ -381,12 +404,15 @@ function hexRgba(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${
 function renderPreview() {
   if (!S.layout || S.tab !== 'designer') return;
   const pv = $('#pv'), G = geo(), p = curPage(), th = theme(), acc = th.accent || '#7ac143', light = th.mode === 'light';
-  const useBg = th.bgImage && S.bgUrl, opa = useBg ? (th.tileOpa ?? 100) / 100 : 1;
+  const pb = !isQuick() && p.bg, pbUrl = pb && pb !== '-' ? (S.bgUrls || {})[pb] : null;
+  const bgUrl = pb === '-' ? null : pbUrl || (th.bgImage ? S.bgUrl : null);
+  const anyBg = (th.bgImage && S.bgUrl) || S.layout.pages.some(x => x.bg && x.bg !== '-' && (S.bgUrls || {})[x.bg]);
+  const useBg = !!bgUrl, opa = anyBg ? (th.tileOpa ?? 100) / 100 : 1;
   pv.classList.toggle('light', light);
   pv.style.setProperty('--acc', acc);
   pv.style.setProperty('--tile', hexRgba(light ? '#ffffff' : '#262a33', opa));
   pv.style.setProperty('--btn', light ? '#e3e7ec' : '#3a404d');
-  pv.style.backgroundImage = useBg ? `url(${S.bgUrl})` : '';
+  pv.style.backgroundImage = useBg ? `url(${bgUrl})` : '';
   if (isQuick()) {   // Vorschau des Schnellmenüs
     let q = `<div style="position:absolute;inset:0;background:${light ? '#f4f5f7' : '#1b1e24'}"></div>
       <div style="position:absolute;left:16px;right:16px;top:16px;height:26px;display:flex;align-items:center;gap:10px;opacity:.8">${ico('brightness-5')}<div class="sl" style="position:relative;left:0;right:0;flex:1;height:16px"><i style="width:80%"></i><b style="left:80%"></b></div><span style="font-size:20px">80 %</span></div>
@@ -475,10 +501,13 @@ function renderProps() {
     box.innerHTML = `<h3>Seite</h3>
       <label>Titel<input id="pTitle" value="${esc(p.title || '')}"></label>
       <label>Icon</label><div class="icsel">${ico(p.icon)}<button class="small ghost" id="pIcon">${esc(p.icon || 'wählen')}</button></div>
+      <label>Hintergrund<select id="pBg"><option value="">allgemeines Hintergrundbild</option><option value="-">kein Bild</option>${(S.bgs || []).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('')}</select></label>
       <p class="muted small" style="margin-top:14px">${p.tiles.length} Kacheln. Kachel anklicken zum Bearbeiten.</p>
       <button class="small ghost danger" id="pDel" ${S.layout.pages.length < 2 ? 'disabled' : ''}>Seite löschen</button>`;
     $('#pTitle').oninput = e => { p.title = e.target.value; renderPageList(); renderPreview(); setDirty(); };
     $('#pIcon').onclick = () => pickIcon(n => { p.icon = n; renderDesigner(); });
+    $('#pBg').value = p.bg || '';
+    $('#pBg').onchange = e => { if (e.target.value) p.bg = e.target.value; else delete p.bg; renderPreview(); setDirty(); };
     $('#pDel').onclick = () => { if (confirm('Seite „' + (p.title || '') + '“ löschen?')) { S.layout.pages.splice(S.page, 1); S.page = Math.max(0, S.page - 1); renderDesigner(); } };
     return;
   }
@@ -506,7 +535,7 @@ function renderProps() {
     case 'color': h += field('state', 'Farbe (#RRGGBB, optional)', { ph: 'ID, z. B. …color' }) + field('ct', 'Farbtemperatur (optional)', { ph: 'ID, z. B. …colortemp' }) +
       `<div class="row2">${field('ctMin', 'min. K', { num: 1, ph: '2000' })}${field('ctMax', 'max. K', { num: 1, ph: '6500' })}</div>` +
       field('ctMired', 'Farbtemperatur in Mired statt Kelvin', { type: 'check' }); break;
-    case 'chart': h += field('state', 'Datenpunkt', { ph: ID }) + field('hours', 'Zeitraum', { options: { 1: '1 Stunde', 3: '3 Stunden', 6: '6 Stunden', 12: '12 Stunden', 24: '24 Stunden' } }) +
+    case 'chart': h += field('state', 'Datenpunkt', { ph: ID }) + field('hours', 'Zeitraum', { options: { 1: '1 Stunde', 3: '3 Stunden', 6: '6 Stunden', 12: '12 Stunden', 24: '24 Stunden', 168: '7 Tage (SD-Karte empfohlen)', 720: '30 Tage (SD-Karte empfohlen)' } }) +
       `<div class="row2">${field('unit', 'Einheit', { ph: '°C' })}${field('decimals', 'Nachkomma', { num: 1, ph: '1' })}</div>
        <div class="row2">${field('min', 'Achse min', { num: 1, ph: 'auto' })}${field('max', 'Achse max', { num: 1, ph: 'auto' })}</div>
        <div class="hint">Das Panel zeichnet die Werte selbst auf, nach einem Neustart beginnt der Verlauf neu.</div>`; break;
@@ -648,6 +677,50 @@ $('#uiFile').onchange = async e => {
   } catch (x) { alert('Hochladen fehlgeschlagen: ' + x.message); }
 };
 
+// ---- Hintergrundbilder für einzelne Seiten (/bg/<name>.rgb565) ----
+async function loadPageBgs() {
+  try {
+    S.bgs = await api('/api/bgs'); S.bgUrls = S.bgUrls || {};
+    await Promise.all(S.bgs.map(async n => { if (S.bgUrls[n]) return; const r = await fetch('/api/bgs/' + n); if (r.ok) S.bgUrls[n] = rgb565ToUrl(await r.arrayBuffer()); }));
+  } catch (e) { S.bgs = []; }
+}
+function renderPageBgs() {
+  const l = S.bgs || [];
+  $('#pbgList').innerHTML = l.map(n => `<div title="${esc(n)}" style="background-image:url(${S.bgUrls[n] || ''})"><span>${esc(n)}</span><b data-del="${esc(n)}" title="löschen">×</b></div>`).join('') || '<span class="muted small" style="grid-column:1/-1">noch keine</span>';
+  $$('#pbgList [data-del]').forEach(b => b.onclick = async () => {
+    const n = b.dataset.del;
+    if (!confirm('Seitenbild „' + n + '“ löschen?')) return;
+    await api('/api/bgs/' + n + '/delete', { method: 'POST' });
+    S.layout.pages.forEach(p => { if (p.bg === n) delete p.bg; });
+    await loadPageBgs(); renderDesigner();
+  });
+}
+function imgToRgb565(img, dark) {   // 480x480 ausfüllen, optional abdunkeln
+  const c = document.createElement('canvas'); c.width = c.height = 480;
+  const x = c.getContext('2d'), s = Math.max(480 / img.width, 480 / img.height);
+  x.drawImage(img, (480 - img.width * s) / 2, (480 - img.height * s) / 2, img.width * s, img.height * s);
+  x.fillStyle = `rgba(0,0,0,${dark})`; x.fillRect(0, 0, 480, 480);
+  const d = x.getImageData(0, 0, 480, 480).data, out = new Uint16Array(480 * 480);
+  for (let i = 0; i < out.length; i++) out[i] = ((d[i * 4] >> 3) << 11) | ((d[i * 4 + 1] >> 2) << 5) | (d[i * 4 + 2] >> 3);
+  return { blob: new Blob([out.buffer]), url: c.toDataURL('image/jpeg', .85) };
+}
+$('#pbgPick').onclick = () => $('#pbgFile').click();
+$('#pbgFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const def = f.name.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').slice(0, 24);
+  const name = (prompt('Name für das Seitenbild (a–z, 0–9, - und _):', def) || '').trim();
+  if (!name) return;
+  if (!/^[a-z0-9_-]{1,24}$/i.test(name)) return alert('Name ungültig');
+  if ((S.bgs || []).length >= 8 && !S.bgs.includes(name)) return alert('Höchstens 8 Seitenbilder (je 450 kB im internen Speicher).');
+  try {
+    const r = imgToRgb565(await loadImg(f), $('#bgDark').value / 100);
+    await uploadBlob('/api/bgs/' + name, r.blob);
+    S.bgUrls[name] = r.url; await loadPageBgs();
+    if (!isQuick() && curPage() && !curPage().bg) { curPage().bg = name; S.tile = -1; }
+    renderDesigner();
+  } catch (x) { alert('Hochladen fehlgeschlagen: ' + x.message); }
+};
+
 $('#saveBtn').onclick = async () => {
   $('#saveBtn').disabled = true;
   try {
@@ -673,7 +746,7 @@ window.addEventListener('beforeunload', e => { if (S.layout && JSON.stringify(S.
 
 let assetsLoaded = false;
 async function loadLayout() {
-  if (!assetsLoaded) { assetsLoaded = true; await Promise.all([loadBg(), loadUserIcons()]); }
+  if (!assetsLoaded) { assetsLoaded = true; await Promise.all([loadBg(), loadUserIcons(), loadPageBgs()]); }
   const l = await api('/api/layout');
   S.saved = JSON.stringify(l);
   S.layout = JSON.parse(S.saved);
@@ -761,6 +834,226 @@ $('#otaInstall').onclick = async () => {
 };
 $('#restartBtn').onclick = async () => { if (!confirm('Panel neu starten?')) return; await api('/api/restart', { method: 'POST' }); setTimeout(() => location.reload(), 7000); };
 $('#resetLayoutBtn').onclick = async () => { if (!confirm('Alle Seiten durch die Vorgabe ersetzen?')) return; await api('/api/layout/reset', { method: 'POST' }); await loadLayout(); };
+
+// ---------------- Dateien ----------------
+const F = { fs: 'sd', path: '/', data: null, busy: false };
+const joinPath = (d, n) => (d === '/' ? '' : d) + '/' + n;
+const fileUrl = (path, dl) => `/api/files/get?fs=${F.fs}&path=${encodeURIComponent(path)}${dl ? '&dl=1' : ''}`;
+const isImg = n => /\.(jpe?g|png)$/i.test(n), isText = n => /\.(txt|log|json|sha256|csv)$/i.test(n);
+const inSlides = () => F.fs === 'sd' && F.path.toLowerCase() === '/wandpanel/diashow';
+$$('#fsSeg a').forEach(a => a.onclick = () => { F.fs = a.dataset.fs; F.path = '/'; loadFiles(); });
+async function loadFiles() {
+  $$('#fsSeg a').forEach(a => a.classList.toggle('active', a.dataset.fs === F.fs));
+  $('#fMsg').textContent = '';
+  try { F.data = await api(`/api/files?fs=${F.fs}&path=${encodeURIComponent(F.path)}`); F.err = null; }
+  catch (e) {
+    F.data = null; F.err = e.message;
+    if (F.path !== '/' && /nicht gefunden/.test(e.message)) { F.path = '/'; return loadFiles(); }
+  }
+  renderFiles();
+}
+function renderFiles() {
+  const parts = F.path.split('/').filter(Boolean);
+  $('#fCrumbs').innerHTML = `<a data-p="/">${F.fs === 'sd' ? 'SD-Karte' : 'Intern'}</a>` + parts.map((p, i) => ` / <a data-p="/${parts.slice(0, i + 1).join('/')}">${esc(p)}</a>`).join('');
+  $$('#fCrumbs a').forEach(a => a.onclick = () => { F.path = a.dataset.p; loadFiles(); });
+  $('#fMount').classList.toggle('hidden', F.fs !== 'sd');
+  const d = F.data, tb = $('#fTbl tbody');
+  $('#fFree').textContent = d ? `${gb(d.used)} von ${gb(d.total)} belegt` : '';
+  ['#fMkdir', '#fUpBtn'].forEach(id => $(id).disabled = !d);
+  // Hinweise je nach Ordner
+  let hint = '';
+  if (!d) hint = F.fs === 'sd' ? `<b>${esc(F.err || 'keine SD-Karte')}</b> – Karte (FAT32 oder exFAT) einstecken und „Karte einlesen“ drücken.` : esc(F.err || '');
+  else if (F.fs === 'int') hint = 'Interner Speicher des Panels: <code>layout.json</code>, Hintergrundbilder und Icons. Änderungen hier wirken sofort auf das Panel – Löschen nur, wenn du weißt, was die Datei tut.';
+  else if (inSlides()) hint = `Bilder für die Diashow im Bildschirmschoner (nur JPEG). <label class="chk" style="display:inline-flex;margin:0 0 0 8px"><input type="checkbox" id="fShrink" ${F.shrink !== false ? 'checked' : ''}> beim Hochladen auf 480×480 verkleinern</label> – spart Platz und Zeit, das Panel zeigt ohnehin nur 480×480.`;
+  else if (F.path === '/') hint = 'Ordner <code>wandpanel</code>: <code>diashow</code> (Bilder für den Bildschirmschoner), <code>sicherung</code>, <code>verlauf</code> (Diagramme), <code>protokoll</code>. Hauptordner: <code>Wandpanel-x.y.z.bin</code> für Updates, <code>wifi.txt</code> zur WLAN-Einrichtung.' +
+    (d.entries.some(e => e.name === 'wandpanel' && e.dir) ? '' : ' <a id="fMkSlides">Ordner für die Diashow anlegen</a>');
+  $('#fHint').innerHTML = hint; $('#fHint').classList.toggle('hidden', !hint);
+  const sh = $('#fShrink'); if (sh) sh.onchange = e => F.shrink = e.target.checked;
+  const mk = $('#fMkSlides'); if (mk) mk.onclick = async () => { await api('/api/files/op', { json: { op: 'mkdir', fs: 'sd', path: '/wandpanel/diashow' } }); F.path = '/wandpanel/diashow'; loadFiles(); };
+  if (!d) { tb.innerHTML = ''; return; }
+  const list = [...d.entries].sort((a, b) => (b.dir - a.dir) || a.name.localeCompare(b.name, 'de', { numeric: true }));
+  let rows = F.path !== '/' ? `<tr class="dir"><td><a data-up="1">${ico('folder')} ..</a></td><td></td><td></td><td></td></tr>` : '';
+  rows += list.map((e, i) => {
+    const path = joinPath(F.path, e.name), t = e.time ? new Date(e.time * 1000).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '';
+    const fwBin = F.fs === 'sd' && /wandpanel.*\d+\.\d+\.\d+.*\.bin$/i.test(e.name) && !/factory/i.test(e.name);
+    const name = e.dir ? `<a data-open="${i}">${ico('folder')} ${esc(e.name)}</a>` :
+      (isImg(e.name) || isText(e.name) || /\.(rgb565|a8)$/.test(e.name)) ? `<a data-view="${i}">${esc(e.name)}</a>` : esc(e.name);
+    return `<tr class="${e.dir ? 'dir' : ''}"><td>${name}</td><td>${e.dir ? '' : fsize(e.size)}</td><td class="muted">${t}</td><td class="fact">
+      ${fwBin ? `<button class="small" data-inst="${i}">Installieren</button>` : ''}
+      ${e.dir ? '' : `<a class="btn small ghost" href="${fileUrl(path, 1)}" download>Laden</a>`}
+      <button class="small ghost" data-ren="${i}">Umbenennen</button><button class="small ghost danger" data-del="${i}">Löschen</button></td></tr>`;
+  }).join('');
+  if (!list.length) rows += '<tr><td colspan="4" class="muted">Ordner ist leer</td></tr>';
+  if (d.truncated) rows += '<tr><td colspan="4" class="muted">… nur die ersten 500 Einträge</td></tr>';
+  tb.innerHTML = rows;
+  const ent = i => list[+i], pth = i => joinPath(F.path, list[+i].name);
+  tb.querySelectorAll('[data-up]').forEach(a => a.onclick = () => { F.path = F.path.replace(/\/[^/]+$/, '') || '/'; loadFiles(); });
+  tb.querySelectorAll('[data-open]').forEach(a => a.onclick = () => { F.path = pth(a.dataset.open); loadFiles(); });
+  tb.querySelectorAll('[data-view]').forEach(a => a.onclick = () => viewFile(pth(a.dataset.view), ent(a.dataset.view)));
+  tb.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    const e = ent(b.dataset.del);
+    if (!confirm(`${e.dir ? 'Ordner' : 'Datei'} „${e.name}“ ${e.dir ? 'samt Inhalt ' : ''}löschen?`)) return;
+    await fileOp({ op: 'delete', path: pth(b.dataset.del) });
+  });
+  tb.querySelectorAll('[data-ren]').forEach(b => b.onclick = async () => {
+    const e = ent(b.dataset.ren), n = (prompt('Neuer Name:', e.name) || '').trim();
+    if (!n || n === e.name) return;
+    if (/[\/\\]/.test(n)) return alert('Name darf keinen Schrägstrich enthalten');
+    await fileOp({ op: 'rename', path: pth(b.dataset.ren), to: joinPath(F.path, n) });
+  });
+  tb.querySelectorAll('[data-inst]').forEach(b => b.onclick = () => installFromSd(pth(b.dataset.inst)));
+}
+async function fileOp(o) {
+  try { await api('/api/files/op', { json: { fs: F.fs, ...o } }); } catch (e) { alert('Fehler: ' + e.message); }
+  loadFiles();
+}
+$('#fMkdir').onclick = async () => {
+  const n = (prompt('Name des neuen Ordners:') || '').trim();
+  if (!n) return; if (/[\/\\]/.test(n)) return alert('Name darf keinen Schrägstrich enthalten');
+  await fileOp({ op: 'mkdir', path: joinPath(F.path, n) });
+};
+$('#fMount').onclick = async () => {
+  $('#fMsg').textContent = 'lese Karte ein …';
+  try { const r = await api('/api/sd/mount', { method: 'POST' }); $('#fMsg').innerHTML = r.ok ? '<span class="ok">Karte eingebunden.</span>' : '<span class="err">Keine Karte erkannt.</span>'; } catch (e) {}
+  F.path = '/'; await loadFiles();
+};
+function viewFile(path, e) {
+  const box = document.createElement('div'); box.className = 'modal';
+  box.innerHTML = `<div class="mbox fview"><div class="mhead"><b>${esc(e.name)}</b><span class="grow"></span><a class="btn small ghost" href="${fileUrl(path, 1)}" download>Herunterladen</a><button class="ghost" data-x>Schließen</button></div><div class="fprev">lädt …</div></div>`;
+  document.body.appendChild(box);
+  const close = () => box.remove();
+  box.onclick = ev => { if (ev.target === box || ev.target.dataset.x !== undefined) close(); };
+  const body = box.querySelector('.fprev');
+  if (isImg(e.name)) body.innerHTML = `<img src="${fileUrl(path)}" alt="">`;
+  else if (isText(e.name)) fetch(fileUrl(path)).then(r => r.text()).then(t => { body.innerHTML = `<pre>${esc(t.length > 200000 ? t.slice(-200000) : t)}</pre>`; const pre = body.querySelector('pre'); pre.scrollTop = pre.scrollHeight; });
+  else fetch(fileUrl(path)).then(r => r.arrayBuffer()).then(b => {
+    const url = e.name.endsWith('.a8') ? a8ToUrl(new Uint8Array(b), 40) : b.byteLength === 480 * 480 * 2 ? rgb565ToUrl(b) : null;
+    body.innerHTML = url ? `<img src="${url}" alt="" style="${e.name.endsWith('.a8') ? 'width:120px;background:#555;image-rendering:pixelated' : ''}">` : 'keine Vorschau';
+  });
+}
+// Bild für die Diashow auf 480x480 (ausgefüllt) als JPEG umrechnen
+async function shrinkJpeg(file) {
+  const img = await loadImg(file), c = document.createElement('canvas'); c.width = c.height = 480;
+  const x = c.getContext('2d'), s = Math.max(480 / img.width, 480 / img.height);
+  x.imageSmoothingQuality = 'high';
+  x.drawImage(img, (480 - img.width * s) / 2, (480 - img.height * s) / 2, img.width * s, img.height * s);
+  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.88));
+  return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+}
+function xhrUpload(url, file, onp) {
+  return new Promise((res, rej) => {
+    const fd = new FormData(); fd.append('file', file, file.name);
+    const x = new XMLHttpRequest(); x.open('POST', url);
+    x.upload.onprogress = e => onp && onp(e.loaded / e.total);
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {} x.status === 200 && j.ok !== false ? res() : rej(new Error(j.error || 'HTTP ' + x.status)); };
+    x.onerror = () => rej(new Error('Verbindung abgebrochen'));
+    x.send(fd);
+  });
+}
+async function uploadFiles(files) {
+  if (!F.data || F.busy || !files.length) return;
+  F.busy = true; $('#fBar').classList.remove('hidden');
+  const dir = F.path, fsn = F.fs; let ok = 0;
+  for (let i = 0; i < files.length; i++) {
+    let f = files[i];
+    try {
+      if (inSlides()) {
+        if (!/^image\//.test(f.type)) throw new Error('kein Bild');
+        if (F.shrink !== false || !/jpe?g$/i.test(f.name)) { $('#fMsg').textContent = `${f.name}: wird verkleinert …`; f = await shrinkJpeg(f); }
+      }
+      $('#fMsg').textContent = `${i + 1}/${files.length}: ${f.name}`;
+      await xhrUpload(`/api/files/upload?fs=${fsn}&path=${encodeURIComponent(dir)}`, f, p => $('#fBar i').style.width = ((i + p) / files.length * 100) + '%');
+      ok++;
+    } catch (e) { alert(`${f.name}: ${e.message}`); }
+  }
+  F.busy = false; $('#fBar').classList.add('hidden'); $('#fBar i').style.width = '0';
+  await loadFiles();
+  $('#fMsg').innerHTML = `<span class="ok">${ok} von ${files.length} Datei(en) hochgeladen.</span>`;
+}
+$('#fUpBtn').onclick = () => $('#fUpFile').click();
+$('#fUpFile').onchange = e => { const l = [...e.target.files]; e.target.value = ''; uploadFiles(l); };
+const drop = $('#fDrop');
+['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { if (!F.data) return; e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => uploadFiles([...e.dataTransfer.files]));
+
+// ---------------- System: SD-Karte, Sicherung, Update von SD, Ereignisse ----------------
+async function loadSystemExtras() {
+  loadBackups(); loadSdUpdates(); loadEvents();
+}
+async function loadBackups() {
+  try {
+    const b = await api('/api/backup'), sd = S.status?.sd;
+    $('#sdInfo').innerHTML = b.sd ? `<span class="ok">SD-Karte eingebunden</span>${sd && sd.total ? ` – ${gb(sd.used)} von ${gb(sd.total)} belegt` : ''}` : '<span class="err">Keine SD-Karte erkannt.</span> <a id="sdMount2">Karte einlesen</a>';
+    const m2 = $('#sdMount2'); if (m2) m2.onclick = async () => { await api('/api/sd/mount', { method: 'POST' }); await pollStatus(); loadSystemExtras(); };
+    $('#autoBak').checked = !!b.auto;
+    $('#bakNow').disabled = !b.sd;
+    const fmtT = t => t ? new Date(t * 1000).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '';
+    $('#bakTbl').innerHTML = b.list.length ? b.list.map((x, i) =>
+      `<tr><td><b>${x.auto ? 'automatisch' : esc(x.name)}</b><div class="muted">${[esc(x.device || ''), x.sameDevice ? '' : 'anderes Panel', esc(x.firmware || ''), fmtT(x.time)].filter(Boolean).join(' · ')}</div></td>
+      <td class="fact"><button class="small ghost" data-res="${i}">Zurückspielen</button><button class="small ghost danger" data-bdel="${i}">Löschen</button></td></tr>`).join('') :
+      (b.sd ? '<tr><td class="muted">Noch keine Sicherung auf der Karte.</td></tr>' : '');
+    $$('#bakTbl [data-bdel]').forEach(btn => btn.onclick = async () => {
+      const x = b.list[+btn.dataset.bdel]; if (!confirm('Sicherung „' + x.name + '“ löschen?')) return;
+      await api('/api/backup', { json: { action: 'delete', name: x.name } }); loadBackups();
+    });
+    $$('#bakTbl [data-res]').forEach(btn => btn.onclick = () => showRestore(b.list[+btn.dataset.res]));
+  } catch (e) { $('#sdInfo').textContent = 'Fehler: ' + e.message; }
+}
+function showRestore(x) {
+  const box = $('#bakRestore');
+  box.innerHTML = `<b>„${esc(x.auto ? 'automatisch' : x.name)}“ zurückspielen</b>${x.sameDevice ? '' : `<div class="small">Die Sicherung stammt von einem anderen Panel (${esc(x.device || x.serial || '')}).</div>`}
+    <label class="chk"><input type="checkbox" id="rFiles" checked> Seiten, Bilder und Icons</label>
+    <label class="chk"><input type="checkbox" id="rSet" checked> Einstellungen (Anzeige, Zugang, Hardware)</label>
+    <label class="chk"><input type="checkbox" id="rWifi" checked> WLAN-Zugang</label>
+    <label class="chk"><input type="checkbox" id="rId" ${x.sameDevice ? 'checked' : ''}> Name und Hostname${x.sameDevice ? '' : ' (beim Klonen meist aus, sonst gibt es den Namen doppelt)'}</label>
+    <div class="btnrow"><button class="ghost" id="rCancel">Abbrechen</button><button id="rGo">Zurückspielen und neu starten</button></div>`;
+  box.classList.remove('hidden');
+  $('#rCancel').onclick = () => box.classList.add('hidden');
+  $('#rGo').onclick = async () => {
+    const o = { action: 'restore', name: x.name, files: $('#rFiles').checked, settings: $('#rSet').checked, wifi: $('#rWifi').checked, identity: $('#rId').checked };
+    $('#rGo').disabled = true; $('#bakMsg').textContent = 'wird zurückgespielt …';
+    try { await api('/api/backup', { json: o }); $('#bakMsg').innerHTML = '<span class="ok">Fertig – das Panel startet neu …</span>'; setTimeout(() => location.reload(), 12000); }
+    catch (e) { $('#bakMsg').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; $('#rGo').disabled = false; }
+  };
+}
+$('#bakNow').onclick = async () => {
+  $('#bakNow').disabled = true; $('#bakMsg').textContent = 'sichere …';
+  try { await api('/api/backup', { json: { action: 'create' } }); $('#bakMsg').innerHTML = '<span class="ok">Sicherung angelegt.</span>'; }
+  catch (e) { $('#bakMsg').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; }
+  $('#bakNow').disabled = false; loadBackups();
+};
+$('#autoBak').onchange = async e => { try { await api('/api/settings', { json: { autoBackup: e.target.checked } }); } catch (x) { alert(x.message); } };
+async function loadSdUpdates() {
+  try {
+    const u = await api('/api/update/sd');
+    $('#sdUpdTbl').innerHTML = !u.sd ? '<tr><td class="muted">Keine SD-Karte.</td></tr>' : !u.files.length ? '<tr><td class="muted">Keine Firmware-Datei auf der Karte.</td></tr>' :
+      u.files.map((f, i) => `<tr><td>${esc(f.path)}<div class="muted">${fsize(f.size)}${f.verified ? ' · mit Prüfsumme' : ''}</div></td><td>${esc(f.version)} ${f.newer ? '<span class="ok">neuer</span>' : f.version === u.current ? '<span class="muted">installiert</span>' : '<span class="muted">älter</span>'}</td>
+      <td class="fact"><button class="small ${f.newer ? '' : 'ghost'}" data-sdi="${i}">Installieren</button></td></tr>`).join('');
+    $$('#sdUpdTbl [data-sdi]').forEach(b => b.onclick = () => installFromSd(u.files[+b.dataset.sdi].path));
+  } catch (e) { $('#sdUpdTbl').innerHTML = `<tr><td class="err">${esc(e.message)}</td></tr>`; }
+}
+async function installFromSd(path) {
+  if (!confirm(`Firmware „${path.split('/').pop()}“ von der SD-Karte installieren? Das Panel startet danach neu.`)) return;
+  const msg = $('#sdUpdMsg'), fm = $('#fMsg');
+  try {
+    await api('/api/update/sd', { json: { path } });
+    [msg, fm].forEach(m => m.textContent = 'wird installiert – das Panel zeigt den Fortschritt und startet danach neu …');
+    const t0 = Date.now(), v0 = S.status.version;
+    const iv = setInterval(async () => {
+      try { const s = await api('/api/status'); if (s.version !== v0) { clearInterval(iv); location.reload(); } else if (s.ota && s.ota.state === 'failed') { clearInterval(iv); [msg, fm].forEach(m => m.innerHTML = '<span class="err">' + esc(s.ota.error || 'fehlgeschlagen') + '</span>'); } }
+      catch (e) { [msg, fm].forEach(m => m.textContent = 'Panel startet neu …'); }
+      if (Date.now() - t0 > 180000) clearInterval(iv);
+    }, 2500);
+  } catch (e) { alert(e.message); }
+}
+async function loadEvents() {
+  try {
+    const l = await api('/api/events');
+    $('#evList').innerHTML = l.length ? l.slice().reverse().map(x => { const k = x.indexOf('  '); return `<div><span class="muted">${esc(x.slice(0, k))}</span> ${esc(x.slice(k + 2))}</div>`; }).join('') : '<span class="muted">keine</span>';
+  } catch (e) { $('#evList').textContent = e.message; }
+}
+$('#evRefresh').onclick = loadEvents;
 
 // ---------------- Start ----------------
 (async function init() {

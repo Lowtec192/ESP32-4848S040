@@ -2,6 +2,9 @@
 #include "config.h"
 #include "Gui.h"
 #include "Net.h"
+#include "Sd.h"
+#include <SD.h>
+#include <vector>
 #include <WiFi.h>
 #include <NetworkClientSecure.h>
 #include <HTTPClient.h>
@@ -236,8 +239,137 @@ static bool doInstall() {
     return false;
   }
   if (!Update.end(true)) { error = "Update.end: " + String(Update.errorString()); return false; }
+  Events::add("Firmware %s aus GitHub installiert", latest.c_str());
   Gui::progress("Update fertig – Neustart", 100);
   Serial.println("[ota] fertig, Neustart");
+  delay(800);
+  ESP.restart();
+  return true;
+}
+
+// ---------------- Update von der SD-Karte ----------------
+struct SdBin { String path, version; size_t size; };
+static std::vector<SdBin> sdBins;
+static bool wantSd = false;
+static String sdInstallPath;
+static uint32_t lastSdScan = 0;
+static bool lastMounted = false;
+
+static String versionFromName(const String &n) {
+  for (int i = 0; i < (int)n.length(); i++) {
+    if (!isdigit((unsigned char)n[i])) continue;
+    int a, b, c, len = 0;
+    if (sscanf(n.c_str() + i, "%d.%d.%d%n", &a, &b, &c, &len) == 3 && len > 0) return n.substring(i, i + len);
+  }
+  return "";
+}
+
+static void scanDir(const char *dir) {
+  File d = SD.open(dir);
+  if (!d || !d.isDirectory()) return;
+  for (File f = d.openNextFile(); f; f = d.openNextFile()) {
+    if (f.isDirectory()) continue;
+    String n = f.name();
+    n = n.substring(n.lastIndexOf('/') + 1);
+    String l = n;
+    l.toLowerCase();
+    // nur App-Abbilder: das factory-Abbild enthält Bootloader und Partitionstabelle
+    if (!l.endsWith(".bin") || l.indexOf("factory") >= 0 || l.indexOf("wandpanel") < 0) continue;
+    String v = versionFromName(n);
+    if (!v.length()) continue;
+    String path = String(dir) + (strcmp(dir, "/") ? "/" : "") + n;
+    sdBins.push_back({path, v, f.size()});
+  }
+}
+
+void sdScan() {
+  sdBins.clear();
+  lastSdScan = millis();
+  if (!Sd::mounted()) return;
+  scanDir("/");
+  scanDir(SD_DIR);
+}
+
+void sdList(JsonArray a) {
+  for (auto &b : sdBins) {
+    JsonObject o = a.add<JsonObject>();
+    o["path"] = b.path;
+    o["version"] = b.version;
+    o["size"] = b.size;
+    o["newer"] = compareVersions(b.version, FW_VERSION) > 0;
+    o["verified"] = SD.exists(b.path + ".sha256");
+  }
+}
+
+static const SdBin *sdBest() {
+  const SdBin *best = nullptr;
+  for (auto &b : sdBins)
+    if (!best || compareVersions(b.version, best->version) > 0) best = &b;
+  return best;
+}
+
+bool sdAvailable() {
+  const SdBin *b = sdBest();
+  return b && compareVersions(b->version, FW_VERSION) > 0;
+}
+String sdVersion() { const SdBin *b = sdBest(); return b ? b->version : String(""); }
+String sdPath() { const SdBin *b = sdBest(); return b ? b->path : String(""); }
+void requestSdInstall(const String &path) { sdInstallPath = path; wantSd = true; }
+
+static bool doSdInstall(const String &path) {
+  state = INSTALLING;
+  error = "";
+  pct = 0;
+  if (!Sd::mounted()) { error = "keine SD-Karte"; return false; }
+  File f = SD.open(path, FILE_READ);
+  if (!f || f.isDirectory()) { error = "Datei nicht gefunden"; return false; }
+  size_t len = f.size();
+  if (f.peek() != 0xE9) { f.close(); error = "keine gültige Firmware-Datei"; return false; }
+  // optionale Prüfsumme: <datei>.sha256 mit 64 Hex-Zeichen
+  String want;
+  File hf = SD.open(path + ".sha256");
+  if (hf) {
+    want = hf.readStringUntil(' ');
+    want.trim();
+    want = want.substring(0, 64);
+    want.toLowerCase();
+    hf.close();
+  }
+  String ver = versionFromName(path.substring(path.lastIndexOf('/') + 1));
+  String title = "Update von SD-Karte" + (ver.length() ? " auf " + ver : String(""));
+  Gui::progress(title, 0);
+  if (!Update.begin(len)) { f.close(); error = "Update.begin: " + String(Update.errorString()); return false; }
+  mbedtls_sha256_context sha;
+  mbedtls_sha256_init(&sha);
+  mbedtls_sha256_starts(&sha, 0);
+  uint8_t *buf = (uint8_t *)malloc(4096);
+  size_t done = 0;
+  int lastShown = -1;
+  while (buf && done < len) {
+    int n = f.read(buf, 4096);
+    if (n <= 0) { error = "Lesefehler auf der SD-Karte"; break; }
+    mbedtls_sha256_update(&sha, buf, n);
+    if (Update.write(buf, n) != (size_t)n) { error = "Schreiben: " + String(Update.errorString()); break; }
+    done += n;
+    pct = done * 100 / len;
+    if (pct / 2 != lastShown) { lastShown = pct / 2; Gui::progress(title, pct); }
+  }
+  free(buf);
+  f.close();
+  uint8_t hash[32];
+  mbedtls_sha256_finish(&sha, hash);
+  mbedtls_sha256_free(&sha);
+  if (!buf) error = "kein Speicher";
+  if (!error.length() && want.length() == 64) {
+    char hex[65];
+    for (int i = 0; i < 32; i++) sprintf(hex + i * 2, "%02x", hash[i]);
+    if (want != hex) error = "Prüfsumme stimmt nicht – Update verworfen";
+  }
+  if (error.length()) { Update.abort(); return false; }
+  // Update.end prüft zusätzlich die im Abbild enthaltene Prüfsumme
+  if (!Update.end(true)) { error = "Update.end: " + String(Update.errorString()); return false; }
+  Events::add("Firmware %s von SD-Karte installiert", ver.c_str());
+  Gui::progress("Update fertig – Neustart", 100);
   delay(800);
   ESP.restart();
   return true;
@@ -254,6 +386,21 @@ String lastError() { return error; }
 bool busy() { return state == CHECKING || state == INSTALLING; }
 
 void loop() {
+  // SD-Karte: bei Änderung und alle 30 s nach Firmware-Dateien schauen (geht auch ohne Netz)
+  if (Sd::mounted() != lastMounted || (Sd::mounted() && millis() - lastSdScan > 30000)) {
+    lastMounted = Sd::mounted();
+    sdScan();
+  }
+  if (wantSd) {
+    wantSd = false;
+    if (!doSdInstall(sdInstallPath)) {
+      state = FAILED;
+      pct = -1;
+      Gui::progress("", -1);
+      Gui::toast("Update fehlgeschlagen", 4000);
+      Events::add("Update von SD-Karte fehlgeschlagen: %s", error.c_str());
+    }
+  }
   if (!Net::connected() || Net::apActive()) return;
   // erste Prüfung 30 s nach dem Start, danach täglich
   if (!checkedOnce && !lastCheck && millis() > 30000) wantCheck = true;
@@ -272,6 +419,7 @@ void loop() {
       Gui::progress("", -1);
       Gui::toast("Update fehlgeschlagen", 4000);
       Serial.printf("[ota] Update fehlgeschlagen: %s\n", error.c_str());
+      Events::add("Online-Update fehlgeschlagen: %s", error.c_str());
     }
   }
 }
@@ -291,6 +439,7 @@ void toJson(JsonObject o) {
     o["verified"] = binSha.length() > 0;
   }
   if (pct >= 0) o["pct"] = pct;
+  if (sdAvailable()) { o["sdVersion"] = sdVersion(); o["sdPath"] = sdPath(); }
   if (error.length()) o["error"] = error;
 }
 

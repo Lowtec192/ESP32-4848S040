@@ -6,6 +6,8 @@
 #include "Settings.h"
 #include "Values.h"
 #include "Icons.h"
+#include "Sd.h"
+#include <time.h>
 #include <map>
 
 namespace Gui {
@@ -139,15 +141,80 @@ static void setChecked(Tile &t, bool on) {
 }
 
 // ---------------- Verlaufsdiagramme ----------------
+// 96 Punkte je Diagramm im RAM. Mit SD-Karte wird jeder Verlauf zusätzlich unter
+// /wandpanel/verlauf/<hash>.bin gespeichert und übersteht so Neustarts; die Zeit ohne
+// Aufzeichnung erscheint danach als Lücke.
 static const int CHART_PTS = 96;
 struct Hist {
   float v[CHART_PTS];
   int n = 0, head = 0;              // Ringpuffer
   uint32_t interval = 225, last = 0;  // Sekunden
+  int64_t epoch = 0;                // Uhrzeit des letzten Punkts (0 = unbekannt)
+  bool gapPending = false;          // nach dem Laden: Lücke eintragen, sobald die Uhrzeit stimmt
 };
 static std::map<String, Hist> hist;   // überlebt den Neuaufbau der Oberfläche
 
+struct HistFile {
+  uint32_t magic;
+  uint32_t interval;
+  int32_t n, head;
+  int64_t epoch;
+  char key[120];
+  float v[CHART_PTS];
+};
+static const uint32_t HIST_MAGIC = 0x31485057;   // "WPH1"
+
 static String histKey(Tile &t) { return t.state + "|" + String((int)(t.cfg["hours"] | 6)); }
+
+static String histPath(const String &key) {
+  uint32_t h = 2166136261u;   // FNV-1a
+  for (char ch : key) { h ^= (uint8_t)ch; h *= 16777619u; }
+  char p[64];
+  snprintf(p, sizeof(p), SD_HIST "/%08lx.bin", (unsigned long)h);
+  return p;
+}
+
+static int64_t nowEpoch() {
+  time_t t = time(nullptr);
+  return t > 1700000000 ? (int64_t)t : 0;
+}
+
+static void histLoad(const String &key, Hist &h) {
+  if (!Sd::mounted()) return;
+  String path = histPath(key);
+  if (!Sd::fs().exists(path)) return;
+  File f = Sd::fs().open(path, FILE_READ);
+  HistFile hf;
+  bool good = f && f.read((uint8_t *)&hf, sizeof(hf)) == sizeof(hf);
+  f.close();
+  if (!good || hf.magic != HIST_MAGIC || key != String(hf.key) || hf.n < 0 || hf.n > CHART_PTS ||
+      hf.head < 0 || hf.head >= CHART_PTS) return;
+  memcpy(h.v, hf.v, sizeof(h.v));
+  h.n = hf.n;
+  h.head = hf.head;
+  h.epoch = hf.epoch;
+  h.gapPending = hf.epoch > 0;
+  h.last = millis() / 1000;
+}
+
+static void histSave(const String &key, Hist &h) {
+  if (!Sd::mounted()) return;
+  static bool dirOk = false;
+  if (!dirOk) dirOk = Sd::mkdirs(Sd::fs(), SD_HIST);
+  HistFile hf;
+  memset(&hf, 0, sizeof(hf));
+  hf.magic = HIST_MAGIC;
+  hf.interval = h.interval;
+  hf.n = h.n;
+  hf.head = h.head;
+  hf.epoch = h.epoch;
+  strlcpy(hf.key, key.c_str(), sizeof(hf.key));
+  memcpy(hf.v, h.v, sizeof(hf.v));
+  File f = Sd::fs().open(histPath(key), FILE_WRITE);
+  if (!f) { Sd::lost(); dirOk = false; return; }
+  if (f.write((uint8_t *)&hf, sizeof(hf)) != sizeof(hf)) Sd::lost();
+  f.close();
+}
 
 static void histPush(Hist &h, float v) {
   h.v[h.head] = v;
@@ -155,41 +222,78 @@ static void histPush(Hist &h, float v) {
   if (h.n < CHART_PTS) h.n++;
 }
 
+static Hist &histGet(const String &key) {
+  auto it = hist.find(key);
+  if (it == hist.end()) {
+    it = hist.emplace(key, Hist()).first;
+    histLoad(key, it->second);
+  }
+  return it->second;
+}
+
 static void refreshChart(Tile &t) {
-  auto it = hist.find(histKey(t));
-  if (it == hist.end() || !t.ctrl) return;
-  Hist &h = it->second;
+  if (!t.ctrl) return;
+  Hist &h = histGet(histKey(t));
   int dec = t.cfg["decimals"] | 1;
   float mul = powf(10, dec);
   float mn = 1e9, mx = -1e9;
-  for (int i = 0; i < h.n; i++) { mn = min(mn, h.v[i]); mx = max(mx, h.v[i]); }
+  int valid = 0;
+  for (int i = 0; i < h.n; i++) {
+    if (isnan(h.v[i])) continue;
+    mn = min(mn, h.v[i]);
+    mx = max(mx, h.v[i]);
+    valid++;
+  }
   if (t.cfg["min"].is<float>()) mn = t.cfg["min"];
   if (t.cfg["max"].is<float>()) mx = t.cfg["max"];
-  if (h.n == 0) { mn = 0; mx = 1; }
+  if (!valid && !t.cfg["min"].is<float>()) mn = 0;
+  if (!valid && !t.cfg["max"].is<float>()) mx = 1;
   if (mx - mn < 1.0f / mul) { mx += 0.5f; mn -= 0.5f; }
   float pad = (mx - mn) * 0.1f;
   lv_chart_set_axis_range(t.ctrl, LV_CHART_AXIS_PRIMARY_Y, (int32_t)((mn - pad) * mul), (int32_t)((mx + pad) * mul));
   int start = (h.head - h.n + CHART_PTS) % CHART_PTS;
   for (int i = 0; i < CHART_PTS; i++) {
     int k = i - (CHART_PTS - h.n);   // rechtsbündig: neueste Werte rechts
-    int32_t val = k < 0 ? LV_CHART_POINT_NONE : (int32_t)(h.v[(start + k) % CHART_PTS] * mul);
-    lv_chart_set_series_value_by_id(t.ctrl, t.ser, i, val);
+    float f = k < 0 ? NAN : h.v[(start + k) % CHART_PTS];
+    lv_chart_set_series_value_by_id(t.ctrl, t.ser, i, isnan(f) ? LV_CHART_POINT_NONE : (int32_t)(f * mul));
   }
   lv_chart_refresh(t.ctrl);
 }
 
 void tilesTick() {
   uint32_t now = millis() / 1000;
+  int64_t ep = nowEpoch();
   for (auto &t : tiles) {
     if (t.type != T_CHART) continue;
-    Hist &h = hist[histKey(t)];
+    String key = histKey(t);
+    Hist &h = histGet(key);
     h.interval = max(1, (int)((t.cfg["hours"] | 6) * 3600 / CHART_PTS));
+    if (h.gapPending) {
+      if (ep) {
+        // Zeit ohne Aufzeichnung (Panel aus) als Lücke eintragen
+        int64_t missed = (ep - h.epoch) / h.interval;
+        if (missed > 0) {
+          for (int64_t i = 0; i < min(missed, (int64_t)CHART_PTS); i++) histPush(h, NAN);
+          h.last = 0;
+          h.n = max(h.n, 1);
+        }
+        h.gapPending = false;
+        refreshChart(t);
+      } else if (now < 120) {
+        refreshChart(t);
+        continue;   // auf die Uhrzeit warten, damit die Lücke an der richtigen Stelle landet
+      } else {
+        h.gapPending = false;
+      }
+    }
     double v;
     if (!Values::toNumber(Values::get(t.state, ""), v)) continue;
-    if (h.n == 0 || now - h.last >= h.interval) {
+    if (h.n == 0 || h.last == 0 || now - h.last >= h.interval) {
       histPush(h, v);
-      h.last = now;
+      h.last = now ? now : 1;
+      h.epoch = ep;
       refreshChart(t);
+      histSave(key, h);
     }
   }
 }

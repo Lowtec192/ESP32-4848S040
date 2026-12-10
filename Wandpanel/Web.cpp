@@ -9,6 +9,10 @@
 #include "Board.h"
 #include "WebAssets.h"
 #include "Ota.h"
+#include "Sd.h"
+#include "Backup.h"
+#include <SD.h>
+#include <vector>
 #include <WebServer.h>
 #include <WiFi.h>
 #include <Update.h>
@@ -102,6 +106,7 @@ static void apiStatus() {
   d["layoutRev"] = Layout::revision();
   d["time"] = (uint32_t)time(nullptr);
   Ota::toJson(d["ota"].to<JsonObject>());
+  Sd::toJson(d["sd"].to<JsonObject>());
   if (settings.relays) {
     JsonArray r = d["relays"].to<JsonArray>();
     for (int i = 0; i < RELAY_COUNT; i++) r.add(Board::relayGet(i));
@@ -125,6 +130,8 @@ static void apiSettingsPost() {
   bool net = settings.fromJson(d.as<JsonObjectConst>());
   settings.save();
   Board::panelResync();
+  Events::add("Einstellungen geändert (Web)");
+  Backup::scheduleAuto();
   if (settings.displayRestartNeeded) { restartPending = true; pendingAt = millis(); }
   if (settings.rotation != oldRot) Gui::applyRotation();
   if (settings.relays != oldRelays) Board::relaysBegin();
@@ -157,6 +164,8 @@ static void apiLayoutPost() {
   Gui::rebuild();
   Gui::wake();
   Link::sendIds();
+  Events::add("Seiten-Layout gespeichert (Web)");
+  Backup::scheduleAuto();
   JsonDocument r;
   r["ok"] = true;
   r["rev"] = Layout::revision();
@@ -283,7 +292,7 @@ static void rawUpload(const String &path, size_t expect) {
     upGot = 0;
     upExpect = expect;
     if (!auth()) { upError = "Anmeldung"; return; }
-    if (!FFat.exists(ICON_DIR)) FFat.mkdir(ICON_DIR);
+    Sd::mkdirs(FFat, path.substring(0, path.lastIndexOf('/')));
     upFile = FFat.open(path + ".tmp", FILE_WRITE);
     if (!upFile) upError = "Datei kann nicht angelegt werden";
   } else if (up.status == UPLOAD_FILE_WRITE) {
@@ -306,6 +315,7 @@ static void uploadDone() {
   if (!auth()) return;
   if (upError.length()) return sendErr(upError);
   Gui::reloadAssets();
+  Backup::scheduleAuto();
   sendOk();
 }
 
@@ -335,6 +345,239 @@ static void apiIconList() {
       String n = f.name();
       if (n.endsWith(".a8")) a.add(n.substring(0, n.length() - 3));
     }
+  sendJson(d);
+}
+
+// ---------------- weitere Hintergrundbilder (je Seite) ----------------
+static void apiBgList() {
+  if (!auth()) return;
+  JsonDocument d;
+  JsonArray a = d.to<JsonArray>();
+  File dir = FFat.open(BG_DIR);
+  if (dir && dir.isDirectory())
+    for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+      String n = f.name();
+      n = n.substring(n.lastIndexOf('/') + 1);
+      if (n.endsWith(".rgb565")) a.add(n.substring(0, n.length() - 7));
+    }
+  sendJson(d);
+}
+
+// ---------------- Dateibrowser (SD-Karte und interner Speicher) ----------------
+static fs::FS *pickFs(const String &n) {
+  if (n == "int") return &FFat;
+  if (n == "sd" && Sd::mounted()) return &SD;
+  return nullptr;
+}
+
+static bool safePath(const String &p) {
+  return p.startsWith("/") && p.length() < 200 && p.indexOf("..") < 0 && p.indexOf("//") < 0 &&
+         p.indexOf('\\') < 0;
+}
+
+static String baseName(const String &p) { return p.substring(p.lastIndexOf('/') + 1); }
+
+static void apiFiles() {
+  if (!auth()) return;
+  String fsn = server.arg("fs"), path = server.hasArg("path") ? server.arg("path") : String("/");
+  if (fsn == "sd" && !Sd::mounted()) Sd::remount();
+  fs::FS *f = pickFs(fsn);
+  if (!f) return sendErr(fsn == "sd" ? "keine SD-Karte erkannt" : "unbekannter Speicher", 404);
+  if (!safePath(path)) return sendErr("ungültiger Pfad");
+  File dir = f->open(path);
+  if (!dir) {
+    if (fsn == "sd") Sd::lost();
+    return sendErr("Ordner nicht gefunden", 404);
+  }
+  if (!dir.isDirectory()) return sendErr("kein Ordner");
+  JsonDocument d;
+  d["fs"] = fsn;
+  d["path"] = path;
+  if (fsn == "sd") { d["total"] = Sd::total(); d["used"] = Sd::used(); }
+  else { d["total"] = FFat.totalBytes(); d["used"] = FFat.usedBytes(); }
+  JsonArray a = d["entries"].to<JsonArray>();
+  for (File e = dir.openNextFile(); e; e = dir.openNextFile()) {
+    JsonObject o = a.add<JsonObject>();
+    o["name"] = baseName(e.name());
+    o["dir"] = e.isDirectory();
+    if (!e.isDirectory()) o["size"] = e.size();
+    time_t t = e.getLastWrite();
+    if (t > 1000000000) o["time"] = (long long)t;
+    if (a.size() >= 500) { d["truncated"] = true; break; }
+  }
+  dir.close();
+  sendJson(d);
+}
+
+static const char *mimeOf(const String &p) {
+  String l = p;
+  l.toLowerCase();
+  if (l.endsWith(".jpg") || l.endsWith(".jpeg")) return "image/jpeg";
+  if (l.endsWith(".png")) return "image/png";
+  if (l.endsWith(".txt") || l.endsWith(".log") || l.endsWith(".sha256")) return "text/plain; charset=utf-8";
+  if (l.endsWith(".json")) return "application/json";
+  return "application/octet-stream";
+}
+
+static void apiFileGet() {
+  if (!auth()) return;
+  fs::FS *f = pickFs(server.arg("fs"));
+  String path = server.arg("path");
+  if (!f || !safePath(path)) return sendErr("ungültig");
+  File e = f->open(path);
+  if (!e || e.isDirectory()) return sendErr("nicht gefunden", 404);
+  if (server.hasArg("dl")) server.sendHeader("Content-Disposition", "attachment; filename=\"" + baseName(path) + "\"");
+  server.sendHeader("Cache-Control", "no-store");
+  server.streamFile(e, mimeOf(path));
+  e.close();
+  if (f == &FFat) Board::panelResync();
+}
+
+static String fuPath, fuFs;
+static void fileUpload() {
+  HTTPUpload &up = server.upload();
+  if (up.status == UPLOAD_FILE_START) {
+    upError = "";
+    upGot = 0;
+    if (!auth()) { upError = "Anmeldung"; return; }
+    fuFs = server.arg("fs");
+    String dir = server.arg("path");
+    String name = baseName(up.filename);
+    fs::FS *f = pickFs(fuFs);
+    if (!f) { upError = "Speicher nicht verfügbar"; return; }
+    if (!name.length() || name.startsWith(".")) { upError = "ungültiger Dateiname"; return; }
+    fuPath = (dir == "/" ? String("") : dir) + "/" + name;
+    if (!safePath(dir) || !safePath(fuPath)) { upError = "ungültiger Pfad"; return; }
+    Sd::mkdirs(*f, dir);
+    upFile = f->open(fuPath + ".tmp", FILE_WRITE);
+    if (!upFile) upError = "Datei kann nicht angelegt werden";
+  } else if (up.status == UPLOAD_FILE_WRITE) {
+    if (upFile && !upError.length() && upFile.write(up.buf, up.currentSize) != up.currentSize) upError = "Schreiben fehlgeschlagen (Speicher voll?)";
+    upGot += up.currentSize;
+  } else if (up.status == UPLOAD_FILE_END || up.status == UPLOAD_FILE_ABORTED) {
+    if (upFile) upFile.close();
+    fs::FS *f = pickFs(fuFs);
+    if (!f) return;
+    if (up.status == UPLOAD_FILE_ABORTED) upError = "abgebrochen";
+    if (upError.length()) f->remove(fuPath + ".tmp");
+    else { f->remove(fuPath); f->rename(fuPath + ".tmp", fuPath); }
+  }
+}
+
+static void fileUploadDone() {
+  if (fuFs == "int") Board::panelResync();
+  if (!auth()) return;
+  if (upError.length()) return sendErr(upError);
+  if (fuFs == "sd") Ota::sdScan();
+  sendOk();
+}
+
+static void apiFileOp() {
+  if (!auth()) return;
+  JsonDocument d;
+  if (!bodyJson(d)) return;
+  String op = d["op"] | "", fsn = d["fs"] | "", path = d["path"] | "";
+  fs::FS *f = pickFs(fsn);
+  if (!f) return sendErr("Speicher nicht verfügbar");
+  if (!safePath(path) || path == "/") return sendErr("ungültiger Pfad");
+  bool ok = false;
+  if (op == "delete") {
+    ok = Sd::removeTree(*f, path);
+  } else if (op == "mkdir") {
+    ok = Sd::mkdirs(*f, path);
+  } else if (op == "rename") {
+    String to = d["to"] | "";
+    if (!safePath(to)) return sendErr("ungültiger Zielname");
+    if (f->exists(to)) return sendErr("Ziel existiert bereits");
+    ok = f->rename(path, to);
+  } else {
+    return sendErr("unbekannte Aktion");
+  }
+  if (f == &FFat) {
+    Board::panelResync();
+    Gui::reloadAssets();   // Bilder oder Icons könnten betroffen sein
+  } else {
+    Ota::sdScan();
+  }
+  if (!ok) return sendErr("fehlgeschlagen");
+  sendOk();
+}
+
+static void apiSdMount() {
+  if (!auth()) return;
+  JsonDocument d;
+  d["ok"] = Sd::remount();
+  Sd::toJson(d["sd"].to<JsonObject>());
+  Ota::sdScan();
+  sendJson(d);
+}
+
+// ---------------- Sicherung ----------------
+static void apiBackupGet() {
+  if (!auth()) return;
+  JsonDocument d;
+  d["sd"] = Sd::mounted();
+  d["auto"] = settings.autoBackup;
+  Backup::list(d["list"].to<JsonArray>());
+  sendJson(d);
+}
+
+static void apiBackupPost() {
+  if (!auth()) return;
+  JsonDocument d;
+  if (!bodyJson(d)) return;
+  String a = d["action"] | "", name = d["name"] | "", err;
+  if (a == "create") {
+    if (!Backup::create(name, err)) return sendErr(err);
+    return sendOk();
+  }
+  if (a == "delete") {
+    if (!Backup::remove(name)) return sendErr("Löschen fehlgeschlagen");
+    return sendOk();
+  }
+  if (a == "restore") {
+    Backup::Options o;
+    o.settings = d["settings"] | true;
+    o.wifi = d["wifi"] | true;
+    o.identity = d["identity"] | true;
+    o.files = d["files"] | true;
+    Gui::progress("Sicherung wird zurückgespielt", 30);
+    if (!Backup::restore(name, o, err)) { Gui::progress("", -1); return sendErr(err); }
+    Gui::progress("Fertig – Neustart", 100);
+    sendOk();
+    restartPending = true;
+    pendingAt = millis();
+    return;
+  }
+  sendErr("unbekannte Aktion");
+}
+
+// ---------------- Update von der SD-Karte, Ereignisse ----------------
+static void apiSdUpdateGet() {
+  if (!auth()) return;
+  JsonDocument d;
+  d["sd"] = Sd::mounted();
+  d["current"] = FW_VERSION;
+  Ota::sdScan();
+  Ota::sdList(d["files"].to<JsonArray>());
+  sendJson(d);
+}
+
+static void apiSdUpdatePost() {
+  if (!auth()) return;
+  JsonDocument d;
+  if (!bodyJson(d)) return;
+  String path = d["path"] | "";
+  if (!safePath(path) || !SD.exists(path)) return sendErr("Datei nicht gefunden");
+  if (Ota::busy()) return sendErr("Update läuft bereits");
+  Ota::requestSdInstall(path);
+  sendOk();
+}
+
+static void apiEvents() {
+  if (!auth()) return;
+  JsonDocument d;
+  Events::toJson(d.to<JsonArray>());
   sendJson(d);
 }
 
@@ -465,6 +708,36 @@ void begin() {
     sendOk();
   });
   server.on("/api/update/github", HTTP_POST, apiGithubPost);
+  server.on("/api/bgs", HTTP_GET, apiBgList);
+  server.on(UriBraces("/api/bgs/{}"), HTTP_GET, []() {
+    String n = server.pathArg(0);
+    if (!validIconName(n)) return sendErr("Name ungültig");
+    sendFile((String(BG_DIR "/") + n + ".rgb565").c_str());
+  });
+  server.on(UriBraces("/api/bgs/{}"), HTTP_POST, uploadDone, []() {
+    String n = server.pathArg(0);
+    if (!validIconName(n)) { upError = "Name ungültig (a-z, 0-9, - und _)"; return; }
+    rawUpload(String(BG_DIR "/") + n + ".rgb565", SCREEN_W * SCREEN_H * 2);
+  });
+  server.on(UriBraces("/api/bgs/{}/delete"), HTTP_POST, []() {
+    if (!auth()) return;
+    String n = server.pathArg(0);
+    if (!validIconName(n)) return sendErr("Name ungültig");
+    FFat.remove(String(BG_DIR "/") + n + ".rgb565");
+    Board::panelResync();
+    Gui::reloadAssets();
+    sendOk();
+  });
+  server.on("/api/files", HTTP_GET, apiFiles);
+  server.on("/api/files/get", HTTP_GET, apiFileGet);
+  server.on("/api/files/upload", HTTP_POST, fileUploadDone, fileUpload);
+  server.on("/api/files/op", HTTP_POST, apiFileOp);
+  server.on("/api/sd/mount", HTTP_POST, apiSdMount);
+  server.on("/api/backup", HTTP_GET, apiBackupGet);
+  server.on("/api/backup", HTTP_POST, apiBackupPost);
+  server.on("/api/update/sd", HTTP_GET, apiSdUpdateGet);
+  server.on("/api/update/sd", HTTP_POST, apiSdUpdatePost);
+  server.on("/api/events", HTTP_GET, apiEvents);
   server.onNotFound(notFound);
   server.begin();
 }

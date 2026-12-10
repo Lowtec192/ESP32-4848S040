@@ -150,3 +150,33 @@ textarea{width:100%;display:block;margin-top:3px;font-family:ui-monospace,Consol
 .sw{position:absolute;right:10px;top:14px;width:30px;height:30px;border-radius:50%;border:2px solid currentColor;opacity:.9}
 .tile svg.chart{position:absolute;left:10px;bottom:10px;width:auto;height:auto}
 .tile.shutter .th-top{right:24px}
+/* Dateien */
+.fbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
+.grow{flex:1}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.seg a{padding:5px 12px;color:var(--text);font-weight:600;font-size:14px}
+.seg a.active{background:var(--hdr);color:#fff;box-shadow:inset 0 -3px 0 var(--green)}
+.crumbs{font-size:14px}.crumbs a{font-weight:600}
+#fHint,#bakRestore{white-space:normal;max-height:none}
+#bakRestore label.chk{margin:4px 0}#bakRestore .btnrow{margin-top:8px}
+.fdrop{position:relative;border:2px dashed transparent;border-radius:6px;min-height:120px}
+.fdrop.over{border-color:var(--green);background:rgba(122,193,67,.06)}
+.fdropmsg{display:none;position:absolute;inset:0;align-items:center;justify-content:center;font-weight:600;color:var(--green);pointer-events:none}
+.fdrop.over .fdropmsg{display:flex}
+.ftbl td{word-break:normal}.ftbl td:first-child{word-break:break-all}
+.ftbl a .ic,.ftbl a svg{width:18px;height:18px;vertical-align:-3px;fill:#e0b44c}
+.ftbl tr.dir td:first-child a{font-weight:600}
+td.fact{text-align:right;white-space:nowrap}td.fact>*{margin-left:4px}
+a.btn{display:inline-block;font-weight:600;border:1px solid var(--line);border-radius:4px;padding:4px 10px;font-size:13px;color:var(--text);vertical-align:middle}
+a.btn:hover{filter:brightness(1.06)}
+.fview{width:min(900px,94vw);max-height:90vh}
+.fprev{padding:12px;overflow:auto;display:flex;justify-content:center;align-items:flex-start}
+.fprev img{max-width:100%;max-height:72vh;border-radius:4px}
+.fprev pre{margin:0;width:100%;max-height:72vh;overflow:auto;font-size:12px;white-space:pre-wrap}
+.evlist{font-size:12.5px;font-family:ui-monospace,Consolas,monospace;max-height:280px;overflow:auto;border:1px solid var(--line);border-radius:4px;padding:6px 8px}
+.evlist div{padding:1px 0;border-bottom:1px dotted var(--line)}
+.pbglist{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:4px 0 6px}
+.pbglist div{position:relative;aspect-ratio:1;border:1px solid var(--line);border-radius:4px;background-size:cover;background-position:center}
+.pbglist div span{position:absolute;left:0;right:0;bottom:0;font-size:10px;background:rgba(0,0,0,.55);color:#fff;padding:1px 3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pbglist div b{position:absolute;top:-2px;right:3px;cursor:pointer;color:#fff;text-shadow:0 0 3px #000;font-size:14px}
+#bakTbl td,#sdUpdTbl td{word-break:normal}

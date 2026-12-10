@@ -12,3 +12,5 @@ gauge chart-line information alert alert-circle check close plus minus chevron-l
 cog clock-outline calendar trash-can leaf flower sprinkler pool sofa bed silverware-fork-knife shower desk monitor cellphone
 timer-outline arrow-up arrow-down home-export-outline home-import-outline broom map-marker target link-variant link-variant-off
 brightness-5 brightness-7 monitor-off update cloud-download wifi-cog lock-outline spray-bottle information-outline refresh
+sd
+folder

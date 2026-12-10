@@ -1,4 +1,5 @@
 #include "Link.h"
+#include "Sd.h"
 #include "config.h"
 #include "Settings.h"
 #include "Layout.h"
@@ -87,6 +88,7 @@ static void handle(uint8_t num, const char *payload, size_t len) {
     }
     roles[num] = isUi ? R_UI : R_ADAPTER;
     Serial.printf("[ws] #%u angemeldet als %s\n", num, isUi ? "Web-UI" : "Adapter");
+    if (!isUi) Events::add("ioBroker-Adapter verbunden");
     sendInfo(num);
     return;
   }
@@ -121,6 +123,7 @@ static void onEvent(uint8_t num, WStype_t type, uint8_t *payload, size_t len) {
       break;
     case WStype_DISCONNECTED:
       if (roles[num] != R_NONE) Serial.printf("[ws] #%u getrennt\n", num);
+      if (roles[num] == R_ADAPTER) Events::add("ioBroker-Adapter getrennt");
       roles[num] = R_NONE;
       break;
     case WStype_TEXT:

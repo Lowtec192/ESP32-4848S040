@@ -9,14 +9,17 @@
 #include "Net.h"
 #include "Link.h"
 #include "Ota.h"
+#include "Sd.h"
+#include "Backup.h"
 #include <WiFi.h>
+#include <time.h>
 
 namespace Gui {
 
 bool forcedOff = false;
 uint32_t cleaningUntil = 0;
 
-static lv_obj_t *menu = nullptr, *briS, *briLbl, *stWifi, *stIp, *stLink, *stFw, *updBtn, *updLbl, *handleDot;
+static lv_obj_t *menu = nullptr, *briS, *briLbl, *stWifi, *stIp, *stLink, *stFw, *stSd, *updBtn, *updLbl, *handleDot;
 static bool open_ = false;
 static lv_obj_t *cleanBox = nullptr, *cleanLbl;
 
@@ -137,8 +140,10 @@ static void screenOffCb(lv_event_t *) {
 }
 
 static void wifiCb(lv_event_t *) { askPin([]() { openWifi(); }); }
+static void openSdUpdate();
 static void updCb(lv_event_t *) {
   if (Ota::available()) askPin([]() { openUpdate(); });
+  else if (Ota::sdAvailable()) askPin([]() { openSdUpdate(); });
   else Ota::requestCheck();
 }
 
@@ -260,17 +265,18 @@ void menuBuild(lv_obj_t *scr, lv_obj_t *hdr) {
   // Status
   lv_obj_t *st = lv_obj_create(menu);
   lv_obj_remove_style_all(st);
-  lv_obj_set_size(st, SCREEN_W - 32, 176);
-  lv_obj_set_pos(st, 0, 250);
+  lv_obj_set_size(st, SCREEN_W - 32, 200);
+  lv_obj_set_pos(st, 0, 246);
   lv_obj_set_style_bg_color(st, lv_color_hex(th.tile), 0);
   lv_obj_set_style_bg_opa(st, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(st, 14, 0);
   lv_obj_set_style_pad_all(st, 14, 0);
   lv_obj_remove_flag(st, LV_OBJ_FLAG_SCROLLABLE);
   stWifi = mkStatusLine(st, "wifi", 0);
-  stIp = mkStatusLine(st, "lan-connect", 34);
-  stLink = mkStatusLine(st, "link-variant", 68);
-  stFw = mkStatusLine(st, "information-outline", 102);
+  stIp = mkStatusLine(st, "lan-connect", 30);
+  stLink = mkStatusLine(st, "link-variant", 60);
+  stSd = mkStatusLine(st, "sd", 90);
+  stFw = mkStatusLine(st, "information-outline", 120);
   updBtn = lv_button_create(st);
   lv_obj_remove_style_all(updBtn);
   lv_obj_set_size(updBtn, 150, 40);
@@ -291,26 +297,33 @@ void menuBuild(lv_obj_t *scr, lv_obj_t *hdr) {
   lv_obj_set_style_bg_color(hb, lv_color_hex(th.text), 0);
   lv_obj_set_style_bg_opa(hb, 90, 0);
   lv_obj_align(hb, LV_ALIGN_BOTTOM_MID, 0, -6);
-  lv_obj_t *hint = mkLabel(menu, &font_text_16, "nach oben wischen zum Schließen");
-  lv_obj_set_style_text_opa(hint, 110, 0);
-  lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -16);
 }
 
 // ---------------- Laufend aktualisieren ----------------
 void menuTick() {
   if (!menu) return;
   bool upd = Ota::available();
-  if (upd) lv_obj_remove_flag(handleDot, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(handleDot, LV_OBJ_FLAG_HIDDEN);
+  if (upd || Ota::sdAvailable()) lv_obj_remove_flag(handleDot, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(handleDot, LV_OBJ_FLAG_HIDDEN);
   if (!open_) return;
   String w = Net::connected() ? WiFi.SSID() + "   " + String(Net::rssi()) + " dBm" : Net::apActive() ? String("Einrichtungs-WLAN ") + Net::apSsid() : String("nicht verbunden");
   lv_label_set_text(stWifi, w.c_str());
   String ip = Net::ip() + "   " + settings.effectiveHostname() + ".local";
   lv_label_set_text(stIp, ip.c_str());
   lv_label_set_text(stLink, Link::adapterConnected() ? "ioBroker-Adapter verbunden" : "ioBroker-Adapter nicht verbunden");
+  bool sdUpd = !upd && Ota::sdAvailable();
   String fw = String("Firmware ") + FW_VERSION;
   if (upd) fw += "  ·  " + Ota::latestVersion() + " verfügbar";
+  else if (sdUpd) fw += "  ·  " + Ota::sdVersion() + " auf SD-Karte";
   lv_label_set_text(stFw, fw.c_str());
-  lv_obj_set_style_text_color(stFw, lv_color_hex(upd ? th.accent : th.text), 0);
+  lv_obj_set_style_text_color(stFw, lv_color_hex(upd || sdUpd ? th.accent : th.text), 0);
+  if (Sd::mounted()) {
+    char b[64];
+    snprintf(b, sizeof(b), "SD-Karte %.1f GB, %.1f GB belegt", Sd::total() / 1e9, Sd::used() / 1e9);
+    lv_label_set_text(stSd, b);
+  } else {
+    lv_label_set_text(stSd, "keine SD-Karte");
+  }
+  upd = upd || sdUpd;
   lv_label_set_text(updLbl, upd ? "Update installieren" : Ota::busy() ? "prüfe …" : "Jetzt prüfen");
   lv_obj_set_style_bg_color(updBtn, lv_color_hex(upd ? th.accent : th.btn), 0);
   lv_obj_set_style_text_color(updBtn, lv_color_hex(upd ? th.onText : th.text), 0);
@@ -396,6 +409,78 @@ void openUpdate() {
   lv_obj_set_width(no, 160);
   lv_obj_align(no, LV_ALIGN_BOTTOM_LEFT, 0, 0);
   lv_obj_t *ok = popupBtn(box, "Installieren", true, doUpdate);
+  lv_obj_set_width(ok, 200);
+  lv_obj_align(ok, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+}
+
+// Update von der SD-Karte
+static void doSdUpdate(lv_event_t *) {
+  closePopup();
+  menuClose(false);
+  Ota::requestSdInstall(Ota::sdPath());
+}
+
+static void openSdUpdate() {
+  String p = Ota::sdPath();
+  String t = "Firmware " + Ota::sdVersion() + " von der SD-Karte installieren?\n" + p.substring(p.lastIndexOf('/') + 1) +
+             "\n\nDas Panel startet danach neu.";
+  lv_obj_t *box = popupBox(420, 250);
+  lv_obj_t *l = mkLabel(box, &font_text_20, t.c_str());
+  lv_obj_set_width(l, 384);
+  lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+  lv_obj_align(l, LV_ALIGN_TOP_LEFT, 0, 0);
+  lv_obj_t *no = popupBtn(box, "Später", false, popupCloseCb);
+  lv_obj_set_width(no, 160);
+  lv_obj_align(no, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  lv_obj_t *ok = popupBtn(box, "Installieren", true, doSdUpdate);
+  lv_obj_set_width(ok, 200);
+  lv_obj_align(ok, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+}
+
+// ---------------- Sicherung beim ersten Start übernehmen ----------------
+static String restoreName;
+
+static void doRestore(lv_event_t *) {
+  closePopup();
+  progress("Sicherung wird übernommen", 30);
+  String err;
+  if (Backup::restore(restoreName, Backup::Options(), err)) {
+    progress("Fertig – Neustart", 100);
+    delay(800);
+    ESP.restart();
+  }
+  progress("", -1);
+  toast("Übernehmen fehlgeschlagen: " + err, 5000);
+}
+
+void offerRestore() {
+  // nur bei einem frischen Panel: kein WLAN eingerichtet und noch kein eigenes Layout
+  if (!Sd::mounted() || settings.ssid.length() || Layout::customized()) return;
+  restoreName = Backup::newest();
+  if (!restoreName.length()) return;
+  JsonDocument info;
+  Backup::readInfo(restoreName, info);
+  String when = "";
+  long long ts = info["time"] | 0LL;
+  if (ts) {
+    time_t t = (time_t)ts;
+    struct tm tm;
+    localtime_r(&t, &tm);
+    char b[32];
+    strftime(b, sizeof(b), "%d.%m.%Y %H:%M", &tm);
+    when = String(" vom ") + b;
+  }
+  String txt = "Auf der SD-Karte liegt eine Sicherung von \"" + String(info["name"] | "Wandpanel") + "\"" + when +
+               ".\n\nEinstellungen, WLAN und Seiten übernehmen?";
+  lv_obj_t *box = popupBox(420, 260);
+  lv_obj_t *l = mkLabel(box, &font_text_20, txt.c_str());
+  lv_obj_set_width(l, 384);
+  lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+  lv_obj_align(l, LV_ALIGN_TOP_LEFT, 0, 0);
+  lv_obj_t *no = popupBtn(box, "Nein", false, popupCloseCb);
+  lv_obj_set_width(no, 160);
+  lv_obj_align(no, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  lv_obj_t *ok = popupBtn(box, "Übernehmen", true, doRestore);
   lv_obj_set_width(ok, 200);
   lv_obj_align(ok, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
 }

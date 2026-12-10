@@ -14,6 +14,8 @@
 #include "Web.h"
 #include "Link.h"
 #include "Ota.h"
+#include "Sd.h"
+#include "Backup.h"
 #include <WiFi.h>
 
 // LVGL, JSON und Webserver laufen alle in loop(): 8 kB Standard-Stack reichen nicht sicher
@@ -68,6 +70,9 @@ void setup() {
   }
   Board::relaysBegin();
   Board::buzzerBegin();
+  bootStep("SD-Karte");
+  Sd::begin();
+  Events::add("Start %s %s, Grund: %s", FW_NAME, FW_VERSION, (rr >= 0 && rr < 16) ? RR[rr] : "?");
   bootStep("Dateisystem (1. Start: formatieren...)");
   Layout::begin();
   bootStep("Oberflaeche starten");
@@ -88,14 +93,19 @@ void setup() {
     } else {
       Link::sendSet(id, val);
     }
+    Events::add("Bedienung: %s = %s", id.c_str(), val.c_str());
   });
   Gui::onPage([](int p) { Link::sendPage(p); });
+
+  // WLAN-Zugang aus /wifi.txt auf der SD-Karte
+  Backup::applyWifiTxt();
   Values::onChange([](const String &id, const String &val) { Link::sendValue(id, val); });
 
   bootStep("WLAN starten");
   Net::begin();
   Web::begin();
   Link::begin();
+  Gui::offerRestore();   // neues Panel + Sicherung auf der Karte: Übernehmen anbieten
   Serial.printf("[boot] fertig, freier Stack loop: %u Bytes\n", uxTaskGetStackHighWaterMark(nullptr));
   Serial.printf("[mem] Heap frei %lu, PSRAM frei %lu\n", (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getFreePsram());
 }
@@ -106,6 +116,8 @@ void loop() {
   Web::loop();
   Link::loop();
   Ota::loop();
+  Sd::loop();
+  Backup::loop();
   Board::loop();
   Gui::loop();
   if (millis() - lastStatus > 1000) {

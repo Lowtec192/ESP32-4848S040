@@ -44,6 +44,7 @@ void Settings::load() {
   buzzerPin = prefs.getChar("bzpin", buzzerPin);
   buzzerPassive = prefs.getBool("bzpas", buzzerPassive);
   clickSound = prefs.getBool("click", clickSound);
+  autoBackup = prefs.getBool("autobak", autoBackup);
   prefs.end();
 }
 
@@ -73,6 +74,7 @@ void Settings::save() {
   prefs.putChar("bzpin", buzzerPin);
   prefs.putBool("bzpas", buzzerPassive);
   prefs.putBool("click", clickSound);
+  prefs.putBool("autobak", autoBackup);
   prefs.end();
 }
 
@@ -98,12 +100,18 @@ void Settings::toJson(JsonObject o, bool withSecrets) const {
   o["buzzerPin"] = buzzerPin;
   o["buzzerPassive"] = buzzerPassive;
   o["clickSound"] = clickSound;
+  o["autoBackup"] = autoBackup;
   // Passwörter werden nie ausgeliefert, nur ob eins gesetzt ist
   o["wifiPassSet"] = wifiPass.length() > 0;
   o["webPassSet"] = webPass.length() > 0;
   o["apiKeySet"] = apiKey.length() > 0;
   o["menuPinSet"] = menuPin.length() > 0;
-  if (withSecrets) o["apiKey"] = apiKey;
+  if (withSecrets) {   // nur für die Sicherung auf der SD-Karte
+    o["apiKey"] = apiKey;
+    o["wifiPass"] = wifiPass;
+    o["webPass"] = webPass;
+    o["menuPin"] = menuPin;
+  }
 }
 
 template <typename T>
@@ -164,5 +172,6 @@ bool Settings::fromJson(JsonObjectConst o) {
   }
   if (o["buzzerPassive"].is<bool>()) buzzerPassive = o["buzzerPassive"];
   if (o["clickSound"].is<bool>()) clickSound = o["clickSound"];
+  if (o["autoBackup"].is<bool>()) autoBackup = o["autoBackup"];
   return netChanged;
 }

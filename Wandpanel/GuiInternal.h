@@ -87,6 +87,7 @@ extern uint32_t cleaningUntil;                 // Putzmodus bis millis()
 namespace Assets {
   const lv_image_dsc_t *background();          // nullptr, wenn keins hochgeladen
   const lv_image_dsc_t *icon(const char *name);   // eigenes Icon "u:name" (A8, 40x40)
+  const lv_image_dsc_t *pageBackground(const char *name);   // Seiten-Hintergrund /bg/<name>.rgb565
   void invalidate();                           // nach Upload/Löschen
 }
 

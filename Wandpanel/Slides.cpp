@@ -1,0 +1,217 @@
+// Diashow für den Bildschirmschoner: JPEG-Bilder aus /wandpanel/diashow auf der SD-Karte.
+// Ein eigener Task dekodiert das nächste Bild (TJpgDec aus LVGL) in einen zweiten Puffer,
+// skaliert es dabei auf 480 x 480 (mittiger Ausschnitt, Mittelwert über alle Quellpixel)
+// und meldet es fertig. Die Oberfläche tauscht dann nur noch die Puffer.
+#include "Slides.h"
+#include "config.h"
+#include "Sd.h"
+#include <SD.h>
+// Arduino IDE nimmt lvgl/src als Include-Pfad, PlatformIO zusätzlich lvgl/
+#if __has_include(<libs/tjpgd/tjpgd.h>)
+#include <libs/tjpgd/tjpgd.h>
+#else
+#include <src/libs/tjpgd/tjpgd.h>
+#endif
+#include <esp_heap_caps.h>
+#include <vector>
+#include <algorithm>
+
+namespace Slides {
+
+static const int N = SCREEN_W;   // quadratisch 480 x 480
+static uint8_t *buf[2] = {nullptr, nullptr};
+static lv_image_dsc_t dsc[2];
+static uint16_t *acc = nullptr;   // je Zielpixel B, G, R, Anzahl
+static uint8_t *pool = nullptr;
+static const size_t POOL = 16 * 1024;
+static volatile int front = 0;
+static volatile bool backReady = false, stopReq = false, running = false;
+static TaskHandle_t task = nullptr;
+static uint32_t lastShow = 0, intervalMs = 20000;
+static bool shuffle = false;
+static int imgCount = 0;
+
+struct Dev {
+  File f;
+  int S, offX, offY;
+};
+
+static size_t inFn(JDEC *jd, uint8_t *b, size_t n) {
+  Dev *d = (Dev *)jd->device;
+  if (b) return d->f.read(b, n);
+  return d->f.seek(d->f.position() + n) ? n : 0;
+}
+
+static int outFn(JDEC *jd, void *bmp, JRECT *r) {
+  if (stopReq) return 0;   // abbrechen
+  Dev *d = (Dev *)jd->device;
+  const uint8_t *px = (const uint8_t *)bmp;
+  int w = r->right - r->left + 1;
+  for (int y = r->top; y <= r->bottom; y++) {
+    int sy = y - d->offY;
+    if (sy < 0 || sy >= d->S) continue;
+    int dy0 = sy * N / d->S, dy1 = max(dy0 + 1, (sy + 1) * N / d->S);
+    const uint8_t *p = px + (size_t)(y - r->top) * w * 3;
+    for (int x = r->left; x <= r->right; x++, p += 3) {
+      int sx = x - d->offX;
+      if (sx < 0 || sx >= d->S) continue;
+      int dx0 = sx * N / d->S, dx1 = max(dx0 + 1, (sx + 1) * N / d->S);
+      for (int dy = dy0; dy < dy1 && dy < N; dy++)
+        for (int dx = dx0; dx < dx1 && dx < N; dx++) {
+          uint16_t *a = acc + ((size_t)dy * N + dx) * 4;
+          a[0] += p[0];
+          a[1] += p[1];
+          a[2] += p[2];
+          a[3]++;
+        }
+    }
+  }
+  return 1;
+}
+
+static bool decode(const String &path, uint8_t *out) {
+  Dev d;
+  d.f = SD.open(path, FILE_READ);
+  if (!d.f) return false;
+  JDEC jd;
+  JRESULT rc = jd_prepare(&jd, inFn, pool, POOL, &d);
+  if (rc != JDR_OK) {
+    Serial.printf("[diashow] %s: kein unterstütztes JPEG (%d), nur Baseline-JPEG\n", path.c_str(), rc);
+    d.f.close();
+    return false;
+  }
+  int W = jd.width, H = jd.height;
+  d.S = min(W, H);
+  if (d.S > 7600) {   // Zähler würden überlaufen
+    Serial.printf("[diashow] %s: zu groß (%dx%d)\n", path.c_str(), W, H);
+    d.f.close();
+    return false;
+  }
+  d.offX = (W - d.S) / 2;
+  d.offY = (H - d.S) / 2;
+  memset(acc, 0, (size_t)N * N * 4 * sizeof(uint16_t));
+  uint32_t t0 = millis();
+  rc = jd_decomp(&jd, outFn, 0);
+  d.f.close();
+  if (rc != JDR_OK) {
+    if (!stopReq) Serial.printf("[diashow] %s: Fehler beim Dekodieren (%d)\n", path.c_str(), rc);
+    return false;
+  }
+  uint16_t *o = (uint16_t *)out;
+  for (size_t i = 0; i < (size_t)N * N; i++) {
+    const uint16_t *a = acc + i * 4;
+    uint16_t c = a[3] ? a[3] : 1;
+    uint8_t b = a[0] / c, g = a[1] / c, rr = a[2] / c;
+    o[i] = ((rr >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+  }
+  Serial.printf("[diashow] %s (%dx%d) in %lu ms\n", path.c_str(), W, H, (unsigned long)(millis() - t0));
+  return true;
+}
+
+static std::vector<String> listImages() {
+  std::vector<String> v;
+  if (!Sd::mounted()) return v;
+  File dir = SD.open(SD_SLIDES);
+  if (!dir || !dir.isDirectory()) return v;
+  for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+    if (f.isDirectory()) continue;
+    String n = f.name();
+    n = n.substring(n.lastIndexOf('/') + 1);
+    String l = n;
+    l.toLowerCase();
+    if (!n.startsWith(".") && (l.endsWith(".jpg") || l.endsWith(".jpeg"))) v.push_back(String(SD_SLIDES "/") + n);
+  }
+  std::sort(v.begin(), v.end());
+  return v;
+}
+
+static void taskFn(void *) {
+  std::vector<String> files;
+  size_t idx = 0;
+  int failsInRow = 0;
+  while (!stopReq) {
+    if (backReady) { vTaskDelay(pdMS_TO_TICKS(100)); continue; }
+    if (idx >= files.size()) {   // Liste (neu) einlesen
+      files = listImages();
+      imgCount = files.size();
+      idx = 0;
+      if (shuffle && files.size() > 1)
+        for (size_t i = files.size() - 1; i > 0; i--) std::swap(files[i], files[esp_random() % (i + 1)]);
+      if (files.empty()) { vTaskDelay(pdMS_TO_TICKS(5000)); continue; }
+    }
+    if (decode(files[idx++], buf[1 - front])) {
+      failsInRow = 0;
+      backReady = true;
+    } else if (++failsInRow >= (int)files.size()) {
+      failsInRow = 0;
+      vTaskDelay(pdMS_TO_TICKS(10000));   // kein Bild lesbar: später erneut
+    }
+  }
+  running = false;
+  vTaskDelete(nullptr);
+}
+
+bool start(uint32_t intervalS, bool shuf) {
+  if (running) return true;
+  if (!Sd::mounted() || listImages().empty()) return false;
+  intervalMs = constrain(intervalS, 3u, 3600u) * 1000;
+  shuffle = shuf;
+  size_t fb = (size_t)N * N * 2;
+  for (int i = 0; i < 2; i++)
+    if (!buf[i]) buf[i] = (uint8_t *)heap_caps_malloc(fb, MALLOC_CAP_SPIRAM);
+  if (!acc) acc = (uint16_t *)heap_caps_malloc((size_t)N * N * 4 * sizeof(uint16_t), MALLOC_CAP_SPIRAM);
+  if (!pool) pool = (uint8_t *)heap_caps_malloc(POOL, MALLOC_CAP_SPIRAM);
+  if (!buf[0] || !buf[1] || !acc || !pool) {
+    Serial.println("[diashow] zu wenig PSRAM");
+    stop();
+    return false;
+  }
+  for (int i = 0; i < 2; i++) {
+    memset(&dsc[i], 0, sizeof(lv_image_dsc_t));
+    dsc[i].header.magic = LV_IMAGE_HEADER_MAGIC;
+    dsc[i].header.cf = LV_COLOR_FORMAT_RGB565;
+    dsc[i].header.w = N;
+    dsc[i].header.h = N;
+    dsc[i].header.stride = N * 2;
+    dsc[i].data = buf[i];
+    dsc[i].data_size = fb;
+  }
+  front = 0;
+  backReady = false;
+  stopReq = false;
+  running = true;
+  lastShow = 0;
+  // Kern 0, niedrige Priorität: LVGL und Webserver laufen auf Kern 1 ungestört weiter
+  if (xTaskCreatePinnedToCore(taskFn, "diashow", 6144, nullptr, 1, &task, 0) != pdPASS) {
+    running = false;
+    stop();
+    return false;
+  }
+  return true;
+}
+
+void stop() {
+  if (running) {
+    stopReq = true;
+    for (int i = 0; i < 300 && running; i++) delay(10);   // Task beendet sich nach dem aktuellen Block
+  }
+  if (running) return;   // hängt noch: Speicher lieber behalten
+  for (int i = 0; i < 2; i++) { heap_caps_free(buf[i]); buf[i] = nullptr; }
+  heap_caps_free(acc); acc = nullptr;
+  heap_caps_free(pool); pool = nullptr;
+  backReady = false;
+}
+
+const lv_image_dsc_t *poll() {
+  if (!running || !backReady) return nullptr;
+  if (lastShow && millis() - lastShow < intervalMs) return nullptr;
+  front = 1 - front;
+  backReady = false;   // Task darf jetzt den alten Puffer füllen
+  lastShow = millis();
+  return &dsc[front];
+}
+
+bool active() { return running; }
+int count() { return imgCount ? imgCount : (int)listImages().size(); }
+
+}  // namespace Slides

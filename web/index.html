@@ -15,6 +15,7 @@
     <a data-tab="overview" class="active"><svg viewBox="0 0 24 24"><path d="M13,3V9H21V3M13,21H21V11H13M3,21H11V15H3M3,13H11V3H3V13Z"/></svg>Übersicht</a>
     <a data-tab="designer"><svg viewBox="0 0 24 24"><path d="M3,3H11V11H3V3M13,3H21V11H13V3M3,13H11V21H3V13M18,13H16V16H13V18H16V21H18V18H21V16H18V13Z"/></svg>Designer</a>
     <a data-tab="settings"><svg viewBox="0 0 24 24"><path d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>Einstellungen</a>
+    <a data-tab="files"><svg viewBox="0 0 24 24"><path d="M10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6H12L10,4Z"/></svg>Dateien</a>
     <a data-tab="system"><i id="updDot" class="upddot hidden" title="Update verfügbar"></i><svg viewBox="0 0 24 24"><path d="M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z"/></svg>System</a>
   </nav>
   <div class="hright">
@@ -89,8 +90,20 @@
           <button id="bgDel" class="small ghost danger">Bild entfernen</button>
           <input type="file" id="bgFile" accept="image/*" class="hidden">
         </div>
+        <label style="margin-top:10px">Bilder für einzelne Seiten</label>
+        <div id="pbgList" class="pbglist"></div>
+        <button id="pbgPick" class="small ghost">Seitenbild hochladen …</button>
+        <input type="file" id="pbgFile" accept="image/*" class="hidden">
+        <p class="muted small">Zuordnung in den Eigenschaften der Seite (rechts, wenn keine Kachel gewählt ist).</p>
         <h3 style="margin-top:16px">Bildschirmschoner</h3>
-        <label>Art<select id="svMode"><option value="dim">nur abdunkeln</option><option value="clock">Uhr anzeigen</option></select></label>
+        <label>Art<select id="svMode"><option value="dim">nur abdunkeln</option><option value="clock">Uhr anzeigen</option><option value="slides">Diashow (SD-Karte)</option></select></label>
+        <div id="svSlides">
+          <div class="row2"><label>Wechsel alle<select id="svInterval"><option value="10">10 s</option><option value="20">20 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="300">5 min</option><option value="900">15 min</option><option value="3600">1 h</option></select></label>
+          <label>Uhr<select id="svOverlay"><option value="clock">an</option><option value="none">aus</option></select></label></div>
+          <label class="chk"><input type="checkbox" id="svShuffle"> zufällige Reihenfolge</label>
+          <label>Helligkeit Diashow <span id="vSvBright"></span><input type="range" id="svBright" min="0" max="100" step="5"></label>
+          <p class="muted small">JPEG-Bilder im Ordner <code>/wandpanel/diashow</code> der SD-Karte – am einfachsten im Reiter <a data-goto="slides">Dateien</a> hochladen. Ohne Karte oder Bilder zeigt das Panel die Uhr.</p>
+        </div>
         <div id="svOpts">
           <label>Wert darunter<input id="svState" placeholder="ID, z. B. Außentemperatur"></label>
           <label>Beschriftung<input id="svLabel" placeholder="Außen"></label>
@@ -184,6 +197,29 @@
     <div class="savebar"><span id="setMsg" class="muted"></span><button id="setSave">Einstellungen speichern</button></div>
   </section>
 
+  <!-- Dateien -->
+  <section id="tab-files" class="tab hidden">
+    <div class="card">
+      <div class="fbar">
+        <div class="seg" id="fsSeg"><a data-fs="sd" class="active">SD-Karte</a><a data-fs="int">Interner Speicher</a></div>
+        <div class="crumbs" id="fCrumbs"></div>
+        <span class="grow"></span>
+        <span class="muted small" id="fFree"></span>
+        <button class="small ghost" id="fMount" title="Karte nach dem Einstecken einbinden">Karte einlesen</button>
+        <button class="small ghost" id="fMkdir">Neuer Ordner</button>
+        <button class="small" id="fUpBtn">Hochladen …</button>
+        <input type="file" id="fUpFile" multiple class="hidden">
+      </div>
+      <div id="fHint" class="notes hidden"></div>
+      <div id="fDrop" class="fdrop">
+        <table class="list ftbl" id="fTbl"><thead><tr><th>Name</th><th style="width:100px">Größe</th><th style="width:150px">Geändert</th><th style="width:250px"></th></tr></thead><tbody></tbody></table>
+        <div class="fdropmsg">Dateien hierher ziehen zum Hochladen</div>
+      </div>
+      <div class="bar big hidden" id="fBar"><i></i></div>
+      <p class="small" id="fMsg"></p>
+    </div>
+  </section>
+
   <!-- System -->
   <section id="tab-system" class="tab hidden">
     <div class="grid2">
@@ -204,6 +240,27 @@
         <p id="fwMsg" class="small"></p>
       </div>
       <div class="card">
+        <h3>SD-Karte und Sicherung</h3>
+        <p id="sdInfo" class="small"></p>
+        <label class="chk"><input type="checkbox" id="autoBak"> nach jeder Änderung automatisch sichern</label>
+        <table class="list small" id="bakTbl"></table>
+        <div id="bakRestore" class="notes hidden"></div>
+        <div class="btnrow" style="margin-top:10px"><button id="bakNow" class="ghost">Jetzt sichern</button><a data-goto="backup" class="small" style="align-self:center">Ordner öffnen</a></div>
+        <p class="small" id="bakMsg"></p>
+        <p class="muted small">Gesichert werden alle Einstellungen samt Passwörtern sowie Layout, Bilder und Icons. Steckt die Karte in einem neuen Panel, bietet es beim ersten Start an, die neueste Sicherung zu übernehmen. Eine Datei <code>wifi.txt</code> im Hauptordner der Karte (<code>ssid=…</code>, <code>passwort=…</code>) richtet das WLAN ohne Einrichtungsmodus ein.</p>
+      </div>
+      <div class="card">
+        <h3>Update von SD-Karte</h3>
+        <table class="list small" id="sdUpdTbl"></table>
+        <p class="small" id="sdUpdMsg"></p>
+        <p class="muted small"><code>Wandpanel-x.y.z.bin</code> aus den Releases in den Hauptordner der Karte oder nach <code>/wandpanel</code> kopieren. Liegt daneben eine <code>.sha256</code>-Datei, wird die Prüfsumme kontrolliert. Neuere Versionen meldet auch das Schnellmenü am Panel.</p>
+      </div>
+      <div class="card">
+        <h3>Ereignisse <button id="evRefresh" class="small ghost" style="float:right">Aktualisieren</button></h3>
+        <div id="evList" class="evlist"></div>
+        <p class="muted small">Die letzten 150 Einträge. Mit SD-Karte vollständig unter <a data-goto="log">/wandpanel/protokoll</a>.</p>
+      </div>
+      <div class="card">
         <h3>Gerät</h3>
         <table class="kv" id="devTbl"></table>
         <div class="btnrow" style="margin-top:12px">
@@ -221,6 +278,10 @@
           <tr><td><code>POST /api/display</code></td><td><code>{"wake":true}</code>, <code>{"toast":"Text"}</code>, <code>{"brightness":60}</code></td></tr>
           <tr><td><code>POST /api/relay</code></td><td><code>{"relay":1,"on":true}</code></td></tr>
           <tr><td><code>GET /api/screen.bmp</code></td><td>Bildschirmfoto</td></tr>
+          <tr><td><code>GET /api/files?fs=sd&amp;path=/</code></td><td>Dateiliste (<code>fs=sd</code> oder <code>int</code>), <code>/api/files/get</code>, <code>/api/files/upload</code>, <code>/api/files/op</code></td></tr>
+          <tr><td><code>GET|POST /api/backup</code></td><td>Sicherungen: Liste / <code>{"action":"create"}</code>, <code>restore</code>, <code>delete</code></td></tr>
+          <tr><td><code>GET|POST /api/update/sd</code></td><td>Firmware-Dateien auf der Karte / <code>{"path":"/Wandpanel-x.y.z.bin"}</code></td></tr>
+          <tr><td><code>GET /api/events</code></td><td>Ereignisprotokoll</td></tr>
           <tr><td><code>GET|POST /api/update/github</code></td><td>Online-Update: Stand / <code>{"action":"check"}</code> bzw. <code>{"action":"install"}</code></td></tr>
           <tr><td><code>ws://…:81</code></td><td>WebSocket für den ioBroker-Adapter</td></tr>
         </table>

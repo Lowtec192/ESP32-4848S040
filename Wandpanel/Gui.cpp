@@ -5,6 +5,7 @@
 #include "Settings.h"
 #include "Layout.h"
 #include "Values.h"
+#include "Slides.h"
 #include <time.h>
 
 namespace Gui {
@@ -15,7 +16,7 @@ static lv_display_t *disp;
 static lv_indev_t *indev;
 static lv_obj_t *scrMain = nullptr, *scrSetup = nullptr, *scrSaver = nullptr;
 static lv_obj_t *tv = nullptr, *hdrTitle, *hdrTime, *hdrWifi, *hdrLink, *hdrDots;
-static lv_obj_t *svTime, *svDate, *svVal;
+static lv_obj_t *svTime = nullptr, *svDate = nullptr, *svVal = nullptr, *svImg = nullptr;
 static lv_obj_t *toastLbl = nullptr, *progBox = nullptr, *progBar, *progLbl;
 static lv_timer_t *toastTimer = nullptr;
 static std::vector<lv_obj_t *> pages;
@@ -80,11 +81,34 @@ static void loadTheme() {
     th.text = 0xe8eaed; th.btn = 0x3a404d; th.onText = 0x14200a;
   }
   th.bgImage = (t["bgImage"] | false) && Assets::background();
+  // eigene Hintergründe einzelner Seiten zählen ebenfalls (Kacheln dann halbtransparent)
+  for (JsonObject p : Layout::doc()["pages"].as<JsonArray>()) {
+    const char *b = p["bg"] | "";
+    if (*b && strcmp(b, "-") && Assets::pageBackground(b)) th.bgImage = true;
+  }
   int opa = t["tileOpa"] | 100;
   th.tileOpa = th.bgImage ? (uint8_t)(constrain(opa, 10, 100) * 255 / 100) : LV_OPA_COVER;
 }
 
 static void updateHeader();
+static lv_obj_t *bgObj = nullptr;
+
+// Hintergrund der aktuellen Seite: eigener ("bg": Name), keiner ("-") oder der allgemeine
+static void updateBackground() {
+  if (!bgObj) return;
+  JsonArray ps = Layout::doc()["pages"];
+  const char *b = curPage < (int)ps.size() ? (ps[curPage]["bg"] | "") : "";
+  const lv_image_dsc_t *img = nullptr;
+  if (!strcmp(b, "-")) img = nullptr;
+  else if (*b) img = Assets::pageBackground(b);
+  if (!img && strcmp(b, "-") && (Layout::doc()["theme"]["bgImage"] | false)) img = Assets::background();
+  if (img) {
+    lv_image_set_src(bgObj, img);
+    lv_obj_remove_flag(bgObj, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_add_flag(bgObj, LV_OBJ_FLAG_HIDDEN);
+  }
+}
 
 static void pageChanged(lv_event_t *) {
   lv_obj_t *act = lv_tileview_get_tile_active(tv);
@@ -92,6 +116,7 @@ static void pageChanged(lv_event_t *) {
     if (pages[i] == act && (int)i != curPage) {
       curPage = i;
       updateHeader();
+      updateBackground();
       if (pageHandler) pageHandler(curPage);
     }
 }
@@ -129,7 +154,7 @@ static void updateClock() {
       lv_label_set_text(t.value, hm);
       lv_label_set_text(t.sub, date);
     }
-  if (scrSaver) {
+  if (scrSaver && svTime) {
     lv_label_set_text(svTime, hm);
     lv_label_set_text(svDate, date);
     updateSaverValue();
@@ -150,7 +175,7 @@ static void updateStatusIcons() {
 static void updateSaverValue() {
   JsonObject sv = Layout::doc()["saver"];
   const char *id = sv["state"] | "";
-  if (!scrSaver || !*id) return;
+  if (!scrSaver || !svVal || !*id) return;
   String raw = Values::get(id, "");
   String txt = raw.length() ? formatTileValue(raw.c_str(), sv["decimals"] | 1, sv["unit"], nullptr) : String("–");
   const char *lbl = sv["label"] | "";
@@ -158,20 +183,49 @@ static void updateSaverValue() {
   lv_label_set_text(svVal, txt.c_str());
 }
 
+static const char *saverMode() { return Layout::doc()["saver"]["mode"] | "dim"; }
+
 static void showSaver() {
   if (scrSaver) return;
+  JsonObject sv = Layout::doc()["saver"];
+  bool slides = !strcmp(saverMode(), "slides") && Slides::start(sv["interval"] | 20, sv["shuffle"] | false);
+  bool overlay = strcmp(sv["overlay"] | "clock", "none") != 0;
   scrSaver = lv_obj_create(nullptr);
   lv_obj_set_style_bg_color(scrSaver, lv_color_hex(0x000000), 0);
   lv_obj_set_style_text_color(scrSaver, lv_color_hex(0xe8eaed), 0);
   lv_obj_remove_flag(scrSaver, LV_OBJ_FLAG_SCROLLABLE);
-  svTime = mkLabel(scrSaver, &font_num_96, "--:--");
-  lv_obj_align(svTime, LV_ALIGN_CENTER, 0, -50);
-  svDate = mkLabel(scrSaver, &font_text_28, "");
-  lv_obj_set_style_text_opa(svDate, 170, 0);
-  lv_obj_align(svDate, LV_ALIGN_CENTER, 0, 30);
-  svVal = mkLabel(scrSaver, &font_text_28, "");
-  lv_obj_set_style_text_color(svVal, lv_color_hex(th.accent), 0);
-  lv_obj_align(svVal, LV_ALIGN_CENTER, 0, 90);
+  svTime = svDate = svVal = svImg = nullptr;
+  if (slides) {
+    // Diashow: Bild über den ganzen Schirm, Uhr in einem dunklen Streifen unten
+    svImg = lv_image_create(scrSaver);
+    lv_obj_set_pos(svImg, 0, 0);
+    lv_obj_add_flag(svImg, LV_OBJ_FLAG_HIDDEN);
+    if (overlay) {
+      lv_obj_t *bar = lv_obj_create(scrSaver);
+      lv_obj_remove_style_all(bar);
+      lv_obj_set_size(bar, SCREEN_W, 104);
+      lv_obj_align(bar, LV_ALIGN_BOTTOM_MID, 0, 0);
+      lv_obj_set_style_bg_color(bar, lv_color_hex(0x000000), 0);
+      lv_obj_set_style_bg_opa(bar, 150, 0);
+      svTime = mkLabel(bar, &font_num_48, "--:--");
+      lv_obj_align(svTime, LV_ALIGN_LEFT_MID, 22, 0);
+      svDate = mkLabel(bar, &font_text_20, "");
+      lv_obj_set_style_text_opa(svDate, 200, 0);
+      lv_obj_align(svDate, LV_ALIGN_TOP_RIGHT, -22, 20);
+      svVal = mkLabel(bar, &font_text_28, "");
+      lv_obj_set_style_text_color(svVal, lv_color_hex(th.accent), 0);
+      lv_obj_align(svVal, LV_ALIGN_BOTTOM_RIGHT, -22, -16);
+    }
+  } else {
+    svTime = mkLabel(scrSaver, &font_num_96, "--:--");
+    lv_obj_align(svTime, LV_ALIGN_CENTER, 0, -50);
+    svDate = mkLabel(scrSaver, &font_text_28, "");
+    lv_obj_set_style_text_opa(svDate, 170, 0);
+    lv_obj_align(svDate, LV_ALIGN_CENTER, 0, 30);
+    svVal = mkLabel(scrSaver, &font_text_28, "");
+    lv_obj_set_style_text_color(svVal, lv_color_hex(th.accent), 0);
+    lv_obj_align(svVal, LV_ALIGN_CENTER, 0, 90);
+  }
   closePopup();
   lv_screen_load(scrSaver);
   updateClock();
@@ -179,12 +233,14 @@ static void showSaver() {
 
 static void hideSaver() {
   if (!scrSaver) return;
+  if (Slides::active()) Slides::stop();
   if (scrMain) lv_screen_load(scrMain);
   lv_obj_delete(scrSaver);
   scrSaver = nullptr;
+  svTime = svDate = svVal = svImg = nullptr;
 }
 
-static bool saverClock() { return !strcmp(Layout::doc()["saver"]["mode"] | "dim", "clock"); }
+static bool saverClock() { return strcmp(saverMode(), "dim") != 0; }
 
 // ---------------- Aufbau ----------------
 void rebuild() {
@@ -200,10 +256,10 @@ void rebuild() {
   lv_obj_set_style_bg_color(scrMain, lv_color_hex(th.bg), 0);
   lv_obj_set_style_text_color(scrMain, lv_color_hex(th.text), 0);
   lv_obj_remove_flag(scrMain, LV_OBJ_FLAG_SCROLLABLE);
+  bgObj = nullptr;
   if (th.bgImage) {
-    lv_obj_t *bg = lv_image_create(scrMain);
-    lv_image_set_src(bg, Assets::background());
-    lv_obj_set_pos(bg, 0, 0);
+    bgObj = lv_image_create(scrMain);
+    lv_obj_set_pos(bgObj, 0, 0);
   }
 
   // Kopfzeile
@@ -265,6 +321,7 @@ void rebuild() {
   lv_tileview_set_tile_by_index(tv, curPage, 0, LV_ANIM_OFF);
 
   updateHeader();
+  updateBackground();
   updateClock();
   updateStatusIcons();
   if (!scrSetup || lv_screen_active() != scrSetup) lv_screen_load(scrMain);
@@ -305,6 +362,7 @@ void showPage(int p, bool anim) {
   if (curPage != p) {
     curPage = p;
     updateHeader();
+    updateBackground();
     if (pageHandler) pageHandler(curPage);
   }
 }
@@ -401,9 +459,14 @@ static void updateSleep() {
   if (lvl != sleepLvl) Serial.printf("[gui] Anzeige %s\n", lvl == 2 ? "aus" : lvl == 1 ? "Bildschirmschoner" : "an");
   sleepLvl = lvl;
   if (lvl >= 1) menuClose(false);
-  if (lvl >= 1 && saverClock() && lv_screen_active() == scrMain && !forcedOff) showSaver();
+  bool slidesMode = !strcmp(saverMode(), "slides");
+  if (lvl == 2 && slidesMode && scrSaver) hideSaver();   // dunkel: Diashow nicht weiter dekodieren
+  if (lvl >= 1 && !(lvl == 2 && slidesMode) && saverClock() && lv_screen_active() == scrMain && !forcedOff) showSaver();
   if (lvl == 0) hideSaver();
-  int bl = lvl == 2 ? 0 : lvl == 1 ? min(settings.dimBrightness, settings.brightness) : settings.brightness;
+  int dimBl = min(settings.dimBrightness, settings.brightness);
+  int svBri = Layout::doc()["saver"]["bright"] | 0;   // Diashow: eigene Helligkeit, 0 = wie gedimmt
+  if (svImg && svBri > 0) dimBl = svBri;
+  int bl = lvl == 2 ? 0 : lvl == 1 ? dimBl : settings.brightness;
   if (bl != appliedBl) {
     Board::setBacklight(bl);
     appliedBl = bl;
@@ -470,6 +533,13 @@ void begin() {
 
 void loop() {
   static uint32_t lastSec = 0;
+  if (svImg) {
+    const lv_image_dsc_t *img = Slides::poll();
+    if (img) {
+      lv_image_set_src(svImg, img);
+      lv_obj_remove_flag(svImg, LV_OBJ_FLAG_HIDDEN);
+    }
+  }
   lv_timer_handler();
   if (millis() - lastSec >= 1000) {
     lastSec = millis();

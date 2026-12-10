@@ -177,6 +177,7 @@ std::vector<String> ids() {
   return std::vector<String>(s.begin(), s.end());
 }
 
+bool customized() { return fsMounted && FFat.exists(LAYOUT_FILE); }
 bool fsOk() { return fsMounted; }
 size_t fsUsed() { return fsMounted ? FFat.usedBytes() : 0; }
 size_t fsTotal() { return fsMounted ? FFat.totalBytes() : 0; }

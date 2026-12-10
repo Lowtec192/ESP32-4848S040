@@ -1,0 +1,239 @@
+#include "Backup.h"
+#include "config.h"
+#include "Sd.h"
+#include "Settings.h"
+#include "Board.h"
+#include <SD.h>
+#include <FFat.h>
+#include <time.h>
+#include <vector>
+#include <algorithm>
+
+namespace Backup {
+
+static const char *AUTO_NAME = "automatisch";
+static uint32_t autoAt = 0;
+
+static bool validName(const String &n) {
+  if (!n.length() || n.length() > 40 || n.startsWith(".")) return false;
+  for (char ch : n)
+    if (!isalnum((unsigned char)ch) && ch != '-' && ch != '_' && ch != ' ') return false;
+  return true;
+}
+
+static String dirOf(const String &name) { return String(SD_BACKUP "/") + name; }
+
+static String nowName() {
+  time_t t = time(nullptr);
+  struct tm tm;
+  localtime_r(&t, &tm);
+  char b[24];
+  if (tm.tm_year > 120) strftime(b, sizeof(b), "%Y-%m-%d_%H-%M-%S", &tm);
+  else snprintf(b, sizeof(b), "ohne-Uhrzeit-%lu", (unsigned long)(millis() / 1000));
+  return b;
+}
+
+// kompletten Ordner kopieren (rekursiv)
+static bool copyTree(fs::FS &src, const String &from, fs::FS &dst, const String &to, int &files) {
+  File dir = src.open(from);
+  if (!dir) return false;
+  if (!dir.isDirectory()) {
+    dir.close();
+    files++;
+    bool ok = Sd::copyFile(src, from, dst, to);
+    Board::panelResync();   // Flash-Zugriffe können das Bild verschieben
+    return ok;
+  }
+  Sd::mkdirs(dst, to.length() ? to : String("/"));
+  std::vector<String> kids;
+  for (File c = dir.openNextFile(); c; c = dir.openNextFile()) {
+    String n = c.name();
+    kids.push_back(n.substring(n.lastIndexOf('/') + 1));
+  }
+  dir.close();
+  bool ok = true;
+  for (auto &k : kids) {
+    if (k.endsWith(".tmp")) continue;
+    String f = (from == "/" ? String("") : from) + "/" + k;
+    ok &= copyTree(src, f, dst, to + "/" + k, files);
+  }
+  return ok;
+}
+
+static bool writeJson(const String &path, JsonDocument &d) {
+  File f = SD.open(path, FILE_WRITE);
+  if (!f) return false;
+  size_t n = serializeJsonPretty(d, f);
+  f.close();
+  return n > 0;
+}
+
+bool create(const String &nameIn, String &err) {
+  if (!Sd::mounted()) { err = "keine SD-Karte"; return false; }
+  String name = nameIn.length() ? nameIn : nowName();
+  if (!validName(name)) { err = "ungültiger Name"; return false; }
+  String dir = dirOf(name);
+  if (SD.exists(dir)) Sd::removeTree(SD, dir);
+  if (!Sd::mkdirs(SD, dir + "/daten")) { err = "Ordner kann nicht angelegt werden"; Sd::lost(); return false; }
+
+  JsonDocument info;
+  info["firmware"] = FW_VERSION;
+  info["serial"] = chipSuffix();
+  info["name"] = settings.name;
+  info["hostname"] = settings.effectiveHostname();
+  time_t t = time(nullptr);
+  if (t > 1700000000) info["time"] = (long long)t;
+  JsonDocument st;
+  settings.toJson(st.to<JsonObject>(), true);
+  int files = 0;
+  bool ok = writeJson(dir + "/info.json", info) && writeJson(dir + "/settings.json", st) &&
+            copyTree(FFat, "/", SD, dir + "/daten", files);
+  if (!ok) { err = "Schreiben auf die SD-Karte fehlgeschlagen"; return false; }
+  Serial.printf("[sicherung] %s: %d Dateien\n", name.c_str(), files);
+  if (name != AUTO_NAME) Events::add("Sicherung \"%s\" angelegt (%d Dateien)", name.c_str(), files);
+  return true;
+}
+
+bool readInfo(const String &name, JsonDocument &info) {
+  File f = SD.open(dirOf(name) + "/info.json");
+  if (!f) return false;
+  bool ok = !deserializeJson(info, f);
+  f.close();
+  return ok;
+}
+
+void list(JsonArray a) {
+  if (!Sd::mounted()) return;
+  File dir = SD.open(SD_BACKUP);
+  if (!dir || !dir.isDirectory()) return;
+  std::vector<String> names;
+  for (File f = dir.openNextFile(); f; f = dir.openNextFile())
+    if (f.isDirectory()) {
+      String n = f.name();
+      names.push_back(n.substring(n.lastIndexOf('/') + 1));
+    }
+  dir.close();
+  std::vector<std::pair<long long, String>> sorted;
+  for (auto &n : names) {
+    JsonDocument info;
+    if (!readInfo(n, info)) continue;
+    sorted.push_back({info["time"] | 0LL, n});
+  }
+  std::sort(sorted.begin(), sorted.end(), [](auto &x, auto &y) { return x.first > y.first; });
+  for (auto &e : sorted) {
+    JsonDocument info;
+    readInfo(e.second, info);
+    JsonObject o = a.add<JsonObject>();
+    o["name"] = e.second;
+    o["auto"] = e.second == AUTO_NAME;
+    o["firmware"] = info["firmware"];
+    o["serial"] = info["serial"];
+    o["device"] = info["name"];
+    o["hostname"] = info["hostname"];
+    o["sameDevice"] = String(info["serial"] | "") == chipSuffix();
+    if (info["time"].is<long long>()) o["time"] = info["time"];
+  }
+}
+
+String newest() {
+  JsonDocument d;
+  list(d.to<JsonArray>());
+  return d[0]["name"] | "";
+}
+
+bool remove(const String &name) {
+  if (!Sd::mounted() || !validName(name)) return false;
+  return Sd::removeTree(SD, dirOf(name));
+}
+
+bool restore(const String &name, const Options &o, String &err) {
+  if (!Sd::mounted()) { err = "keine SD-Karte"; return false; }
+  if (!validName(name)) { err = "ungültiger Name"; return false; }
+  String dir = dirOf(name);
+  if (!SD.exists(dir + "/settings.json")) { err = "Sicherung unvollständig"; return false; }
+
+  if (o.files && SD.exists(dir + "/daten")) {
+    // interner Speicher: erst leeren, dann den gesicherten Stand zurückkopieren
+    File root = FFat.open("/");
+    std::vector<String> top;
+    for (File c = root.openNextFile(); c; c = root.openNextFile()) {
+      String n = c.name();
+      top.push_back("/" + n.substring(n.lastIndexOf('/') + 1));
+    }
+    root.close();
+    for (auto &p : top) Sd::removeTree(FFat, p);
+    int files = 0;
+    if (!copyTree(SD, dir + "/daten", FFat, "", files)) { err = "Kopieren in den internen Speicher fehlgeschlagen"; return false; }
+    Serial.printf("[sicherung] %d Dateien zurückgeschrieben\n", files);
+  }
+
+  File f = SD.open(dir + "/settings.json");
+  JsonDocument st;
+  bool ok = f && !deserializeJson(st, f);
+  f.close();
+  if (!ok) { err = "settings.json unlesbar"; return false; }
+  JsonObject so = st.as<JsonObject>();
+  for (const char *k : {"hostnameDefault", "wifiPassSet", "webPassSet", "apiKeySet", "menuPinSet"}) so.remove(k);
+  if (!o.settings) {
+    // nur WLAN und/oder Name übernehmen
+    JsonDocument keep;
+    for (const char *k : {"ssid", "wifiPass", "name", "hostname"})
+      if (so[k].is<const char *>()) keep[k] = so[k];
+    st = keep;
+    so = st.as<JsonObject>();
+  }
+  if (!o.wifi) { so.remove("ssid"); so.remove("wifiPass"); }
+  if (!o.identity) { so.remove("name"); so.remove("hostname"); }
+  settings.fromJson(so);
+  settings.save();
+  Board::panelResync();
+  Events::add("Sicherung \"%s\" wiederhergestellt", name.c_str());
+  return true;
+}
+
+void scheduleAuto() { autoAt = millis() + 8000; }
+
+void loop() {
+  if (!autoAt || (int32_t)(millis() - autoAt) < 0) return;
+  autoAt = 0;
+  if (!settings.autoBackup || !Sd::mounted()) return;
+  String err;
+  if (!create(AUTO_NAME, err)) Serial.printf("[sicherung] automatisch fehlgeschlagen: %s\n", err.c_str());
+}
+
+// /wifi.txt:  ssid=…  passwort=…  (optional: name=…, hostname=…, behalten=ja)
+bool applyWifiTxt() {
+  if (!Sd::mounted() || !SD.exists("/wifi.txt")) return false;
+  File f = SD.open("/wifi.txt");
+  if (!f) return false;
+  JsonDocument d;
+  bool keep = false;
+  while (f.available()) {
+    String line = f.readStringUntil('\n');
+    line.trim();
+    if (!line.length() || line.startsWith("#")) continue;
+    int eq = line.indexOf('=');
+    if (eq < 1) continue;
+    String k = line.substring(0, eq), v = line.substring(eq + 1);
+    k.trim();
+    k.toLowerCase();
+    v.trim();
+    if (k == "ssid" || k == "wlan") d["ssid"] = v;
+    else if (k == "passwort" || k == "password" || k == "pass" || k == "kennwort") d["wifiPass"] = v;
+    else if (k == "name") d["name"] = v;
+    else if (k == "hostname") d["hostname"] = v;
+    else if (k == "behalten" || k == "keep") keep = v == "ja" || v == "yes" || v == "1" || v == "true";
+  }
+  f.close();
+  if (!(d["ssid"] | "")[0]) {
+    Events::add("wifi.txt ohne ssid – ignoriert");
+    return false;
+  }
+  settings.fromJson(d.as<JsonObjectConst>());
+  settings.save();
+  if (!keep) SD.remove("/wifi.txt");
+  Events::add("WLAN \"%s\" aus wifi.txt übernommen%s", settings.ssid.c_str(), keep ? "" : ", Datei gelöscht");
+  return true;
+}
+
+}  // namespace Backup

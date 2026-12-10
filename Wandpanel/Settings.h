@@ -31,6 +31,8 @@ struct Settings {
   int8_t buzzerPin = -1;          // Summer an freiem GPIO, -1 = keiner
   bool buzzerPassive = true;      // passiv (Ton per PWM) oder aktiv (an/aus)
   bool clickSound = false;        // Ton beim Tippen
+  // SD-Karte
+  bool autoBackup = true;         // nach Änderungen automatisch auf die Karte sichern
 
   void load();
   void save();

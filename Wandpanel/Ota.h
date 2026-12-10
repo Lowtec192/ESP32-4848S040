@@ -17,4 +17,12 @@ namespace Ota {
   String releaseNotes();
   String lastError();
   int compareVersions(const String &a, const String &b);   // <0, 0, >0
+
+  // Update von der SD-Karte: Wandpanel-x.y.z.bin im Hauptordner der Karte oder in /wandpanel
+  void sdScan();                   // Karte nach Firmware-Dateien durchsuchen
+  void sdList(JsonArray a);        // gefundene Dateien mit Version
+  bool sdAvailable();              // neuere Version auf der Karte
+  String sdVersion();              // höchste Version auf der Karte
+  String sdPath();
+  void requestSdInstall(const String &path);   // im nächsten loop() installieren
 }

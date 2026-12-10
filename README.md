@@ -16,6 +16,14 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/IoBroker.ESP32-4848S040](https
 - Bildschirmschoner: abdunkeln oder große Uhr mit Datum und einem Wert (z. B. Außentemperatur); erste Berührung weckt nur auf
 - Optionaler Summer an einem freien GPIO für einen Klickton
 - **Schnellmenü** über die Kopfzeile (nach unten ziehen oder antippen): Helligkeit, Putzmodus (30 s Touch-Sperre), Bildschirm aus, Status (WLAN, IP, Adapter, Firmware), Hinweis auf neue Firmware mit Installieren-Knopf, bis zu 4 eigene Kacheln, WLAN-Wechsel mit Bildschirmtastatur
+- **SD-Karte** (FAT32/exFAT) mit **Dateibrowser** im Web-UI für Karte und internen Speicher: hochladen (auch per Drag & Drop), herunterladen, umbenennen, löschen, Ordner anlegen, Vorschau für Bilder und Textdateien
+- **Sicherung** auf der SD-Karte (automatisch nach Änderungen und von Hand), Zurückspielen mit Auswahl; ein neues Panel bietet beim ersten Start an, die Sicherung zu übernehmen (Klonen)
+- **Update von der SD-Karte** ohne Internet, Hinweis im Schnellmenü
+- **wifi.txt** im Hauptordner der Karte richtet das WLAN ohne Einrichtungsmodus ein
+- **Diashow** als Bildschirmschoner (JPEG aus `/wandpanel/diashow`, optional mit Uhr und Wert), Bilder werden beim Hochladen im Browser auf 480×480 verkleinert
+- Verlaufsdiagramme bis 30 Tage, mit SD-Karte auch über Neustarts hinweg
+- **Ereignisprotokoll** (Start, WLAN, Adapter, Bedienungen, Updates, Sicherungen) im Web-UI und auf der Karte
+- Eigenes Hintergrundbild je Seite
 - Optionale PIN (bis 8 Ziffern) für WLAN-Wechsel und Update am Panel; ein neues WLAN wird erst getestet und bei Fehlschlag nach 20 s auf das alte zurückgestellt
 - Web-Oberfläche im USB-Gate-Design: Übersicht, Seiten-Designer mit Live-Vorschau, Einstellungen, System
 - WLAN-Einrichtung über einen eigenen Access Point mit QR-Code auf dem Display
@@ -88,6 +96,32 @@ Spätere Updates gehen direkt am Panel über **System → Online-Update aus GitH
 
 Der Einrichtungs-AP startet nur, wenn seit dem Einschalten noch keine Verbindung zustande kam (kein WLAN eingetragen oder 20 s ohne Verbindung). Fällt das WLAN später aus, verbindet sich das Panel selbst neu.
 
+### SD-Karte
+
+Der Steckplatz hängt an CS 42, MISO 41, SCK 48 und MOSI 47 (SCK/MOSI teilt er sich mit der Initialisierung des Displays, die nur beim Start läuft). Karte mit FAT32 oder exFAT formatieren. Ohne Karte läuft alles wie bisher; eine nachträglich gesteckte Karte bindet das Panel ein, sobald der Bildschirm abgedunkelt ist, oder sofort über **Dateien → Karte einlesen**.
+
+```
+/wifi.txt                    WLAN-Ersteinrichtung (wird danach gelöscht)
+/Wandpanel-x.y.z.bin         Firmware für das Update von der Karte (auch in /wandpanel)
+/wandpanel/diashow/          JPEG-Bilder für den Bildschirmschoner (nur Baseline-JPEG)
+/wandpanel/sicherung/<name>/ info.json, settings.json (mit Passwörtern!), daten/ (interner Speicher)
+/wandpanel/verlauf/          Verlauf der Diagrammkacheln
+/wandpanel/protokoll/        ereignisse.log (rotiert bei 256 kB)
+```
+
+`wifi.txt`:
+
+```
+ssid=MeinWLAN
+passwort=geheim
+# optional
+name=Wandpanel Flur
+hostname=wandpanel-flur
+behalten=ja        # Datei nicht löschen, z. B. um mehrere Panels einzurichten
+```
+
+Die Sicherung enthält alle Passwörter im Klartext – die Karte entsprechend aufbewahren.
+
 Als Vorgabe-Layout sind die drei Seiten aus dem alten HASPmota-Panel hinterlegt: Zuhause, Heizung und Saugroboter mit den bekannten ioBroker-IDs.
 
 ## Schnittstellen
@@ -106,6 +140,12 @@ Ist ein Passwort gesetzt, gilt Basic-Auth oder der Header `X-API-Key`.
 | POST | `/api/relay` | `{"relay":1,"on":true}` |
 | GET | `/api/screen.bmp` | Bildschirmfoto (blockiert das Panel ca. 1 s) |
 | GET/POST | `/api/bg` | Hintergrundbild (480×480 RGB565, multipart), `POST /api/bg/delete` |
+| GET | `/api/bgs` | Seitenbilder; `GET/POST /api/bgs/<name>` (480×480 RGB565), `POST /api/bgs/<name>/delete` |
+| GET | `/api/files?fs=sd\|int&path=/` | Dateiliste; `GET /api/files/get?fs&path[&dl=1]`, `POST /api/files/upload?fs&path` (multipart), `POST /api/files/op` (`{"op":"delete\|mkdir\|rename","fs","path","to"}`) |
+| POST | `/api/sd/mount` | SD-Karte neu einbinden |
+| GET/POST | `/api/backup` | Sicherungen auflisten; `{"action":"create"}`, `{"action":"restore","name","files","settings","wifi","identity"}`, `{"action":"delete","name"}` |
+| GET/POST | `/api/update/sd` | Firmware-Dateien auf der Karte; `{"path":"/Wandpanel-x.y.z.bin"}` installiert |
+| GET | `/api/events` | Ereignisprotokoll (letzte 150 Einträge) |
 | GET | `/api/icons` | Liste der eigenen Icons; `GET/POST /api/icons/<name>` (40×40 A8), `POST /api/icons/<name>/delete` |
 | POST | `/api/update` | Firmware (multipart) |
 | GET/POST | `/api/update/github` | Online-Update: Stand abfragen, `{"action":"check"}`, `{"action":"install"}` |
@@ -157,13 +197,15 @@ Werte werden immer als Text übertragen. Den Typ (Zahl/Bool) wandelt der Adapter
 | `shutter` | `state` (Position), `target` (Sollposition), `up`/`down`/`stop` + `upValue`/`downValue`/`stopValue`, `invert` |
 | `color` | `state` (`#RRGGBB`), `ct` (Farbtemperatur), `ctMin`, `ctMax`, `ctMired` |
 | `thermostat` | `state` (Ist), `target` (Soll), `step`, `min`, `max`, `decimals`, `unit` |
-| `chart` | `state`, `hours` (1/3/6/12/24), `unit`, `decimals`, `min`, `max` |
+| `chart` | `state`, `hours` (1/3/6/12/24/168/720), `unit`, `decimals`, `min`, `max` |
 | `clock` | `bg` |
 | `text` | `text`, `bg` |
 
+Seiten: `title`, `icon`, `bg` (Name eines Seitenbilds, `-` = keins, leer = allgemeines Hintergrundbild), `tiles`.
+
 Alle Kacheln: `col`, `row`, `w`, `h`, `label`, `icon` (eingebaut oder `u:name` für eigene), `color`, `labelSize` (s/m/l), `valueSize` (s/m/l/xl), `confirm`, `longAction` (wie `actions`).
 
-Außerdem auf oberster Ebene: `theme` (`mode` dark/light, `accent`, `bgImage`, `tileOpa`) `saver` (`mode` dim/clock, `state`, `label`, `unit`, `decimals`) und `quick` (`tiles`: bis zu 4 Kacheln des Schnellmenüs, `row` 0, `h` 1, `col` 0–3).
+Außerdem auf oberster Ebene: `theme` (`mode` dark/light, `accent`, `bgImage`, `tileOpa`) `saver` (`mode` dim/clock/slides, `state`, `label`, `unit`, `decimals`, für die Diashow `interval` in s, `shuffle`, `overlay` clock/none, `bright` in %) und `quick` (`tiles`: bis zu 4 Kacheln des Schnellmenüs, `row` 0, `h` 1, `col` 0–3).
 
 ## Entwicklung
 

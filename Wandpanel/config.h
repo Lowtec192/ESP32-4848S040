@@ -11,7 +11,7 @@
 // ============================================================
 
 #define FW_NAME     "Wandpanel"
-#define FW_VERSION  "0.5.2"
+#define FW_VERSION  "0.6.0"
 #define DEVICE_TYPE "wandpanel"   // Kennung für mDNS und ioBroker-Adapter
 #define GITHUB_REPO "Lowtec192/ESP32-4848S040"   // Quelle für das Online-Update
 
@@ -46,3 +46,15 @@ static const int RELAY_PINS[RELAY_COUNT] = {40, 2, 1};
 #define BG_FILE     "/bg.rgb565"
 #define ICON_DIR    "/icons"
 #define ICON_PX     40
+#define BG_DIR      "/bg"          // weitere Hintergrundbilder (je Seite), <name>.rgb565
+
+// ---------- SD-Karte (SPI, teilt SCK/MOSI mit der Display-Initialisierung) ----------
+#define PIN_SD_CS   42
+#define PIN_SD_MISO 41
+#define PIN_SD_SCK  48
+#define PIN_SD_MOSI 47
+#define SD_DIR      "/wandpanel"               // eigener Ordner auf der Karte
+#define SD_BACKUP   SD_DIR "/sicherung"
+#define SD_SLIDES   SD_DIR "/diashow"
+#define SD_HIST     SD_DIR "/verlauf"
+#define SD_LOG      SD_DIR "/protokoll"

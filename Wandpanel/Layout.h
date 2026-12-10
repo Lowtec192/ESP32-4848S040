@@ -12,6 +12,7 @@ namespace Layout {
   void resetToDefault();
   uint32_t revision();                // zählt bei jeder Änderung hoch
   std::vector<String> ids();          // alle verwendeten ioBroker-IDs (ohne relay:)
+  bool customized();                  // eigenes Layout gespeichert (nicht die Vorgabe)
   bool fsOk();
   size_t fsUsed();
   size_t fsTotal();
