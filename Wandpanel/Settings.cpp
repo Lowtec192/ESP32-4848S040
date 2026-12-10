@@ -35,6 +35,8 @@ void Settings::load() {
   homeAfter = prefs.getUShort("homeaft", homeAfter);
   rotation = prefs.getUChar("rot", rotation) & 3;
   decimalComma = prefs.getBool("dcomma", decimalComma);
+  pclkMHz = constrain(prefs.getUChar("pclk", pclkMHz), 6, 16);
+  bounceBuffer = prefs.getBool("bounce", bounceBuffer);
   relays = prefs.getBool("relays", relays);
   relayInvert = prefs.getBool("relinv", relayInvert);
   prefs.end();
@@ -58,6 +60,8 @@ void Settings::save() {
   prefs.putUShort("homeaft", homeAfter);
   prefs.putUChar("rot", rotation);
   prefs.putBool("dcomma", decimalComma);
+  prefs.putUChar("pclk", pclkMHz);
+  prefs.putBool("bounce", bounceBuffer);
   prefs.putBool("relays", relays);
   prefs.putBool("relinv", relayInvert);
   prefs.end();
@@ -78,6 +82,8 @@ void Settings::toJson(JsonObject o, bool withSecrets) const {
   o["homeAfter"] = homeAfter;
   o["rotation"] = rotation;
   o["decimalComma"] = decimalComma;
+  o["pclkMHz"] = pclkMHz;
+  o["bounceBuffer"] = bounceBuffer;
   o["relays"] = relays;
   o["relayInvert"] = relayInvert;
   // Passwörter werden nie ausgeliefert, nur ob eins gesetzt ist
@@ -125,6 +131,11 @@ bool Settings::fromJson(JsonObjectConst o) {
   takeNum(o, "homeAfter", homeAfter, 0, 3600);
   takeNum(o, "rotation", rotation, 0, 3);
   if (o["decimalComma"].is<bool>()) decimalComma = o["decimalComma"];
+  uint8_t oldP = pclkMHz;
+  bool oldB = bounceBuffer;
+  takeNum(o, "pclkMHz", pclkMHz, 6, 16);
+  if (o["bounceBuffer"].is<bool>()) bounceBuffer = o["bounceBuffer"];
+  displayRestartNeeded = (oldP != pclkMHz) || (oldB != bounceBuffer);
   if (o["relays"].is<bool>()) relays = o["relays"];
   if (o["relayInvert"].is<bool>()) relayInvert = o["relayInvert"];
   return netChanged;

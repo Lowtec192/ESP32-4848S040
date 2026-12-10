@@ -593,6 +593,7 @@ void progress(const String &title, int pct) {
   lv_label_set_text(progLbl, title.c_str());
   lv_bar_set_value(progBar, pct, LV_ANIM_OFF);
   wake();
+  Board::panelResync();   // während Updates wird laufend in den Flash geschrieben
   lv_timer_handler();
 }
 

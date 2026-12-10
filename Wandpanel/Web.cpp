@@ -117,6 +117,8 @@ static void apiSettingsPost() {
   bool oldRelays = settings.relays;
   bool net = settings.fromJson(d.as<JsonObjectConst>());
   settings.save();
+  Board::panelResync();
+  if (settings.displayRestartNeeded) { restartPending = true; pendingAt = millis(); }
   if (settings.rotation != oldRot) Gui::applyRotation();
   if (settings.relays != oldRelays) Board::relaysBegin();
   Gui::wake();
@@ -128,6 +130,7 @@ static void apiSettingsPost() {
   JsonDocument r;
   r["ok"] = true;
   r["reconnect"] = net;
+  r["restart"] = settings.displayRestartNeeded;
   sendJson(r);
 }
 
@@ -140,7 +143,9 @@ static void apiLayoutGet() {
 static void apiLayoutPost() {
   if (!auth()) return;
   String err;
-  if (!Layout::set(server.arg("plain"), err)) return sendErr(err);
+  bool ok = Layout::set(server.arg("plain"), err);
+  Board::panelResync();
+  if (!ok) return sendErr(err);
   Gui::rebuild();
   Gui::wake();
   Link::sendIds();
@@ -155,6 +160,7 @@ static void apiLayoutReset() {
   Layout::resetToDefault();
   String err;
   Layout::set(Layout::json(), err);
+  Board::panelResync();
   Gui::rebuild();
   Link::sendIds();
   sendOk();
@@ -194,6 +200,7 @@ static void apiDisplay() {
   if (d["brightness"].is<int>()) {
     settings.brightness = constrain(d["brightness"].as<int>(), 5, 100);
     settings.save();
+    Board::panelResync();
     Gui::wake();
   }
   sendOk();
@@ -292,7 +299,7 @@ static void updateUpload() {
     if (Update.write(up.buf, up.currentSize) != up.currentSize) updateError = Update.errorString();
     if (total) {
       int pct = Update.progress() * 100 / total;
-      if (pct != lastPct && pct % 5 == 0) { Gui::progress("Firmware-Update", pct); lastPct = pct; }
+      if (pct != lastPct && pct % 5 == 0) { Board::panelResync(); Gui::progress("Firmware-Update", pct); lastPct = pct; }
     }
   } else if (up.status == UPLOAD_FILE_END) {
     if (!updateError.length() && !Update.end(true)) updateError = Update.errorString();

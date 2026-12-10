@@ -8,6 +8,7 @@ namespace Board {
 
   bool begin();                         // Display + Touch + Backlight
   void setRotation(uint8_t r);          // 0..3
+  void panelResync();                   // nach Flash-Schreibzugriffen aufrufen
   void setBacklight(uint8_t pct);       // 0..100
   uint8_t backlight();
 

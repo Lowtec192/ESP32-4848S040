@@ -7,6 +7,7 @@
 #include <HTTPClient.h>
 #include <Update.h>
 #include <mbedtls/sha256.h>
+#include <esp_heap_caps.h>
 
 // Zertifikatsbündel aus dem ESP-IDF (dieselben Stammzertifikate wie im Browser)
 extern const uint8_t ca_bundle_start[] asm("_binary_x509_crt_bundle_start");
@@ -28,7 +29,42 @@ static int pct = -1;
 
 static void secureClient(NetworkClientSecure &c) {
   c.setCACertBundle(ca_bundle_start, ca_bundle_end - ca_bundle_start);
-  c.setTimeout(15);
+  c.setHandshakeTimeout(30);
+}
+
+// Fehlertext inkl. TLS-Grund, z. B. "HTTP -1 (TLS: X509 - Certificate verification failed)"
+static String httpError(const char *what, int code, NetworkClientSecure &c) {
+  String e = String(what) + ": " + HTTPClient::errorToString(code);
+  if (code < 0) {
+    char buf[100] = "";
+    if (c.lastError(buf, sizeof(buf)) && buf[0]) e += String(" (TLS: ") + buf + ")";
+  }
+  e += " – intern frei " + String(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) >> 10) + " kB";
+  return e;
+}
+
+// Download-Adresse auflösen: github.com antwortet mit 302 auf den Speicher-Server.
+// Bewusst von Hand statt über HTTPClient-Weiterleitung, damit jede Verbindung frisch aufgebaut wird.
+static bool resolveRedirect(const String &url, String &out) {
+  NetworkClientSecure client;
+  secureClient(client);
+  HTTPClient http;
+  http.setUserAgent(FW_NAME "/" FW_VERSION);
+  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+  const char *hdrs[] = {"Location"};
+  http.collectHeaders(hdrs, 1);
+  if (!http.begin(client, url)) { error = "Verbindung fehlgeschlagen"; return false; }
+  int code = http.GET();
+  if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+    out = http.header("Location");
+    http.end();
+    if (!out.length()) { error = "Weiterleitung ohne Ziel"; return false; }
+    return true;
+  }
+  if (code == 200) { out = url; http.end(); return true; }   // keine Weiterleitung
+  error = httpError("GitHub", code, client);
+  http.end();
+  return false;
 }
 
 int compareVersions(const String &a, const String &b) {
@@ -52,7 +88,7 @@ static bool doCheck() {
   http.addHeader("Accept", "application/vnd.github+json");
   int code = http.GET();
   if (code != 200) {
-    error = code == 404 ? "noch kein Release vorhanden" : "GitHub antwortet " + String(code);
+    error = code == 404 ? String("noch kein Release vorhanden") : httpError("GitHub", code, client);
     http.end();
     return false;
   }
@@ -99,15 +135,18 @@ static bool doInstall() {
   pct = 0;
   Gui::progress("Update auf " + latest, 0);
   Serial.printf("[ota] lade %s\n", binUrl.c_str());
+  String dl;
+  if (!resolveRedirect(binUrl, dl)) return false;
+  Serial.printf("[ota] Download-Server: %s\n", dl.substring(0, dl.indexOf('/', 8)).c_str());
 
   NetworkClientSecure client;
   secureClient(client);
   HTTPClient http;
   http.setUserAgent(FW_NAME "/" FW_VERSION);
-  http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);   // GitHub leitet auf den Download-Server um
-  if (!http.begin(client, binUrl)) { error = "Verbindung fehlgeschlagen"; return false; }
+  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+  if (!http.begin(client, dl)) { error = "Verbindung fehlgeschlagen"; return false; }
   int code = http.GET();
-  if (code != 200) { error = "Download: HTTP " + String(code); http.end(); return false; }
+  if (code != 200) { error = httpError("Download", code, client); http.end(); return false; }
   int len = http.getSize();
   if (len <= 0) len = binSize;
   if (len <= 0 || !Update.begin(len)) {

@@ -22,6 +22,8 @@ struct Settings {
   uint16_t homeAfter = 120;       // s bis zurück zur ersten Seite, 0 = nie
   uint8_t rotation = 0;           // 0..3 (je 90°)
   bool decimalComma = true;
+  uint8_t pclkMHz = 12;           // Pixeltakt 6..16 MHz (Neustart)
+  bool bounceBuffer = true;       // Bildausgabe über interne Puffer (Neustart)
   // Hardware
   bool relays = false;            // Variante mit Relais
   bool relayInvert = false;
@@ -31,6 +33,7 @@ struct Settings {
   void toJson(JsonObject o, bool withSecrets = false) const;
   // übernimmt nur vorhandene Felder; liefert true wenn Netzwerk neu starten muss
   bool fromJson(JsonObjectConst o);
+  bool displayRestartNeeded = false;   // Pixeltakt/Bounce geändert
   String effectiveHostname() const;
 };
 

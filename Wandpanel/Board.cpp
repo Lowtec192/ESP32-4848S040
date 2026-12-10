@@ -1,4 +1,9 @@
+// Zugriff auf den privaten Panel-Handle von Arduino_ESP32RGBPanel (für panelResync)
+#define private public
+#include <Arduino_GFX_Library.h>
+#undef private
 #include "Board.h"
+#include <esp_lcd_panel_rgb.h>
 #include "config.h"
 #include "Settings.h"
 #include <Wire.h>
@@ -8,23 +13,34 @@ namespace Board {
 // ---------------- Display ----------------
 static Arduino_DataBus *bus = new Arduino_SWSPI(
     GFX_NOT_DEFINED /* DC */, PIN_LCD_CS, PIN_LCD_SCK, PIN_LCD_MOSI, GFX_NOT_DEFINED /* MISO */);
+static Arduino_ESP32RGBPanel *rgbpanel = nullptr;
+Arduino_RGB_Display *gfx = nullptr;
 
-static Arduino_ESP32RGBPanel *rgbpanel = new Arduino_ESP32RGBPanel(
-    PIN_LCD_DE, PIN_LCD_VSYNC, PIN_LCD_HSYNC, PIN_LCD_PCLK,
-    11 /* R0 */, 12 /* R1 */, 13 /* R2 */, 14 /* R3 */, 0 /* R4 */,
-    8 /* G0 */, 20 /* G1 */, 3 /* G2 */, 46 /* G3 */, 9 /* G4 */, 10 /* G5 */,
-    4 /* B0 */, 5 /* B1 */, 6 /* B2 */, 7 /* B3 */, 15 /* B4 */,
-    1 /* hsync_polarity */, 10 /* hsync_front_porch */, 8 /* hsync_pulse_width */, 50 /* hsync_back_porch */,
-    1 /* vsync_polarity */, 10 /* vsync_front_porch */, 8 /* vsync_pulse_width */, 20 /* vsync_back_porch */,
-    0 /* pclk_active_neg */, 12000000 /* prefer_speed */, false /* useBigEndian */,
-    0 /* de_idle_high */, 0 /* pclk_idle_high */, 0 /* bounce_buffer_size_px */);
-// Kein Bounce-Buffer: Der wird bei Flash-Zugriffen (Speichern, Update) nicht nachgeladen und das
-// Bild verrutscht dauerhaft (0.1.5–0.2.0). Ohne Bounce-Buffer liest das Panel per DMA direkt aus
-// dem PSRAM; Aussetzer korrigiert der Treiber selbst im nächsten VSYNC (LCD_RGB_RESTART_IN_VSYNC).
+// Panel erst in begin() anlegen, damit Pixeltakt und Bounce-Buffer aus den Einstellungen kommen
+static void createPanel() {
+  uint32_t pclk = (uint32_t)settings.pclkMHz * 1000000UL;
+  size_t bounce = settings.bounceBuffer ? SCREEN_W * 10 : 0;
+  Serial.printf("[gfx] Pixeltakt %u MHz, Bounce-Buffer %s\n", settings.pclkMHz, bounce ? "an" : "aus");
+  rgbpanel = new Arduino_ESP32RGBPanel(
+      PIN_LCD_DE, PIN_LCD_VSYNC, PIN_LCD_HSYNC, PIN_LCD_PCLK,
+      11 /* R0 */, 12 /* R1 */, 13 /* R2 */, 14 /* R3 */, 0 /* R4 */,
+      8 /* G0 */, 20 /* G1 */, 3 /* G2 */, 46 /* G3 */, 9 /* G4 */, 10 /* G5 */,
+      4 /* B0 */, 5 /* B1 */, 6 /* B2 */, 7 /* B3 */, 15 /* B4 */,
+      1 /* hsync_polarity */, 10 /* hsync_front_porch */, 8 /* hsync_pulse_width */, 50 /* hsync_back_porch */,
+      1 /* vsync_polarity */, 10 /* vsync_front_porch */, 8 /* vsync_pulse_width */, 20 /* vsync_back_porch */,
+      0 /* pclk_active_neg */, (int32_t)pclk /* prefer_speed */, false /* useBigEndian */,
+      0 /* de_idle_high */, 0 /* pclk_idle_high */, bounce /* bounce_buffer_size_px */);
+  gfx = new Arduino_RGB_Display(
+      SCREEN_W, SCREEN_H, rgbpanel, 0 /* rotation */, true /* auto_flush */,
+      bus, GFX_NOT_DEFINED /* RST */, st7701_type9_init_operations, sizeof(st7701_type9_init_operations));
+}
 
-Arduino_RGB_Display *gfx = new Arduino_RGB_Display(
-    SCREEN_W, SCREEN_H, rgbpanel, 0 /* rotation */, true /* auto_flush */,
-    bus, GFX_NOT_DEFINED /* RST */, st7701_type9_init_operations, sizeof(st7701_type9_init_operations));
+// Bildausgabe neu synchronisieren. Nötig nach Flash-Schreibzugriffen: Solange der Cache aus ist,
+// kann der Bounce-Buffer nicht nachgeladen werden und das Bild verrutscht. Der Neustart greift im
+// nächsten VSYNC. Arduino_GFX gibt den Panel-Handle nicht heraus, daher der Zugriff oben (private).
+void panelResync() {
+  if (rgbpanel && rgbpanel->_panel_handle) esp_lcd_rgb_panel_restart(rgbpanel->_panel_handle);
+}
 
 static uint8_t blPct = 0;
 static bool blPwm = false;   // false = LEDC nicht verfügbar, Beleuchtung nur an/aus
@@ -137,6 +153,7 @@ bool begin() {
     pinMode(PIN_BL, OUTPUT);
   }
   setBacklight(100);   // während des Starts volle Helligkeit
+  createPanel();
   if (!gfx->begin()) {
     Serial.println("[gfx] begin fehlgeschlagen");
     return false;

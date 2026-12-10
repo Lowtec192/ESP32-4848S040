@@ -472,7 +472,7 @@ async function loadLayout() {
 }
 
 // ---------------- Einstellungen ----------------
-const SET_FIELDS = ['name', 'hostname', 'ssid', 'ntp', 'tz', 'webUser', 'brightness', 'dimBrightness', 'dimAfter', 'offAfter', 'homeAfter', 'rotation', 'decimalComma', 'relays', 'relayInvert'];
+const SET_FIELDS = ['name', 'hostname', 'ssid', 'ntp', 'tz', 'webUser', 'brightness', 'dimBrightness', 'dimAfter', 'offAfter', 'homeAfter', 'rotation', 'decimalComma', 'pclkMHz', 'bounceBuffer', 'relays', 'relayInvert'];
 async function loadSettings() {
   try {
     const s = S.settings = await api('/api/settings');
@@ -503,7 +503,8 @@ $('#setSave').onclick = async () => {
   for (const k of ['wifiPass', 'webPass', 'apiKey']) { const v = $('#s_' + k).value; if (v !== '') o[k] = v.trim() === '' ? '' : v; }
   try {
     const r = await api('/api/settings', { json: o });
-    $('#setMsg').innerHTML = '<span class="ok">Gespeichert.</span>' + (r.reconnect ? ' WLAN verbindet neu – die Seite ist evtl. kurz nicht erreichbar.' : '');
+    $('#setMsg').innerHTML = '<span class="ok">Gespeichert.</span>' + (r.restart ? ' Das Panel startet wegen der Bildausgabe neu …' : r.reconnect ? ' WLAN verbindet neu – die Seite ist evtl. kurz nicht erreichbar.' : '');
+    if (r.restart) { setTimeout(() => location.reload(), 8000); return; }
     if (o.webPass !== undefined && o.webPass !== '') setTimeout(() => location.reload(), 600);
     else loadSettings();
   } catch (e) { $('#setMsg').innerHTML = '<span class="err">Fehler: ' + esc(e.message) + '</span>'; }

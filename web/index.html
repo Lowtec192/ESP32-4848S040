@@ -120,6 +120,12 @@
         <label>Zurück zur ersten Seite nach (s, 0 = nie)<input id="s_homeAfter" type="number" min="0" max="3600"></label>
         <label>Drehung<select id="s_rotation"><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select></label>
         <label class="chk"><input id="s_decimalComma" type="checkbox"> Dezimalkomma statt Punkt</label>
+        <h3 style="margin-top:16px">Bildausgabe</h3>
+        <div class="row2">
+          <label>Pixeltakt<select id="s_pclkMHz"><option value="8">8 MHz</option><option value="10">10 MHz</option><option value="12">12 MHz</option><option value="14">14 MHz</option><option value="16">16 MHz</option></select></label>
+          <label class="chk" style="margin-top:28px"><input id="s_bounceBuffer" type="checkbox"> Bounce-Buffer</label>
+        </div>
+        <p class="muted small">Bei Flackern oder verrutschtem Bild hier probieren. Das Panel startet nach dem Speichern neu.</p>
       </div>
       <div class="card">
         <h3>Zeit</h3>
