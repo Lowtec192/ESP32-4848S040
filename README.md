@@ -158,6 +158,8 @@ Alle Kacheln: `col`, `row`, `w`, `h`, `label`, `icon`, `color`.
 - `web/` ändern, danach `python3 tools/build_web.py` ausführen (erzeugt `Wandpanel/WebAssets.h`)
 - Icons in `tools/icons.txt` ergänzen, danach `python3 tools/make_fonts.py` ausführen (braucht Node.js und `npm i lv_font_conv @mdi/font @mdi/js @fontsource/source-sans-3` in `tools/`)
 
-## Lizenzen
+## Lizenz
 
-Material Design Icons: Apache 2.0 · Source Sans 3: SIL Open Font License 1.1
+Firmware und Web-Oberfläche stehen unter der **GNU GPL v3.0** (siehe `LICENSE`): frei nutzbar und veränderbar, Weitergaben ebenfalls unter der GPL. Wer das Projekt kommerziell einsetzen möchte, meldet sich bitte vorher kurz über GitHub.
+
+Enthaltene Fremdinhalte: Material Design Icons (Apache 2.0), Source Sans 3 (SIL Open Font License 1.1), LVGL (MIT), GFX Library for Arduino (BSD), ArduinoJson (MIT), WebSockets (LGPL 2.1), ESP Web Tools (Apache 2.0).
