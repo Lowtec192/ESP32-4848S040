@@ -19,8 +19,8 @@ Arduino_RGB_Display *gfx = nullptr;
 // Panel erst in begin() anlegen, damit Pixeltakt und Bounce-Buffer aus den Einstellungen kommen
 static void createPanel() {
   uint32_t pclk = (uint32_t)settings.pclkMHz * 1000000UL;
-  size_t bounce = settings.bounceBuffer ? SCREEN_W * 10 : 0;
-  Serial.printf("[gfx] Pixeltakt %u MHz, Bounce-Buffer %s\n", settings.pclkMHz, bounce ? "an" : "aus");
+  size_t bounce = (size_t)SCREEN_W * settings.bounceLines;
+  Serial.printf("[gfx] Pixeltakt %u MHz, Bounce-Buffer %u Zeilen\n", settings.pclkMHz, settings.bounceLines);
   rgbpanel = new Arduino_ESP32RGBPanel(
       PIN_LCD_DE, PIN_LCD_VSYNC, PIN_LCD_HSYNC, PIN_LCD_PCLK,
       11 /* R0 */, 12 /* R1 */, 13 /* R2 */, 14 /* R3 */, 0 /* R4 */,
