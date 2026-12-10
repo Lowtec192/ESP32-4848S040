@@ -151,6 +151,15 @@
         <label>Name<input id="s_name"></label>
         <label>Helligkeit <span id="v_brightness"></span><input id="s_brightness" type="range" min="5" max="100"></label>
         <label>Gedimmte Helligkeit <span id="v_dimBrightness"></span><input id="s_dimBrightness" type="range" min="0" max="100"></label>
+        <details class="blcal">
+          <summary>Beleuchtung abgleichen</summary>
+          <p class="muted small">Der LED-Treiber des Panels setzt erst ab einem bestimmten Tastgrad ein und springt kurz vor 100 % auf volle Helligkeit. Hier wird der nutzbare Bereich eingestellt. Beim Verschieben zeigt das Panel den Wert 5 s lang direkt an.</p>
+          <label>PWM-Frequenz<select id="s_blFreq"><option value="100">100 Hz</option><option value="200">200 Hz</option><option value="500">500 Hz (Vorgabe)</option><option value="1000">1 kHz</option><option value="2000">2 kHz</option><option value="5000">5 kHz (bis 0.6.2)</option><option value="20000">20 kHz</option></select></label>
+          <label>Untergrenze: gerade noch hell <span id="v_blMin"></span><input id="s_blMin" type="range" min="0" max="90"></label>
+          <label>Obergrenze: volle Helligkeit <span id="v_blMax"></span><input id="s_blMax" type="range" min="10" max="100"></label>
+          <label class="chk"><input id="s_blFade" type="checkbox"> weich überblenden</label>
+          <p class="muted small">Vorgehen: Frequenz wählen, Untergrenze so weit verringern, dass das Bild gerade noch sichtbar ist, Obergrenze auf den Wert, ab dem es nicht mehr heller wird. Danach speichern. Die Helligkeitsregler verteilen sich dann gleichmäßig auf diesen Bereich.</p>
+        </details>
         <div class="row2">
           <label>Dimmen nach (s, 0 = nie)<input id="s_dimAfter" type="number" min="0" max="3600"></label>
           <label>Ausschalten nach (s, 0 = nie)<input id="s_offAfter" type="number" min="0" max="36000"></label>

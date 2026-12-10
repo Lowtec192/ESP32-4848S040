@@ -24,7 +24,12 @@ struct Settings {
   uint8_t rotation = 0;           // 0..3 (je 90°)
   bool decimalComma = true;
   uint8_t pclkMHz = 12;           // Pixeltakt 6..16 MHz (Neustart)
-  uint8_t bounceLines = 30;       // Bounce-Buffer in Zeilen: 0 = aus, 10/20/30/40 (Neustart)
+  uint8_t bounceLines = 30;
+  // Hintergrundbeleuchtung: der LED-Treiber verträgt nur niedrige PWM-Frequenzen sauber
+  uint16_t blFreq = 500;          // Hz
+  uint8_t blMin = 0;              // Tastgrad in %, ab dem es sichtbar leuchtet (1 % Helligkeit)
+  uint8_t blMax = 100;            // Tastgrad in % für 100 % Helligkeit
+  bool blFade = true;             // weich überblenden       // Bounce-Buffer in Zeilen: 0 = aus, 10/20/30/40 (Neustart)
   // Hardware
   bool relays = false;            // Variante mit Relais
   bool relayInvert = false;

@@ -182,3 +182,4 @@ a.btn:hover{filter:brightness(1.06)}
 #bakTbl td,#sdUpdTbl td{word-break:normal}
 .th-mode{position:absolute;left:10px;top:40px;font-size:16px;opacity:.65}
 .dprops h4.sub{margin:16px 0 4px;font-size:14px}
+.blcal{margin:10px 0 4px;border:1px solid var(--line);border-radius:4px;padding:6px 10px}.blcal summary{cursor:pointer;font-weight:600}

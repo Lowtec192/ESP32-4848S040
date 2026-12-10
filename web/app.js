@@ -774,7 +774,7 @@ async function loadLayout() {
 }
 
 // ---------------- Einstellungen ----------------
-const SET_FIELDS = ['name', 'hostname', 'ssid', 'ntp', 'tz', 'webUser', 'brightness', 'dimBrightness', 'dimAfter', 'offAfter', 'homeAfter', 'rotation', 'decimalComma', 'pclkMHz', 'bounceLines', 'relays', 'relayInvert', 'buzzerPin', 'buzzerPassive', 'clickSound'];
+const SET_FIELDS = ['name', 'hostname', 'ssid', 'ntp', 'tz', 'webUser', 'brightness', 'dimBrightness', 'dimAfter', 'offAfter', 'homeAfter', 'rotation', 'decimalComma', 'pclkMHz', 'bounceLines', 'relays', 'relayInvert', 'buzzerPin', 'buzzerPassive', 'clickSound', 'blFreq', 'blMin', 'blMax', 'blFade'];
 async function loadSettings() {
   try {
     const s = S.settings = await api('/api/settings');
@@ -787,10 +787,21 @@ async function loadSettings() {
     $('#apiKeyInfo').textContent = s.apiKeySet ? 'Ein Schlüssel ist gesetzt. Ein Leerzeichen eintragen = Schlüssel entfernen.' : 'Kein Schlüssel gesetzt – der Adapter verbindet sich ohne.';
     $('#userBox').classList.toggle('hidden', !s.webPassSet);
     $('#userName').textContent = s.webUser;
-    ['brightness', 'dimBrightness'].forEach(k => $('#v_' + k).textContent = $('#s_' + k).value + ' %');
+    ['brightness', 'dimBrightness', 'blMin', 'blMax'].forEach(k => $('#v_' + k).textContent = $('#s_' + k).value + ' %');
   } catch (e) { $('#setMsg').textContent = 'Laden fehlgeschlagen: ' + e.message; }
 }
 ['brightness', 'dimBrightness'].forEach(k => $('#s_' + k).oninput = e => $('#v_' + k).textContent = e.target.value + ' %');
+// Beleuchtung abgleichen: Rohwert direkt am Panel zeigen (gedrosselt)
+let blT = 0;
+function blTest(duty) {
+  const now = Date.now(); if (now - blT < 120) return; blT = now;
+  api('/api/display', { json: { blTest: +duty, blFreq: +$('#s_blFreq').value } }).catch(() => {});
+}
+['blMin', 'blMax'].forEach(k => {
+  $('#s_' + k).oninput = e => { $('#v_' + k).textContent = e.target.value + ' %'; blTest(e.target.value); };
+  $('#s_' + k).onchange = e => { blT = 0; blTest(e.target.value); };   // letzter Wert beim Loslassen
+});
+$('#s_blFreq').onchange = () => { blT = 0; blTest($('#s_blMin').value); };
 $('#genKey').onclick = () => { const a = new Uint8Array(12); crypto.getRandomValues(a); $('#s_apiKey').value = [...a].map(b => b.toString(16).padStart(2, '0')).join(''); };
 $('#scanBtn').onclick = async () => {
   $('#scanBtn').disabled = true; $('#scanRes').textContent = 'suche …';

@@ -136,6 +136,7 @@ static void apiSettingsPost() {
   if (settings.rotation != oldRot) Gui::applyRotation();
   if (settings.relays != oldRelays) Board::relaysBegin();
   Board::buzzerBegin();
+  Board::backlightBegin();
   Gui::wake();
   Gui::rebuild();   // Dezimalkomma usw. sofort anwenden
   if (net) {
@@ -214,6 +215,8 @@ static void apiDisplay() {
   if (!bodyJson(d)) return;
   if (d["wake"] | false) Gui::wake();
   if (d["toast"].is<const char *>()) { Gui::wake(); Gui::toast(d["toast"].as<const char *>(), d["ms"] | 3000); }
+  // Kalibrierung der Beleuchtung: Rohwert (Tastgrad in %) und Frequenz für ca. 5 s
+  if (d["blTest"].is<float>()) Board::backlightTest(d["blTest"].as<float>(), d["blFreq"] | 0);
   if (d["brightness"].is<int>()) {
     settings.brightness = constrain(d["brightness"].as<int>(), 5, 100);
     settings.save();

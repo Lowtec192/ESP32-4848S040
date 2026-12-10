@@ -45,6 +45,10 @@ void Settings::load() {
   buzzerPassive = prefs.getBool("bzpas", buzzerPassive);
   clickSound = prefs.getBool("click", clickSound);
   autoBackup = prefs.getBool("autobak", autoBackup);
+  blFreq = prefs.getUShort("blfreq", blFreq);
+  blMin = prefs.getUChar("blmin", blMin);
+  blMax = prefs.getUChar("blmax", blMax);
+  blFade = prefs.getBool("blfade", blFade);
   prefs.end();
 }
 
@@ -75,6 +79,10 @@ void Settings::save() {
   prefs.putBool("bzpas", buzzerPassive);
   prefs.putBool("click", clickSound);
   prefs.putBool("autobak", autoBackup);
+  prefs.putUShort("blfreq", blFreq);
+  prefs.putUChar("blmin", blMin);
+  prefs.putUChar("blmax", blMax);
+  prefs.putBool("blfade", blFade);
   prefs.end();
 }
 
@@ -101,6 +109,10 @@ void Settings::toJson(JsonObject o, bool withSecrets) const {
   o["buzzerPassive"] = buzzerPassive;
   o["clickSound"] = clickSound;
   o["autoBackup"] = autoBackup;
+  o["blFreq"] = blFreq;
+  o["blMin"] = blMin;
+  o["blMax"] = blMax;
+  o["blFade"] = blFade;
   // Passwörter werden nie ausgeliefert, nur ob eins gesetzt ist
   o["wifiPassSet"] = wifiPass.length() > 0;
   o["webPassSet"] = webPass.length() > 0;
@@ -173,5 +185,10 @@ bool Settings::fromJson(JsonObjectConst o) {
   if (o["buzzerPassive"].is<bool>()) buzzerPassive = o["buzzerPassive"];
   if (o["clickSound"].is<bool>()) clickSound = o["clickSound"];
   if (o["autoBackup"].is<bool>()) autoBackup = o["autoBackup"];
+  takeNum(o, "blFreq", blFreq, 50, 20000);
+  takeNum(o, "blMin", blMin, 0, 90);
+  takeNum(o, "blMax", blMax, 10, 100);
+  if (blMax <= blMin) blMax = min(100, blMin + 10);
+  if (o["blFade"].is<bool>()) blFade = o["blFade"];
   return netChanged;
 }

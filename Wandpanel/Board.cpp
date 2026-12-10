@@ -46,18 +46,84 @@ static uint8_t blPct = 0;
 static bool blPwm = false;   // false = LEDC nicht verfügbar, Beleuchtung nur an/aus
 static uint8_t rot = 0;
 static bool touchFound = false;
+static const uint8_t BL_BITS = 12;
+static const uint32_t BL_FULL = (1 << BL_BITS) - 1;
+static float blCur = -1;            // aktuell ausgegebene Helligkeit in % (für das Überblenden)
+static uint32_t blLastStep = 0;
+static uint32_t blTestUntil = 0;    // Kalibrierung: Rohwert bis dann
+static uint16_t blFreqNow = 0;
+
+// Helligkeit in % -> Tastgrad. Quadratische Kennlinie, damit jeder Schritt am Regler ähnlich
+// stark wirkt; dazwischen die gemessenen Grenzen des LED-Treibers (Einstellungen blMin/blMax).
+static uint32_t dutyFor(float pct) {
+  if (pct <= 0.05f) return 0;
+  float f = constrain(pct, 0.0f, 100.0f) / 100.0f;
+  float d = settings.blMin + (settings.blMax - settings.blMin) * f * f;
+  return (uint32_t)lroundf(d * BL_FULL / 100.0f);
+}
+
+static void writeBl(float pct) {
+  blCur = pct;
+  if (!blPwm) {
+    digitalWrite(PIN_BL, pct > 0 ? HIGH : LOW);
+    return;
+  }
+  ledcWrite(PIN_BL, dutyFor(pct));
+}
+
+void backlightBegin() {
+  uint16_t f = settings.blFreq;
+  if (f == blFreqNow && blPwm) {   // nur Grenzen geändert
+    if (blCur >= 0) writeBl(blCur);
+    return;
+  }
+  if (blPwm) ledcDetach(PIN_BL);
+  // eigener Kanal 0 (Timer 0); der Summer nutzt Kanal 2 mit eigenem Timer
+  blPwm = ledcAttachChannel(PIN_BL, f, BL_BITS, 0);
+  if (!blPwm) {
+    Serial.println("[bl] LEDC nicht verfügbar, Beleuchtung nur an/aus");
+    pinMode(PIN_BL, OUTPUT);
+  }
+  blFreqNow = f;
+  Serial.printf("[bl] PWM %u Hz, Tastgrad %u..%u %%\n", f, settings.blMin, settings.blMax);
+  if (blCur >= 0) writeBl(blCur);
+}
+
+void backlightTest(float dutyPct, uint16_t freq) {
+  if (!blPwm) return;
+  if (freq && freq != blFreqNow) {
+    ledcChangeFrequency(PIN_BL, freq, BL_BITS);
+    blFreqNow = freq;
+  }
+  blTestUntil = millis() + 5000;
+  ledcWrite(PIN_BL, (uint32_t)lroundf(constrain(dutyPct, 0.0f, 100.0f) * BL_FULL / 100.0f));
+}
 
 void setBacklight(uint8_t pct) {
   if (pct > 100) pct = 100;
   if (pct != blPct) Serial.printf("[bl] %u %%\n", pct);
   blPct = pct;
-  if (!blPwm) {
-    digitalWrite(PIN_BL, pct > 0 ? HIGH : LOW);
+  if (blTestUntil) return;                       // Kalibrierung läuft, danach übernimmt loop()
+  if (!settings.blFade || blCur < 0) writeBl(pct);   // sonst blendet loop() über
+}
+
+static void backlightLoop() {
+  uint32_t now = millis();
+  if (blTestUntil) {
+    if ((int32_t)(now - blTestUntil) < 0) return;
+    blTestUntil = 0;
+    if (blFreqNow != settings.blFreq) { blFreqNow = 0; backlightBegin(); }
+    writeBl(blPct);
     return;
   }
-  // linear mit Mindestwert, damit auch gedimmt sicher etwas leuchtet
-  uint32_t duty = pct == 0 ? 0 : 60 + (uint32_t)pct * (1023 - 60) / 100;
-  ledcWrite(PIN_BL, duty);
+  if (blCur == blPct || now - blLastStep < 10) return;
+  float dt = (now - blLastStep) / 1000.0f;
+  blLastStep = now;
+  if (dt > 0.1f) dt = 0.01f;
+  // ganzer Bereich in ca. 0,5 s, kleine Änderungen entsprechend schneller
+  float step = 200.0f * dt;
+  float diff = blPct - blCur;
+  writeBl(fabsf(diff) <= step ? blPct : blCur + (diff > 0 ? step : -step));
 }
 
 uint8_t backlight() { return blPct; }
@@ -146,13 +212,10 @@ bool touchRead(int16_t &x, int16_t &y) {
 
 // ---------------- Start ----------------
 bool begin() {
-  // 5 kHz: lief in 0.1.3, außerhalb des sichtbaren Flimmerbereichs
-  blPwm = ledcAttach(PIN_BL, 5000, 10);
-  if (!blPwm) {
-    Serial.println("[bl] LEDC nicht verfügbar, Beleuchtung nur an/aus");
-    pinMode(PIN_BL, OUTPUT);
-  }
-  setBacklight(100);   // während des Starts volle Helligkeit
+  // Der LED-Treiber verarbeitet PWM nur bei niedriger Frequenz sauber (Einstellung, Vorgabe 500 Hz)
+  backlightBegin();
+  blPct = 100;
+  writeBl(100);   // während des Starts volle Helligkeit
   createPanel();
   if (!gfx->begin()) {
     Serial.println("[gfx] begin fehlgeschlagen");
@@ -181,7 +244,7 @@ void buzzerBegin() {
   bzPin = settings.buzzerPin;
   bzPassive = settings.buzzerPassive;
   if (bzPassive) {
-    ledcAttach(bzPin, 4000, 8);
+    ledcAttachChannel(bzPin, 4000, 8, 2);
     ledcWrite(bzPin, 0);
   } else {
     pinMode(bzPin, OUTPUT);
@@ -198,6 +261,7 @@ void beep(uint16_t freq, uint16_t ms) {
 }
 
 void loop() {
+  backlightLoop();
   if (bzOff && (int32_t)(millis() - bzOff) >= 0) {
     bzOff = 0;
     if (bzPin >= 0) {

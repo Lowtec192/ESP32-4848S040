@@ -24,6 +24,7 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/ioBroker.esp32-4848s040](https
 - Verlaufsdiagramme bis 30 Tage, mit SD-Karte auch über Neustarts hinweg
 - **Ereignisprotokoll** (Start, WLAN, Adapter, Bedienungen, Updates, Sicherungen) im Web-UI und auf der Karte
 - Eigenes Hintergrundbild je Seite
+- Beleuchtung mit gleichmäßiger Kennlinie, weichem Überblenden und Abgleich des nutzbaren Bereichs (PWM-Frequenz, Unter-/Obergrenze) unter **Einstellungen → Anzeige**
 - Optionale PIN (bis 8 Ziffern) für WLAN-Wechsel und Update am Panel; ein neues WLAN wird erst getestet und bei Fehlschlag nach 20 s auf das alte zurückgestellt
 - Web-Oberfläche im USB-Gate-Design: Übersicht, Seiten-Designer mit Live-Vorschau, Einstellungen, System
 - WLAN-Einrichtung über einen eigenen Access Point mit QR-Code auf dem Display
@@ -136,7 +137,7 @@ Ist ein Passwort gesetzt, gilt Basic-Auth oder der Header `X-API-Key`.
 | POST | `/api/layout/reset` | Vorgabe-Layout |
 | GET/POST | `/api/values` | Werte lesen / setzen `{"id":"wert"}` |
 | POST | `/api/page` | `{"page":0}` |
-| POST | `/api/display` | `{"wake":true}`, `{"toast":"Text","ms":3000}`, `{"brightness":60}` |
+| POST | `/api/display` | `{"wake":true}`, `{"toast":"Text","ms":3000}`, `{"brightness":60}`, Abgleich: `{"blTest":35,"blFreq":500}` (Tastgrad in % für 5 s) |
 | POST | `/api/relay` | `{"relay":1,"on":true}` |
 | GET | `/api/screen.bmp` | Bildschirmfoto (blockiert das Panel ca. 1 s) |
 | GET/POST | `/api/bg` | Hintergrundbild (480×480 RGB565, multipart), `POST /api/bg/delete` |

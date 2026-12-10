@@ -11,7 +11,7 @@
 // ============================================================
 
 #define FW_NAME     "Wandpanel"
-#define FW_VERSION  "0.6.2"
+#define FW_VERSION  "0.6.3"
 #define DEVICE_TYPE "wandpanel"   // Kennung für mDNS und ioBroker-Adapter
 #define GITHUB_REPO "Lowtec192/ESP32-4848S040"   // Quelle für das Online-Update
 

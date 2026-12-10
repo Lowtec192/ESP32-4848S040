@@ -9,8 +9,10 @@ namespace Board {
   bool begin();                         // Display + Touch + Backlight
   void setRotation(uint8_t r);          // 0..3
   void panelResync();                   // nach Flash-Schreibzugriffen aufrufen
-  void setBacklight(uint8_t pct);       // 0..100
+  void setBacklight(uint8_t pct);       // 0..100 (Kennlinie und Grenzen aus den Einstellungen)
   uint8_t backlight();
+  void backlightBegin();                // PWM (neu) einrichten, z. B. nach Änderung der Frequenz
+  void backlightTest(float dutyPct, uint16_t freq = 0);   // Rohwert für die Kalibrierung, ca. 5 s
 
   bool touchOk();
   bool touchRead(int16_t &x, int16_t &y);   // true = gedrückt, Koordinaten bereits gedreht
