@@ -13,9 +13,11 @@ static lv_obj_t *swatch, *hueS, *satS, *ctS, *posS, *posLbl;
 
 bool popupOpen() { return overlay != nullptr; }
 
+static lv_obj_t *thBox = nullptr;   // Thermostat-Fenster (unten)
 void closePopup() {
   if (overlay) lv_obj_delete(overlay);
   overlay = nullptr;
+  thBox = nullptr;
   pendingYes = nullptr;
 }
 
@@ -307,6 +309,147 @@ void openPositionPicker(size_t i) {
   lv_obj_t *done = popupBtn(box, "Fertig", true, popupCloseCb);
   lv_obj_set_width(done, 160);
   lv_obj_align(done, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+}
+
+// ---------------- Thermostat ----------------
+static lv_obj_t *thIst, *thSoll, *thSw = nullptr, *thModes = nullptr;
+static size_t thTile = (size_t)-1;
+
+static void thStepCb(lv_event_t *e) {
+  thermoStep(thTile, (int)(intptr_t)lv_event_get_user_data(e));
+}
+
+static void thPowerCb(lv_event_t *e) {
+  if (thTile >= tiles.size()) return;
+  Tile &t = tiles[thTile];
+  bool on = lv_obj_has_state(thSw, LV_STATE_CHECKED);
+  feedback();
+  emitSet(t.power, on ? String(t.cfg["powerOn"] | "true") : String(t.cfg["powerOff"] | "false"));
+}
+
+static void thModeCb(lv_event_t *e) {
+  if (thTile >= tiles.size()) return;
+  Tile &t = tiles[thTile];
+  size_t k = (size_t)lv_event_get_user_data(e);
+  auto modes = thermoModes(t.cfg);
+  if (k >= modes.size()) return;
+  feedback();
+  emitSet(t.mode, modes[k].first);
+}
+
+void thermoPopupRefresh(size_t i) {
+  if (!overlay || !thBox || i != thTile || i >= tiles.size()) return;
+  Tile &t = tiles[i];
+  JsonObject c = t.cfg;
+  int dec = c["decimals"] | 1;
+  const char *unit = c["unit"] | "°C";
+  String ist = Values::get(t.state, ""), soll = Values::get(t.target, "");
+  String it = "Ist " + (ist.length() ? formatTileValue(ist.c_str(), dec, unit, nullptr) : String("–"));
+  lv_label_set_text(thIst, it.c_str());
+  lv_label_set_text(thSoll, soll.length() ? formatTileValue(soll.c_str(), dec, unit, nullptr).c_str() : "–");
+  bool off = thermoIsOff(t);
+  lv_obj_set_style_text_opa(thSoll, off ? 120 : 255, 0);
+  if (thSw) {
+    String p = Values::get(t.power, "");
+    const char *onV = c["powerOn"];
+    bool on = (onV && *onV) ? p == onV : Values::isTrue(p);
+    if (on) lv_obj_add_state(thSw, LV_STATE_CHECKED); else lv_obj_remove_state(thSw, LV_STATE_CHECKED);
+  }
+  if (thModes) {
+    String cur = Values::get(t.mode, "");
+    auto modes = thermoModes(c);
+    uint32_t n = lv_obj_get_child_count(thModes);
+    for (uint32_t k = 0; k < n && k < modes.size(); k++) {
+      lv_obj_t *b = lv_obj_get_child(thModes, k);
+      bool sel = modes[k].first.equalsIgnoreCase(cur);
+      lv_obj_set_style_bg_color(b, lv_color_hex(sel ? th.accent : th.btn), 0);
+      lv_obj_set_style_text_color(b, lv_color_hex(sel ? th.onText : th.text), 0);
+    }
+  }
+}
+
+void openThermoPicker(size_t i) {
+  if (i >= tiles.size()) return;
+  Tile &t = tiles[i];
+  JsonObject c = t.cfg;
+  auto modes = thermoModes(c);
+  bool hasMode = t.mode.length() > 0, hasPower = t.power.length() > 0, hasSoll = t.target.length() > 0;
+  int rows = (modes.size() + 3) / 4;
+  int h = 70 + (hasSoll ? 96 : 0) + (hasPower ? 62 : 0) + (hasMode ? rows * 62 + 8 : 0) + 70;
+  lv_obj_t *box = popupBox(440, h);   // schließt ein offenes Fenster und setzt thBox zurück
+  thTile = i;
+  thBox = box;
+  thSw = thModes = nullptr;
+  lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(box, 12, 0);
+
+  lv_obj_t *head = lv_obj_create(box);
+  lv_obj_remove_style_all(head);
+  lv_obj_set_size(head, LV_PCT(100), 34);
+  lv_obj_t *title = mkLabel(head, &font_text_20, c["label"] | "Thermostat");
+  lv_obj_align(title, LV_ALIGN_LEFT_MID, 0, 0);
+  thIst = mkLabel(head, &font_text_20, "");
+  lv_obj_set_style_text_opa(thIst, 170, 0);
+  lv_obj_align(thIst, LV_ALIGN_RIGHT_MID, 0, 0);
+
+  thSoll = nullptr;
+  if (hasSoll) {
+    lv_obj_t *row = lv_obj_create(box);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, LV_PCT(100), 84);
+    for (int dir : {-1, 1}) {
+      lv_obj_t *b = popupBtn(row, "", false, thStepCb);
+      lv_obj_remove_event_cb(b, thStepCb);
+      lv_obj_add_event_cb(b, thStepCb, LV_EVENT_CLICKED, (void *)(intptr_t)dir);
+      lv_obj_set_size(b, 96, 76);
+      lv_label_set_text(lv_obj_get_child(b, 0), iconGlyph(dir < 0 ? "minus" : "plus"));
+      lv_obj_set_style_text_font(lv_obj_get_child(b, 0), &font_icon_40, 0);
+      lv_obj_align(b, dir < 0 ? LV_ALIGN_LEFT_MID : LV_ALIGN_RIGHT_MID, 0, 0);
+    }
+    thSoll = mkLabel(row, &font_num_48, "–");
+    lv_obj_set_style_text_color(thSoll, lv_color_hex(th.accent), 0);
+    lv_obj_align(thSoll, LV_ALIGN_CENTER, 0, 0);
+  } else {
+    thSoll = mkLabel(head, &font_text_20, "");   // unsichtbar, vereinfacht die Aktualisierung
+    lv_obj_add_flag(thSoll, LV_OBJ_FLAG_HIDDEN);
+  }
+
+  if (hasPower) {
+    lv_obj_t *row = lv_obj_create(box);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, LV_PCT(100), 50);
+    lv_obj_t *l = mkLabel(row, &font_text_20, "Ein / Aus");
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
+    thSw = lv_switch_create(row);
+    lv_obj_set_size(thSw, 86, 44);
+    lv_obj_set_style_bg_color(thSw, lv_color_hex(th.btn), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(thSw, lv_color_hex(th.accent), LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_align(thSw, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_add_event_cb(thSw, thPowerCb, LV_EVENT_VALUE_CHANGED, nullptr);
+  }
+
+  if (hasMode) {
+    thModes = lv_obj_create(box);
+    lv_obj_remove_style_all(thModes);
+    lv_obj_set_size(thModes, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(thModes, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_style_pad_column(thModes, 8, 0);
+    lv_obj_set_style_pad_row(thModes, 8, 0);
+    for (size_t k = 0; k < modes.size(); k++) {
+      lv_obj_t *b = popupBtn(thModes, modes[k].second.c_str(), false, thModeCb);
+      lv_obj_remove_event_cb(b, thModeCb);
+      lv_obj_add_event_cb(b, thModeCb, LV_EVENT_CLICKED, (void *)k);
+      lv_obj_set_size(b, (404 - 3 * 8) / 4, 54);
+    }
+  }
+
+  lv_obj_t *foot = lv_obj_create(box);
+  lv_obj_remove_style_all(foot);
+  lv_obj_set_size(foot, LV_PCT(100), 52);
+  lv_obj_t *done = popupBtn(foot, "Fertig", true, popupCloseCb);
+  lv_obj_set_size(done, 160, 52);
+  lv_obj_align(done, LV_ALIGN_RIGHT_MID, 0, 0);
+  thermoPopupRefresh(i);
 }
 
 }  // namespace Gui

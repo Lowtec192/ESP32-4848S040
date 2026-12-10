@@ -163,12 +163,12 @@ std::vector<String> ids() {
   std::set<String> s;
   for (JsonObject p : layoutDoc["pages"].as<JsonArray>())
     for (JsonObject t : p["tiles"].as<JsonArray>())
-      for (const char *k : {"state", "target", "fb", "ct"}) {
+      for (const char *k : {"state", "target", "fb", "ct", "mode", "power"}) {
         const char *v = t[k];
         if (v && *v && strncmp(v, "relay:", 6) != 0) s.insert(String(v));
       }
   for (JsonObject t : layoutDoc["quick"]["tiles"].as<JsonArray>())
-    for (const char *k : {"state", "target", "fb", "ct"}) {
+    for (const char *k : {"state", "target", "fb", "ct", "mode", "power"}) {
       const char *v = t[k];
       if (v && *v && strncmp(v, "relay:", 6) != 0) s.insert(String(v));
     }

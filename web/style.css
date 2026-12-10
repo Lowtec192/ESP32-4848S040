@@ -180,3 +180,5 @@ a.btn:hover{filter:brightness(1.06)}
 .pbglist div span{position:absolute;left:0;right:0;bottom:0;font-size:10px;background:rgba(0,0,0,.55);color:#fff;padding:1px 3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pbglist div b{position:absolute;top:-2px;right:3px;cursor:pointer;color:#fff;text-shadow:0 0 3px #000;font-size:14px}
 #bakTbl td,#sdUpdTbl td{word-break:normal}
+.th-mode{position:absolute;left:10px;top:40px;font-size:16px;opacity:.65}
+.dprops h4.sub{margin:16px 0 4px;font-size:14px}

@@ -372,13 +372,20 @@ function tileHtml(t, G) {
     }
     case 'thermostat': {
       const dec = t.decimals ?? 1, unit = t.unit ?? '°C';
-      const ist = v[t.state] == null ? '–' : fmt(v[t.state], dec, unit), soll = v[t.target] == null ? '–' : fmt(v[t.target], dec, unit);
+      const ist = v[t.state] == null ? '–' : fmt(v[t.state], dec, unit);
+      const modes = (t.modes || 'OFF=Aus;HEAT=Heizen;AUTO=Auto;ECO=Eco').split(/[;\n]/).map(x => x.split('=')).filter(x => x[0].trim());
+      const pw = t.power ? v[t.power] : null, pwOff = pw != null && pw !== '' && !(t.powerOn ? String(pw) === t.powerOn : isTrue(pw));
+      const md = t.mode ? v[t.mode] : null, mEntry = md != null ? modes.find(x => x[0].trim().toLowerCase() === String(md).toLowerCase()) : null;
+      const off = pwOff || (md != null && (String(md).toLowerCase() === 'off' || (mEntry && (mEntry[1] || '').trim().toLowerCase() === 'aus')));
+      const modeTxt = pwOff ? 'aus' : !t.mode ? 'an' : md == null ? '–' : mEntry ? (mEntry[1] || mEntry[0]).trim() : String(md);
+      const soll = off ? 'aus' : v[t.target] == null ? '–' : fmt(v[t.target], dec, unit);
       const bs = t.h >= 2 ? 64 : 46, big2 = t.h >= 2 && t.w >= 2, sp = vpx(big2 ? 48 : 28);
       inner = `<div class="th-top" style="font-size:${fsz(LBL_PX, t.labelSize, 20)}px">${ico(t.icon)}<span>${esc(t.label || '')}</span><span class="ist" style="font-size:${t.h >= 2 ? 28 : 20}px">${esc(ist)}</span></div>
         <div class="th-btn" data-th="-1" style="left:10px;width:${bs}px;height:${bs - 8}px">${ico('minus')}</div>
         <div class="th-btn" data-th="1" style="right:10px;width:${bs}px;height:${bs - 8}px">${ico('plus')}</div>
         ${t.h >= 2 ? `<div class="th-cap" style="bottom:${sp + 24}px">Soll</div>` : ''}
-        <div class="th-soll" style="font-size:${sp}px;line-height:${sp + 8}px">${esc(soll)}</div>`;
+        ${t.h >= 2 && (t.mode || t.power) ? `<div class="th-mode">${esc(modeTxt)}</div>` : ''}
+        <div class="th-soll" style="font-size:${sp}px;line-height:${sp + 8}px;${off ? 'color:inherit;opacity:.55' : ''}">${esc(soll)}</div>`;
       break;
     }
     case 'clock': {
@@ -488,6 +495,11 @@ function field(key, label, opt = {}) {
   if (opt.area) return `<label>${label}<textarea data-k="${key}" rows="${opt.area}" placeholder="${esc(opt.ph || '')}">${esc(v)}</textarea></label>${hint}`;
   return `<label>${label}<input data-k="${key}" ${opt.num ? 'type="number" step="any"' : ''} value="${esc(v)}" placeholder="${esc(opt.ph || '')}"></label>${hint}`;
 }
+const MODE_PRESETS = {
+  'Alexa/Smart Home': 'OFF=Aus;HEAT=Heizen;AUTO=Auto;ECO=Eco',
+  'Zigbee': 'off=Aus;heat=Heizen;auto=Auto',
+  'Homematic IP': '0=Auto;1=Manuell;2=Urlaub',
+};
 const VALUE_SIZED = ['value', 'switch', 'thermostat', 'slider', 'shutter', 'chart', 'clock'];
 function renderProps() {
   const box = $('#props'), p = curPage();
@@ -538,10 +550,16 @@ function renderProps() {
     case 'chart': h += field('state', 'Datenpunkt', { ph: ID }) + field('hours', 'Zeitraum', { options: { 1: '1 Stunde', 3: '3 Stunden', 6: '6 Stunden', 12: '12 Stunden', 24: '24 Stunden', 168: '7 Tage (SD-Karte empfohlen)', 720: '30 Tage (SD-Karte empfohlen)' } }) +
       `<div class="row2">${field('unit', 'Einheit', { ph: '°C' })}${field('decimals', 'Nachkomma', { num: 1, ph: '1' })}</div>
        <div class="row2">${field('min', 'Achse min', { num: 1, ph: 'auto' })}${field('max', 'Achse max', { num: 1, ph: 'auto' })}</div>
-       <div class="hint">Das Panel zeichnet die Werte selbst auf, nach einem Neustart beginnt der Verlauf neu.</div>`; break;
+       <div class="hint">Das Panel zeichnet die Werte selbst auf. Mit SD-Karte bleibt der Verlauf über Neustarts erhalten, sonst beginnt er neu.</div>`; break;
     case 'thermostat': h += field('state', 'Ist-Temperatur', { ph: ID }) + field('target', 'Soll-Temperatur', { ph: ID }) +
       `<div class="row2">${field('step', 'Schritt', { num: 1, ph: '0.5' })}${field('decimals', 'Nachkomma', { num: 1, ph: '1' })}</div>
-       <div class="row2">${field('min', 'Minimum', { num: 1, ph: '5' })}${field('max', 'Maximum', { num: 1, ph: '30' })}</div>` + field('unit', 'Einheit', { ph: '°C' }); break;
+       <div class="row2">${field('min', 'Minimum', { num: 1, ph: '5' })}${field('max', 'Maximum', { num: 1, ph: '30' })}</div>` + field('unit', 'Einheit', { ph: '°C' }) +
+      `<h4 class="sub">Betrieb (optional)</h4><div class="hint" style="margin-top:0">Antippen der Kachel öffnet ein Fenster mit Sollwert, Ein/Aus und Betriebsart.</div>` +
+      field('power', 'Ein / Aus', { ph: 'ID, z. B. …powerState' }) +
+      (t.power ? `<div class="row2">${field('powerOn', 'Wert „an“', { ph: 'true' })}${field('powerOff', 'Wert „aus“', { ph: 'false' })}</div>` : '') +
+      field('mode', 'Betriebsart', { ph: 'ID, z. B. …thermostatMode' }) +
+      (t.mode ? field('modes', 'Betriebsarten', { area: 2, ph: 'OFF=Aus;HEAT=Heizen;AUTO=Auto;ECO=Eco', hint: 'Wert=Anzeige, mit ; getrennt. Vorlagen: ' +
+        Object.keys(MODE_PRESETS).map(k => `<a data-preset="${k}">${k}</a>`).join(' · ') + '. Ein Wert „off“ oder die Anzeige „Aus“ gilt als ausgeschaltet.' }) : ''); break;
     case 'clock': h += field('bg', 'mit Hintergrund', { type: 'check' }); break;
     case 'text': h += field('text', 'Text', { area: 2 }) + field('bg', 'mit Hintergrund', { type: 'check' }); break;
   }
@@ -560,11 +578,13 @@ function renderProps() {
       if (inp.type === 'number') v = inp.value === '' ? undefined : +inp.value;
       if (k === 'hours') v = +v;
       if (v === '' || v === undefined || v === false) delete t[k]; else t[k] = v;
-      if (k === 'type') renderProps();
+      if (k === 'type' || ((k === 'mode' || k === 'power') && !!v !== !!inp.dataset.had)) renderProps();
       renderPreview(); setDirty();
     };
-    inp.oninput = upd; inp.onchange = upd;
+    if (inp.value) inp.dataset.had = '1';
+    inp.oninput = k === 'mode' || k === 'power' ? null : upd; inp.onchange = upd;
   });
+  box.querySelectorAll('[data-preset]').forEach(a => a.onclick = () => { t.modes = MODE_PRESETS[a.dataset.preset]; renderProps(); renderPreview(); setDirty(); });
   const q = s => box.querySelector(s);
   if (q('#tIcon')) q('#tIcon').onclick = () => pickIcon(n => { t.icon = n; renderProps(); renderPreview(); setDirty(); });
   if (q('#tIconX')) q('#tIconX').onclick = () => { delete t.icon; renderProps(); renderPreview(); setDirty(); };

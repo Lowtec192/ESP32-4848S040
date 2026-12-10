@@ -35,6 +35,8 @@ struct Tile {
   lv_obj_t *ctrl = nullptr;            // Regler, Balken, Diagramm oder Farbfeld
   lv_chart_series_t *ser = nullptr;
   String state, target, fb, ct;
+  String mode, power;                  // Thermostat: Betriebsart, Ein/Aus
+  lv_obj_t *extra = nullptr;           // Thermostat: Anzeige der Betriebsart
   int w = 1, h = 1;
   int pxW = 0, pxH = 0;
   double div = 1;                      // Regler: Ganzzahl = Wert * div
@@ -64,6 +66,13 @@ void feedback();                               // Klickton
 void confirm(const String &text, std::function<void()> yes);
 void openColorPicker(size_t tileIdx);
 void openPositionPicker(size_t tileIdx);
+void openThermoPicker(size_t tileIdx);
+void thermoPopupRefresh(size_t tileIdx);       // nach Wertänderung, falls das Fenster offen ist
+// Thermostat: Betriebsarten aus "modes" ("OFF=Aus;HEAT=Heizen"), aktueller Zustand
+std::vector<std::pair<String, String>> thermoModes(JsonObject c);
+String thermoModeLabel(Tile &t);
+bool thermoIsOff(Tile &t);
+void thermoStep(size_t tileIdx, int dir);      // Sollwert um einen Schritt ändern
 void closePopup();
 bool popupOpen();
 lv_obj_t *popupBox(int w, int h);

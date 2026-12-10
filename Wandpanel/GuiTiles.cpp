@@ -337,7 +337,11 @@ void refreshTile(Tile &t) {
       const char *unit = c["unit"] | "°C";
       String ist = Values::get(t.state, ""), soll = Values::get(t.target, "");
       lv_label_set_text(t.value, ist.length() ? formatTileValue(ist.c_str(), dec, unit, nullptr).c_str() : "–");
-      lv_label_set_text(t.sub, soll.length() ? formatTileValue(soll.c_str(), dec, unit, nullptr).c_str() : "–");
+      bool off = thermoIsOff(t);
+      lv_label_set_text(t.sub, off ? "aus" : soll.length() ? formatTileValue(soll.c_str(), dec, unit, nullptr).c_str() : "–");
+      lv_obj_set_style_text_color(t.sub, lv_color_hex(off ? th.text : th.accent), 0);
+      lv_obj_set_style_text_opa(t.sub, off ? 140 : 255, 0);
+      if (t.extra) lv_label_set_text(t.extra, thermoModeLabel(t).c_str());
       break;
     }
     case T_SLIDER: {
@@ -393,8 +397,65 @@ void refreshTile(Tile &t) {
 
 void onValue(const String &id, const String &val) {
   for (auto &t : tiles)
-    if (t.state == id || t.target == id || t.fb == id || t.ct == id) refreshTile(t);
+    if (t.state == id || t.target == id || t.fb == id || t.ct == id || t.mode == id || t.power == id) {
+      refreshTile(t);
+      if (t.type == T_THERMO) thermoPopupRefresh(&t - &tiles[0]);
+    }
   tilesTick();   // erster Wert sofort ins Diagramm
+}
+
+// ---------------- Thermostat: Betriebsart und Ein/Aus ----------------
+std::vector<std::pair<String, String>> thermoModes(JsonObject c) {
+  std::vector<std::pair<String, String>> v;
+  String m = c["modes"] | "";
+  if (!m.length()) m = "OFF=Aus;HEAT=Heizen;AUTO=Auto;ECO=Eco";
+  m.replace("\n", ";");
+  int pos = 0;
+  while (pos < (int)m.length()) {
+    int e = m.indexOf(';', pos);
+    if (e < 0) e = m.length();
+    String part = m.substring(pos, e);
+    pos = e + 1;
+    part.trim();
+    if (!part.length()) continue;
+    int eq = part.indexOf('=');
+    String k = eq > 0 ? part.substring(0, eq) : part, l = eq > 0 ? part.substring(eq + 1) : part;
+    k.trim();
+    l.trim();
+    v.push_back({k, l});
+  }
+  return v;
+}
+
+String thermoModeLabel(Tile &t) {
+  if (t.power.length()) {
+    String p = Values::get(t.power, "");
+    const char *onV = t.cfg["powerOn"];
+    bool on = (onV && *onV) ? p == onV : Values::isTrue(p);
+    if (p.length() && !on) return "aus";
+  }
+  if (!t.mode.length()) return "an";
+  String cur = Values::get(t.mode, "");
+  if (!cur.length()) return "–";
+  for (auto &m : thermoModes(t.cfg))
+    if (m.first.equalsIgnoreCase(cur)) return m.second;
+  return cur;
+}
+
+bool thermoIsOff(Tile &t) {
+  if (t.power.length()) {
+    String p = Values::get(t.power, "");
+    const char *onV = t.cfg["powerOn"];
+    bool on = (onV && *onV) ? p == onV : Values::isTrue(p);
+    if (p.length() && !on) return true;
+  }
+  if (t.mode.length()) {
+    String cur = Values::get(t.mode, "");
+    if (cur.equalsIgnoreCase("off")) return true;
+    for (auto &m : thermoModes(t.cfg))
+      if (m.first.equalsIgnoreCase(cur) && m.second.equalsIgnoreCase("aus")) return true;
+  }
+  return false;
 }
 
 // ---------------- Bedienung ----------------
@@ -414,6 +475,7 @@ static void primaryAction(size_t i) {
     case T_SCENE: runActions(c["actions"]); break;
     case T_COLOR: openColorPicker(i); return;
     case T_SHUTTER: if (t.target.length()) openPositionPicker(i); return;
+    case T_THERMO: openThermoPicker(i); return;
     default: return;
   }
   feedback();
@@ -441,7 +503,7 @@ static void tileEvent(lv_event_t *e) {
   }
 }
 
-static void thermoStep(size_t i, int dir) {
+void thermoStep(size_t i, int dir) {
   if (i >= tiles.size()) return;
   Tile &t = tiles[i];
   JsonObject c = t.cfg;
@@ -568,6 +630,8 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
   t.target = c["target"] | "";
   t.fb = c["fb"] | "";
   t.ct = c["ct"] | "";
+  t.mode = c["mode"] | "";
+  t.power = c["power"] | "";
   int col = c["col"] | 0, row = c["row"] | 0;
   t.w = c["w"] | 1;
   t.h = c["h"] | 1;
@@ -591,14 +655,14 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
   if (c["color"].is<const char *>()) lv_obj_set_style_bg_color(o, lv_color_hex(parseColor(c["color"], th.tile)), 0);
 
   bool primary = t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE || t.type == T_COLOR ||
-                 (t.type == T_SHUTTER && t.target.length());
+                 (t.type == T_SHUTTER && t.target.length()) || t.type == T_THERMO;
   bool longAct = c["longAction"].is<const char *>() && strlen(c["longAction"]);
   if (primary || longAct) {
     lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(o, tileEvent, LV_EVENT_SHORT_CLICKED, (void *)idx);
     lv_obj_add_event_cb(o, tileEvent, LV_EVENT_LONG_PRESSED, (void *)idx);
   }
-  if (t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE || t.type == T_COLOR)
+  if (t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE || t.type == T_COLOR || t.type == T_THERMO)
     lv_obj_add_style(o, &stTilePr, LV_STATE_PRESSED);
 
   // Standard-Aufbau: Icon oben links, Beschriftung unten links
@@ -661,6 +725,12 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
         lv_obj_t *cap = mkLabel(o, &font_text_16, "Soll");
         lv_obj_set_style_text_opa(cap, 150, 0);
         lv_obj_align_to(cap, t.sub, LV_ALIGN_OUT_TOP_MID, 0, -2);
+        // Betriebsart unter der Beschriftung (nur wenn ein Datenpunkt dafür eingetragen ist)
+        if (t.mode.length() || t.power.length()) {
+          t.extra = mkLabel(o, &font_text_16, "");
+          lv_obj_set_style_text_opa(t.extra, 170, 0);
+          lv_obj_align(t.extra, LV_ALIGN_TOP_LEFT, 0, 30);
+        }
       }
       break;
     }

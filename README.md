@@ -9,7 +9,7 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/ioBroker.esp32-4848s040](https
 ## Funktionen
 
 - Kachel-Seiten im Raster (2–6 Spalten/Zeilen), Wechsel per Wischen in der richtigen Richtung
-- Kacheltypen: **Wert**, **Schalter**, **Taster** (mit Rückmeldung), **Szene** (mehrere Datenpunkte auf einmal), **Schieberegler/Dimmer**, **Rollladen** (Auf/Stopp/Ab, Position), **Farbe/Farbtemperatur** (Farbwahl-Fenster), **Thermostat** (Ist/Soll mit − / +), **Verlauf** (Diagramm 1–24 h, im Panel aufgezeichnet), **Uhr**, **Text**
+- Kacheltypen: **Wert**, **Schalter**, **Taster** (mit Rückmeldung), **Szene** (mehrere Datenpunkte auf einmal), **Schieberegler/Dimmer**, **Rollladen** (Auf/Stopp/Ab, Position), **Farbe/Farbtemperatur** (Farbwahl-Fenster), **Thermostat** (Ist/Soll mit − / +, optional Ein/Aus und Betriebsart im Fenster), **Verlauf** (Diagramm 1–24 h, im Panel aufgezeichnet), **Uhr**, **Text**
 - Je Kachel: Schriftgröße für Beschriftung und Wert, Hintergrundfarbe, Rückfrage vor dem Auslösen, zweite Aktion bei langem Drücken
 - Helles oder dunkles Design, Akzentfarbe, Hintergrundbild mit halbtransparenten Kacheln
 - 126 Material-Design-Icons plus eigene Icons (PNG/SVG hochladen), Schrift Source Sans 3 mit Umlauten
@@ -198,7 +198,7 @@ Werte werden immer als Text übertragen. Den Typ (Zahl/Bool) wandelt der Adapter
 | `slider` | `state`, `min`, `max`, `step`, `unit`, `decimals` |
 | `shutter` | `state` (Position), `target` (Sollposition), `up`/`down`/`stop` + `upValue`/`downValue`/`stopValue`, `invert` |
 | `color` | `state` (`#RRGGBB`), `ct` (Farbtemperatur), `ctMin`, `ctMax`, `ctMired` |
-| `thermostat` | `state` (Ist), `target` (Soll), `step`, `min`, `max`, `decimals`, `unit` |
+| `thermostat` | `state` (Ist), `target` (Soll), `step`, `min`, `max`, `decimals`, `unit`, optional `power` (Ein/Aus) mit `powerOn`/`powerOff`, `mode` (Betriebsart) mit `modes` („OFF=Aus;HEAT=Heizen;AUTO=Auto“); Antippen öffnet ein Fenster mit allen Bedienelementen |
 | `chart` | `state`, `hours` (1/3/6/12/24/168/720), `unit`, `decimals`, `min`, `max` |
 | `clock` | `bg` |
 | `text` | `text`, `bg` |
