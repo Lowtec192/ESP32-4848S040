@@ -66,7 +66,10 @@ void menuClose(bool anim) {
 static void headerEvent(lv_event_t *e) {
   lv_event_code_t c = lv_event_get_code(e);
   if (c == LV_EVENT_GESTURE) {
-    if (lv_indev_get_gesture_dir(lv_indev_active()) == LV_DIR_BOTTOM) menuOpen();
+    if (lv_indev_get_gesture_dir(lv_indev_active()) == LV_DIR_BOTTOM) {
+      lv_indev_wait_release(lv_indev_active());
+      menuOpen();
+    }
   } else if (c == LV_EVENT_SHORT_CLICKED) {
     menuOpen();
   }
@@ -74,7 +77,10 @@ static void headerEvent(lv_event_t *e) {
 
 static void menuEvent(lv_event_t *e) {
   lv_event_code_t c = lv_event_get_code(e);
-  if (c == LV_EVENT_GESTURE && lv_indev_get_gesture_dir(lv_indev_active()) == LV_DIR_TOP) menuClose();
+  if (c == LV_EVENT_GESTURE && lv_indev_get_gesture_dir(lv_indev_active()) == LV_DIR_TOP) {
+    lv_indev_wait_release(lv_indev_active());   // kein Klick auf das Element unter dem Finger
+    menuClose();
+  }
 }
 
 // ---------------- Aktionen ----------------
@@ -168,6 +174,8 @@ void menuBuild(lv_obj_t *scr, lv_obj_t *hdr) {
   open_ = false;
   // Kopfzeile: Tippen oder Herunterziehen öffnet das Menü
   lv_obj_add_flag(hdr, LV_OBJ_FLAG_CLICKABLE);
+  // Gesten nicht an den Bildschirm weiterreichen, sondern hier auswerten
+  lv_obj_remove_flag(hdr, LV_OBJ_FLAG_GESTURE_BUBBLE);
   lv_obj_add_event_cb(hdr, headerEvent, LV_EVENT_GESTURE, nullptr);
   lv_obj_add_event_cb(hdr, headerEvent, LV_EVENT_SHORT_CLICKED, nullptr);
   // kleiner Griff unten an der Kopfzeile, Punkt bei verfügbarem Update
@@ -198,6 +206,7 @@ void menuBuild(lv_obj_t *scr, lv_obj_t *hdr) {
   lv_obj_add_flag(menu, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_flag(menu, LV_OBJ_FLAG_HIDDEN);
   lv_obj_remove_flag(menu, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_remove_flag(menu, LV_OBJ_FLAG_GESTURE_BUBBLE);
   lv_obj_add_event_cb(menu, menuEvent, LV_EVENT_GESTURE, nullptr);
 
   // Helligkeit
