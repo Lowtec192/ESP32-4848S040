@@ -24,7 +24,7 @@ struct Settings {
   uint8_t rotation = 0;           // 0..3 (je 90°)
   bool decimalComma = true;
   uint8_t pclkMHz = 12;           // Pixeltakt 6..16 MHz (Neustart)
-  uint8_t bounceLines = 30;
+  uint8_t bounceLines = 30;       // Bounce-Buffer in Zeilen: 0 = aus, 10/20/30/40 (Neustart)
   // Hintergrundbeleuchtung: der LED-Treiber verträgt nur niedrige PWM-Frequenzen sauber
   uint16_t blFreq = 200;          // Hz (abgeglichen auf dem Panel von Lowtec)
   uint8_t blMin = 3;              // Tastgrad in %, ab dem es sichtbar leuchtet (1 % Helligkeit)
@@ -35,7 +35,7 @@ struct Settings {
   uint8_t palmPage = 1;           // für "page" (1 = erste Seite)
   String palmActions;             // für "actions": id=wert je Zeile
   uint8_t palmPoints = 4;         // ab so vielen Berührungspunkten
-  uint16_t palmSize = 0;          // oder ab dieser Kontaktfläche (0 = nicht auswerten)       // Bounce-Buffer in Zeilen: 0 = aus, 10/20/30/40 (Neustart)
+  uint16_t palmSize = 0;          // oder ab dieser Kontaktfläche (0 = nicht auswerten)
   // Hardware
   bool relays = false;            // Variante mit Relais
   bool relayInvert = false;
