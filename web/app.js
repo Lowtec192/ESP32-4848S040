@@ -941,7 +941,7 @@ async function touchPoll() {
     x.arc(p.x * k, p.y * k, Math.max(5, Math.min(60, Math.sqrt(p.s || 1) * 2.2)), 0, 7); x.fill();
   });
   if (t.n) { ttMax.n = Math.max(ttMax.n, t.n); ttMax.size = Math.max(ttMax.size, t.maxSize); ttMax.large ||= t.large; }
-  const st = S.settings || {}, pts = +$('#s_palmPoints').value || st.palmPoints || 4, sz = +$('#s_palmSize').value || 0;
+  const st = S.settings || {}, pts = +$('#s_palmPoints').value || st.palmPoints || 3, sz = +$('#s_palmSize').value || 0;
   const palm = t.n && (t.large || t.n >= pts || (sz && t.maxSize >= sz));
   $('#ttInfo').innerHTML = `<table class="list small"><tr><td>Punkte</td><td><b>${t.n}</b></td><td class="muted">max ${ttMax.n}</td></tr>
     <tr><td>Größte Fläche</td><td><b>${t.maxSize}</b></td><td class="muted">max ${ttMax.size}</td></tr>

@@ -34,7 +34,7 @@ struct Settings {
   String palmAction;              // "" aus, off, clean, home, page, actions
   uint8_t palmPage = 1;           // für "page" (1 = erste Seite)
   String palmActions;             // für "actions": id=wert je Zeile
-  uint8_t palmPoints = 4;         // ab so vielen Berührungspunkten
+  uint8_t palmPoints = 3;         // ab so vielen Berührungspunkten (Hand = bis zu 5 kleine Punkte)
   uint16_t palmSize = 0;          // oder ab dieser Kontaktfläche (0 = nicht auswerten)
   // Hardware
   bool relays = false;            // Variante mit Relais
