@@ -26,8 +26,8 @@ struct Settings {
   uint8_t pclkMHz = 12;           // Pixeltakt 6..16 MHz (Neustart)
   uint8_t bounceLines = 30;       // Bounce-Buffer in Zeilen: 0 = aus, 10/20/30/40 (Neustart)
   // Hintergrundbeleuchtung: der LED-Treiber verträgt nur niedrige PWM-Frequenzen sauber
-  uint16_t blFreq = 200;          // Hz (abgeglichen auf dem Panel von Lowtec)
-  uint8_t blMin = 3;              // Tastgrad in %, ab dem es sichtbar leuchtet (1 % Helligkeit)
+  uint16_t blFreq = 500;          // Hz
+  uint8_t blMin = 0;              // Tastgrad in %, ab dem es sichtbar leuchtet (1 % Helligkeit)
   uint8_t blMax = 100;            // Tastgrad in % für 100 % Helligkeit
   bool blFade = true;             // weich überblenden
   // Patsch-Geste (flache Hand auf dem Display)

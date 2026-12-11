@@ -228,7 +228,7 @@ bool touchRead(int16_t &x, int16_t &y) {
 
 // ---------------- Start ----------------
 bool begin() {
-  // Der LED-Treiber verarbeitet PWM nur bei niedriger Frequenz sauber (Einstellung, Vorgabe 200 Hz)
+  // Der LED-Treiber verarbeitet PWM nur bei niedriger Frequenz sauber (Einstellung, Vorgabe 500 Hz)
   backlightBegin();
   blPct = 100;
   writeBl(100);   // während des Starts volle Helligkeit
