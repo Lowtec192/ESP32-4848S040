@@ -96,6 +96,15 @@ static void applyValue(const String &id, const String &val) {
 }
 
 static void handle(uint8_t num, const char *payload, size_t len) {
+  // Antwort des Adapters auf eine Datenpunkt-Suche: ungeparst an das Web-UI weiterreichen.
+  // Der Adapter schreibt "t" und "to" immer zuerst: {"t":"objr","to":3,...}
+  static const char OBJR[] = "{\"t\":\"objr\",\"to\":";
+  if (roles[num] == R_ADAPTER && len > sizeof(OBJR) && !strncmp(payload, OBJR, sizeof(OBJR) - 1)) {
+    int to = atoi(payload + sizeof(OBJR) - 1);
+    if (to >= 0 && to < MAXC && roles[to] == R_UI) ws.sendTXT(to, payload, len);
+    lastMsg = millis();
+    return;
+  }
   JsonDocument d;
   if (deserializeJson(d, payload, len)) return;
   const char *t = d["t"] | "";
@@ -143,6 +152,20 @@ static void handle(uint8_t num, const char *payload, size_t len) {
     settings.save();
     Board::panelResync();
     Gui::wake();
+  } else if (!strcmp(t, "objq") && roles[num] == R_UI) {   // Datenpunkt-Suche aus dem Designer
+    d["to"] = num;
+    String out;
+    serializeJson(d, out);
+    bool sent = false;
+    for (uint8_t i = 0; i < MAXC && !sent; i++)
+      if (roles[i] == R_ADAPTER) sent = ws.sendTXT(i, out);
+    if (!sent) {
+      JsonDocument r;
+      r["t"] = "objr";
+      r["req"] = d["req"];
+      r["error"] = "Kein ioBroker-Adapter verbunden";
+      sendJson(num, r);
+    }
   } else if (!strcmp(t, "relay")) {           // {"t":"relay","n":1,"on":true}
     int n = d["n"] | 0;
     if (settings.relays && n >= 1 && n <= RELAY_COUNT) applyValue("relay:" + String(n), (d["on"] | false) ? "true" : "false");
@@ -173,6 +196,11 @@ void begin() {
   ws.begin();
   ws.onEvent(onEvent);
   ws.enableHeartbeat(15000, 4000, 2);
+}
+
+void sendPalm() {
+  for (uint8_t i = 0; i < MAXC; i++)
+    if (roles[i] == R_ADAPTER) ws.sendTXT(i, "{\"t\":\"palm\"}");
 }
 
 void loop() {

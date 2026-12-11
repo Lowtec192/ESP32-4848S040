@@ -5,6 +5,10 @@
 //
 // Panel -> Client:
 //   {"t":"info","device":"wandpanel","version":..,"name":..,"rev":..,"page":..,"ids":[..],"titles":[..]}
+//   {"t":"palm"}                         flache Hand erkannt (ab 0.7.0)
+//   {"t":"objq","to":n,"req":..,"q":..,"type":..,"write":..}   Datenpunkt-Suche aus dem Designer (ab 0.7.0)
+// Adapter -> Panel (Antwort, wird an Web-UI-Client n weitergereicht):
+//   {"t":"objr","to":n,"req":..,"list":[{"id","name","room","type","role","unit","min","max","write","val"}],"more":bool}
 //   {"t":"st","page":..,"sleep":0-2,"brightness":..,"backlight":..,"sd":..,"update":"x.y.z","relays":[..]}
 //                                        Zustand (nur an Adapter, bei jeder Änderung)
 //   {"t":"vals","v":{id:wert,...}}       alle bekannten Werte (nur an Web-UI)
@@ -23,6 +27,7 @@ namespace Link {
   void loop();
   void sendSet(const String &id, const String &val);
   void sendPage(int page);
+  void sendPalm();                     // flache Hand erkannt
   void sendIds();                 // nach Layout-Änderung
   void sendValue(const String &id, const String &val);   // an Web-UIs
   bool adapterConnected();

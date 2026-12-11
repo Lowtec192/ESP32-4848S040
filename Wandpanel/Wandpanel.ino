@@ -96,6 +96,7 @@ void setup() {
     Events::add("Bedienung: %s = %s", id.c_str(), val.c_str());
   });
   Gui::onPage([](int p) { Link::sendPage(p); });
+  Gui::onPalm([]() { Link::sendPalm(); });
 
   // WLAN-Zugang aus /wifi.txt auf der SD-Karte
   Backup::applyWifiTxt();

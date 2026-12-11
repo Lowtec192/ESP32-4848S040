@@ -49,6 +49,11 @@ void Settings::load() {
   blMin = prefs.getUChar("blmin", blMin);
   blMax = prefs.getUChar("blmax", blMax);
   blFade = prefs.getBool("blfade", blFade);
+  palmAction = prefs.getString("palm", palmAction);
+  palmPage = prefs.getUChar("palmpg", palmPage);
+  palmActions = prefs.getString("palmact", palmActions);
+  palmPoints = prefs.getUChar("palmpts", palmPoints);
+  palmSize = prefs.getUShort("palmsz", palmSize);
   prefs.end();
 }
 
@@ -83,6 +88,11 @@ void Settings::save() {
   prefs.putUChar("blmin", blMin);
   prefs.putUChar("blmax", blMax);
   prefs.putBool("blfade", blFade);
+  prefs.putString("palm", palmAction);
+  prefs.putUChar("palmpg", palmPage);
+  prefs.putString("palmact", palmActions);
+  prefs.putUChar("palmpts", palmPoints);
+  prefs.putUShort("palmsz", palmSize);
   prefs.end();
 }
 
@@ -113,6 +123,11 @@ void Settings::toJson(JsonObject o, bool withSecrets) const {
   o["blMin"] = blMin;
   o["blMax"] = blMax;
   o["blFade"] = blFade;
+  o["palmAction"] = palmAction;
+  o["palmPage"] = palmPage;
+  o["palmActions"] = palmActions;
+  o["palmPoints"] = palmPoints;
+  o["palmSize"] = palmSize;
   // Passwörter werden nie ausgeliefert, nur ob eins gesetzt ist
   o["wifiPassSet"] = wifiPass.length() > 0;
   o["webPassSet"] = webPass.length() > 0;
@@ -190,5 +205,10 @@ bool Settings::fromJson(JsonObjectConst o) {
   takeNum(o, "blMax", blMax, 10, 100);
   if (blMax <= blMin) blMax = min(100, blMin + 10);
   if (o["blFade"].is<bool>()) blFade = o["blFade"];
+  takeStr(o, "palmAction", palmAction);
+  takeNum(o, "palmPage", palmPage, 1, 20);
+  if (o["palmActions"].is<const char *>()) palmActions = String(o["palmActions"].as<const char *>()).substring(0, 1000);
+  takeNum(o, "palmPoints", palmPoints, 2, 5);
+  takeNum(o, "palmSize", palmSize, 0, 2000);
   return netChanged;
 }

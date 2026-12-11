@@ -7,6 +7,8 @@
 #include "Values.h"
 #include "Icons.h"
 #include "Sd.h"
+#include "History.h"
+#include <algorithm>
 #include <time.h>
 #include <map>
 
@@ -231,33 +233,133 @@ static Hist &histGet(const String &key) {
   return it->second;
 }
 
-static void refreshChart(Tile &t) {
-  if (!t.ctrl) return;
+// ---- Datenquelle für Kachel und Fenster ----
+// Bevorzugt die feinere Quelle: der RAM-Verlauf (96 Punkte über den eingestellten Zeitraum)
+// oder die 5-Minuten-Aufzeichnung auf der SD-Karte (30 Tage).
+static const float ZOOM_STEPS[] = {1, 3, 6, 12, 24, 72, 168, 720};
+
+float chartCfgHours(Tile &t) { return (float)(t.cfg["hours"] | 6); }
+float chartHours(Tile &t) { return t.zoomH > 0 ? t.zoomH : chartCfgHours(t); }
+
+float chartMaxHours(Tile &t) {
+  return History::available(t.state) ? 720.0f : chartCfgHours(t);
+}
+
+float chartZoomStep(Tile &t, float cur, int dir) {
+  // dir +1: kürzerer Zeitraum (hineinzoomen), -1: längerer
+  float mx = chartMaxHours(t);
+  int n = sizeof(ZOOM_STEPS) / sizeof(ZOOM_STEPS[0]);
+  if (dir > 0) {
+    for (int i = n - 1; i >= 0; i--)
+      if (ZOOM_STEPS[i] < cur - 0.01f) return ZOOM_STEPS[i];
+    return cur;
+  }
+  for (int i = 0; i < n; i++)
+    if (ZOOM_STEPS[i] > cur + 0.01f) return min(ZOOM_STEPS[i], mx);
+  return min(cur, mx);
+}
+
+String chartRangeText(float h) {
+  if (h >= 48) return String((int)lroundf(h / 24)) + " Tage";
+  return String((int)lroundf(h)) + " h";
+}
+
+bool chartSeries(Tile &t, float hours, int n, std::vector<float> &out) {
+  float cfgH = chartCfgHours(t);
   Hist &h = histGet(histKey(t));
-  int dec = t.cfg["decimals"] | 1;
-  float mul = powf(10, dec);
+  bool ramFine = hours <= cfgH + 0.01f && h.interval < History::SLOT_S;
+  if (!ramFine && History::series(t.state, hours, n, out)) return true;
+  // RAM-Verlauf: die letzten Punkte, die in den Zeitraum fallen
+  out.clear();
+  int k = hours >= cfgH ? h.n : min(h.n, (int)ceilf(hours * 3600 / max((uint32_t)1, h.interval)));
+  int start = (h.head - k + CHART_PTS) % CHART_PTS;
+  for (int i = 0; i < k; i++) out.push_back(h.v[(start + i) % CHART_PTS]);
+  return k > 0;
+}
+
+void chartAxis(lv_obj_t *chart, JsonObject cfg, const std::vector<float> &v, float mul) {
   float mn = 1e9, mx = -1e9;
   int valid = 0;
-  for (int i = 0; i < h.n; i++) {
-    if (isnan(h.v[i])) continue;
-    mn = min(mn, h.v[i]);
-    mx = max(mx, h.v[i]);
+  for (float f : v) {
+    if (isnan(f)) continue;
+    mn = min(mn, f);
+    mx = max(mx, f);
     valid++;
   }
-  if (t.cfg["min"].is<float>()) mn = t.cfg["min"];
-  if (t.cfg["max"].is<float>()) mx = t.cfg["max"];
-  if (!valid && !t.cfg["min"].is<float>()) mn = 0;
-  if (!valid && !t.cfg["max"].is<float>()) mx = 1;
+  if (cfg["min"].is<float>()) mn = cfg["min"];
+  if (cfg["max"].is<float>()) mx = cfg["max"];
+  if (!valid && !cfg["min"].is<float>()) mn = 0;
+  if (!valid && !cfg["max"].is<float>()) mx = 1;
   if (mx - mn < 1.0f / mul) { mx += 0.5f; mn -= 0.5f; }
   float pad = (mx - mn) * 0.1f;
-  lv_chart_set_axis_range(t.ctrl, LV_CHART_AXIS_PRIMARY_Y, (int32_t)((mn - pad) * mul), (int32_t)((mx + pad) * mul));
-  int start = (h.head - h.n + CHART_PTS) % CHART_PTS;
-  for (int i = 0; i < CHART_PTS; i++) {
-    int k = i - (CHART_PTS - h.n);   // rechtsbündig: neueste Werte rechts
-    float f = k < 0 ? NAN : h.v[(start + k) % CHART_PTS];
-    lv_chart_set_series_value_by_id(t.ctrl, t.ser, i, isnan(f) ? LV_CHART_POINT_NONE : (int32_t)(f * mul));
+  lv_chart_set_axis_range(chart, LV_CHART_AXIS_PRIMARY_Y, (int32_t)((mn - pad) * mul), (int32_t)((mx + pad) * mul));
+}
+
+void chartFill(lv_obj_t *chart, lv_chart_series_t *ser, const std::vector<float> &v, float mul) {
+  uint32_t n = max((size_t)2, v.size());
+  if (lv_chart_get_point_count(chart) != n) lv_chart_set_point_count(chart, n);
+  for (uint32_t i = 0; i < n; i++) {
+    // rechtsbündig: neueste Werte rechts
+    int k = (int)i - (int)(n - v.size());
+    float f = k < 0 ? NAN : v[k];
+    lv_chart_set_series_value_by_id(chart, ser, i, isnan(f) ? LV_CHART_POINT_NONE : (int32_t)lroundf(f * mul));
   }
-  lv_chart_refresh(t.ctrl);
+  lv_chart_refresh(chart);
+}
+
+static void refreshChart(Tile &t) {
+  if (!t.ctrl) return;
+  std::vector<float> v;
+  chartSeries(t, chartHours(t), CHART_PTS, v);
+  float mul = powf(10, t.cfg["decimals"] | 1);
+  chartAxis(t.ctrl, t.cfg, v, mul);
+  chartFill(t.ctrl, t.ser, v, mul);
+  if (t.label) {
+    String l = t.cfg["label"] | "";
+    if (t.zoomH > 0) l += (l.length() ? "  ·  " : "") + chartRangeText(t.zoomH);
+    lv_label_set_text(t.label, l.c_str());
+  }
+}
+
+void chartTileZoom(size_t i, float hours) {
+  if (i >= tiles.size()) return;
+  Tile &t = tiles[i];
+  t.zoomH = fabsf(hours - chartCfgHours(t)) < 0.01f ? 0 : hours;
+  refreshChart(t);
+}
+
+// jede Sekunde: Werte für die feine Aufzeichnung auf der SD-Karte
+void chartsSecond() {
+  std::vector<String> done;
+  for (auto &t : tiles) {
+    if (t.type != T_CHART || !t.state.length()) continue;
+    if (std::find(done.begin(), done.end(), t.state) != done.end()) continue;
+    done.push_back(t.state);
+    double v;
+    if (!Values::toNumber(Values::get(t.state, ""), v)) continue;
+    if (History::sample(t.state, v)) {
+      for (auto &u : tiles)
+        if (u.type == T_CHART && u.state == t.state) refreshChart(u);
+      chartPopupRefresh(t.state);
+    }
+  }
+}
+
+void pinchAt(int16_t x, int16_t y, int dir) {
+  if (chartPopupZoom(dir)) return;
+  for (size_t i = 0; i < tiles.size(); i++) {
+    Tile &t = tiles[i];
+    if (t.type != T_CHART || !t.obj || !lv_obj_is_visible(t.obj)) continue;
+    lv_area_t a;
+    lv_obj_get_coords(t.obj, &a);
+    if (x < a.x1 || x > a.x2 || y < a.y1 || y > a.y2) continue;
+    float cur = chartHours(t), next = chartZoomStep(t, cur, dir);
+    if (next != cur) {
+      chartTileZoom(i, next);
+      feedback();
+    }
+    return;
+  }
 }
 
 void tilesTick() {
@@ -476,6 +578,7 @@ static void primaryAction(size_t i) {
     case T_COLOR: openColorPicker(i); return;
     case T_SHUTTER: if (t.target.length()) openPositionPicker(i); return;
     case T_THERMO: openThermoPicker(i); return;
+    case T_CHART: openChartPicker(i); return;
     default: return;
   }
   feedback();
@@ -655,14 +758,15 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
   if (c["color"].is<const char *>()) lv_obj_set_style_bg_color(o, lv_color_hex(parseColor(c["color"], th.tile)), 0);
 
   bool primary = t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE || t.type == T_COLOR ||
-                 (t.type == T_SHUTTER && t.target.length()) || t.type == T_THERMO;
+                 (t.type == T_SHUTTER && t.target.length()) || t.type == T_THERMO || t.type == T_CHART;
   bool longAct = c["longAction"].is<const char *>() && strlen(c["longAction"]);
   if (primary || longAct) {
     lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(o, tileEvent, LV_EVENT_SHORT_CLICKED, (void *)idx);
     lv_obj_add_event_cb(o, tileEvent, LV_EVENT_LONG_PRESSED, (void *)idx);
   }
-  if (t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE || t.type == T_COLOR || t.type == T_THERMO)
+  if (t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE || t.type == T_COLOR || t.type == T_THERMO ||
+      t.type == T_CHART)
     lv_obj_add_style(o, &stTilePr, LV_STATE_PRESSED);
 
   // Standard-Aufbau: Icon oben links, Beschriftung unten links

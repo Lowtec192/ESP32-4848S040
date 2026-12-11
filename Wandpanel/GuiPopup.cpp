@@ -3,6 +3,8 @@
 #include "GuiInternal.h"
 #include "config.h"
 #include "Values.h"
+#include <time.h>
+#include <math.h>
 
 namespace Gui {
 
@@ -14,10 +16,12 @@ static lv_obj_t *swatch, *hueS, *satS, *ctS, *posS, *posLbl;
 bool popupOpen() { return overlay != nullptr; }
 
 static lv_obj_t *thBox = nullptr;   // Thermostat-Fenster (unten)
+static lv_obj_t *cpBox = nullptr;   // Diagramm-Fenster (unten)
 void closePopup() {
   if (overlay) lv_obj_delete(overlay);
   overlay = nullptr;
   thBox = nullptr;
+  cpBox = nullptr;
   pendingYes = nullptr;
 }
 
@@ -450,6 +454,172 @@ void openThermoPicker(size_t i) {
   lv_obj_set_size(done, 160, 52);
   lv_obj_align(done, LV_ALIGN_RIGHT_MID, 0, 0);
   thermoPopupRefresh(i);
+}
+
+// ---------------- Diagramm ----------------
+static lv_obj_t *cpChart, *cpVal, *cpFrom, *cpTo, *cpPoint, *cpStats, *cpRange[5];
+static lv_chart_series_t *cpSer;
+static size_t cpTile = (size_t)-1;
+static float cpHours = 24;
+static std::vector<float> cpVals;
+static const float CP_RANGES[5] = {1, 6, 24, 168, 720};
+static const char *CP_LABELS[5] = {"1 h", "6 h", "24 h", "7 T", "30 T"};
+static const int CP_N = 120;
+
+static String fmtTime(time_t t, bool withDate) {
+  struct tm tm;
+  localtime_r(&t, &tm);
+  char b[24];
+  if (withDate) strftime(b, sizeof(b), "%d.%m. %H:%M", &tm);
+  else strftime(b, sizeof(b), "%H:%M", &tm);
+  return b;
+}
+
+static void cpDraw() {
+  if (!cpBox || cpTile >= tiles.size()) return;
+  Tile &t = tiles[cpTile];
+  JsonObject c = t.cfg;
+  int dec = c["decimals"] | 1;
+  const char *unit = c["unit"] | "";
+  float mul = powf(10, dec);
+  chartSeries(t, cpHours, CP_N, cpVals);
+  chartAxis(cpChart, c, cpVals, mul);
+  chartFill(cpChart, cpSer, cpVals, mul);
+  String raw = Values::get(t.state, "");
+  lv_label_set_text(cpVal, raw.length() ? formatTileValue(raw.c_str(), dec, unit, nullptr).c_str() : "–");
+  // Statistik über den gezeigten Zeitraum
+  float mn = NAN, mx = NAN;
+  double sum = 0;
+  int n = 0;
+  for (float f : cpVals) {
+    if (isnan(f)) continue;
+    mn = isnan(mn) ? f : min(mn, f);
+    mx = isnan(mx) ? f : max(mx, f);
+    sum += f;
+    n++;
+  }
+  if (n) {
+    String st = "Min " + formatTileValue(String(mn, dec).c_str(), dec, unit, nullptr) + "    Max " +
+                formatTileValue(String(mx, dec).c_str(), dec, unit, nullptr) + "    Ø " +
+                formatTileValue(String(sum / n, dec).c_str(), dec, unit, nullptr);
+    lv_label_set_text(cpStats, st.c_str());
+  } else {
+    lv_label_set_text(cpStats, "noch keine Werte in diesem Zeitraum");
+  }
+  time_t now = time(nullptr);
+  bool clock = now > 1700000000;
+  lv_label_set_text(cpFrom, clock ? fmtTime(now - (time_t)(cpHours * 3600), cpHours >= 24).c_str()
+                                  : ("vor " + chartRangeText(cpHours)).c_str());
+  lv_label_set_text(cpTo, "jetzt");
+  lv_label_set_text(cpPoint, "Punkt antippen für Wert und Uhrzeit");
+  float maxH = chartZoomStep(t, 720, -1);   // größter möglicher Zeitraum
+  for (int i = 0; i < 5; i++) {
+    bool sel = fabsf(CP_RANGES[i] - cpHours) < 0.01f, ok = CP_RANGES[i] <= maxH + 0.01f;
+    lv_obj_set_style_bg_color(cpRange[i], lv_color_hex(sel ? th.accent : th.btn), 0);
+    lv_obj_set_style_text_color(cpRange[i], lv_color_hex(sel ? th.onText : th.text), 0);
+    lv_obj_set_style_opa(cpRange[i], ok ? LV_OPA_COVER : 90, 0);
+    if (ok) lv_obj_add_flag(cpRange[i], LV_OBJ_FLAG_CLICKABLE); else lv_obj_remove_flag(cpRange[i], LV_OBJ_FLAG_CLICKABLE);
+  }
+}
+
+static void cpRangeCb(lv_event_t *e) {
+  int i = (int)(intptr_t)lv_event_get_user_data(e);
+  feedback();
+  cpHours = CP_RANGES[i];
+  cpDraw();
+}
+
+static void cpPointCb(lv_event_t *) {
+  if (cpTile >= tiles.size()) return;
+  uint32_t id = lv_chart_get_pressed_point(cpChart);
+  uint32_t n = lv_chart_get_point_count(cpChart);
+  if (id == LV_CHART_POINT_NONE || id >= n) return;
+  int k = (int)id - (int)(n - cpVals.size());
+  if (k < 0 || k >= (int)cpVals.size() || isnan(cpVals[k])) {
+    lv_label_set_text(cpPoint, "kein Wert");
+    return;
+  }
+  Tile &t = tiles[cpTile];
+  int dec = t.cfg["decimals"] | 1;
+  // Abschnitte gleich lang, der letzte endet jetzt
+  float secPer = cpHours * 3600 / cpVals.size();
+  time_t when = time(nullptr) - (time_t)((cpVals.size() - 1 - k) * secPer + secPer / 2);
+  String txt = (time(nullptr) > 1700000000 ? fmtTime(when, cpHours >= 24) + "  ·  " : String("")) +
+               formatTileValue(String(cpVals[k], dec).c_str(), dec, t.cfg["unit"] | "", nullptr);
+  lv_label_set_text(cpPoint, txt.c_str());
+}
+
+void openChartPicker(size_t i) {
+  if (i >= tiles.size()) return;
+  Tile &t = tiles[i];
+  lv_obj_t *box = popupBox(460, 430);
+  cpBox = box;
+  cpTile = i;
+  cpHours = chartHours(t);
+  if (cpHours < 1) cpHours = 1;
+  lv_obj_t *title = mkLabel(box, &font_text_20, t.cfg["label"] | "Verlauf");
+  lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
+  cpVal = mkLabel(box, &font_text_28, "–");
+  lv_obj_set_style_text_color(cpVal, lv_color_hex(th.accent), 0);
+  lv_obj_align(cpVal, LV_ALIGN_TOP_RIGHT, 0, -4);
+
+  cpChart = lv_chart_create(box);
+  lv_obj_set_size(cpChart, 424, 200);
+  lv_obj_set_pos(cpChart, 0, 40);
+  lv_chart_set_type(cpChart, LV_CHART_TYPE_LINE);
+  lv_chart_set_div_line_count(cpChart, 4, 5);
+  lv_obj_set_style_bg_opa(cpChart, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(cpChart, 0, 0);
+  lv_obj_set_style_pad_all(cpChart, 0, 0);
+  lv_obj_set_style_line_color(cpChart, lv_color_hex(th.text), LV_PART_MAIN);
+  lv_obj_set_style_line_opa(cpChart, 30, LV_PART_MAIN);
+  lv_obj_set_style_line_width(cpChart, 3, LV_PART_ITEMS);
+  lv_obj_set_style_width(cpChart, 0, LV_PART_INDICATOR);
+  lv_obj_set_style_height(cpChart, 0, LV_PART_INDICATOR);
+  lv_obj_set_style_width(cpChart, 10, LV_PART_INDICATOR | LV_STATE_PRESSED);
+  lv_obj_set_style_height(cpChart, 10, LV_PART_INDICATOR | LV_STATE_PRESSED);
+  cpSer = lv_chart_add_series(cpChart, lv_color_hex(th.accent), LV_CHART_AXIS_PRIMARY_Y);
+  lv_obj_add_event_cb(cpChart, cpPointCb, LV_EVENT_VALUE_CHANGED, nullptr);
+
+  cpFrom = mkLabel(box, &font_text_16, "");
+  lv_obj_set_style_text_opa(cpFrom, 150, 0);
+  lv_obj_set_pos(cpFrom, 0, 246);
+  cpTo = mkLabel(box, &font_text_16, "jetzt");
+  lv_obj_set_style_text_opa(cpTo, 150, 0);
+  lv_obj_align(cpTo, LV_ALIGN_TOP_RIGHT, 0, 246);
+  cpPoint = mkLabel(box, &font_text_20, "");
+  lv_obj_set_pos(cpPoint, 0, 272);
+  cpStats = mkLabel(box, &font_text_16, "");
+  lv_obj_set_style_text_opa(cpStats, 190, 0);
+  lv_obj_set_pos(cpStats, 0, 302);
+
+  for (int k = 0; k < 5; k++) {
+    cpRange[k] = popupBtn(box, CP_LABELS[k], false, cpRangeCb);
+    lv_obj_remove_event_cb(cpRange[k], cpRangeCb);
+    lv_obj_add_event_cb(cpRange[k], cpRangeCb, LV_EVENT_CLICKED, (void *)(intptr_t)k);
+    lv_obj_set_size(cpRange[k], 62, 50);
+    lv_obj_align(cpRange[k], LV_ALIGN_BOTTOM_LEFT, k * 68, 0);
+  }
+  lv_obj_t *done = popupBtn(box, "Fertig", true, popupCloseCb);
+  lv_obj_set_size(done, 80, 50);
+  lv_obj_align(done, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+  cpDraw();
+}
+
+void chartPopupRefresh(const String &state) {
+  if (!overlay || !cpBox || cpTile >= tiles.size() || tiles[cpTile].state != state) return;
+  cpDraw();
+}
+
+bool chartPopupZoom(int dir) {
+  if (!overlay || !cpBox || cpTile >= tiles.size()) return false;
+  float next = chartZoomStep(tiles[cpTile], cpHours, dir);
+  if (next != cpHours) {
+    cpHours = next;
+    feedback();
+    cpDraw();
+  }
+  return true;
 }
 
 }  // namespace Gui

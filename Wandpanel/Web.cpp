@@ -577,6 +577,24 @@ static void apiSdUpdatePost() {
   sendOk();
 }
 
+// Touch-Diagnose: was der GT911 gerade meldet (Web-UI fragt das im Test mehrmals pro Sekunde ab)
+static void apiTouch() {
+  if (!auth()) return;
+  const Board::TouchInfo &t = Board::touchInfo();
+  JsonDocument d;
+  d["n"] = t.n;
+  d["large"] = t.large;
+  d["maxSize"] = t.maxSize;
+  JsonArray a = d["points"].to<JsonArray>();
+  for (uint8_t i = 0; i < t.n && i < 5; i++) {
+    JsonObject p = a.add<JsonObject>();
+    p["x"] = t.x[i];
+    p["y"] = t.y[i];
+    p["s"] = t.size[i];
+  }
+  sendJson(d);
+}
+
 static void apiEvents() {
   if (!auth()) return;
   JsonDocument d;
@@ -741,6 +759,7 @@ void begin() {
   server.on("/api/update/sd", HTTP_GET, apiSdUpdateGet);
   server.on("/api/update/sd", HTTP_POST, apiSdUpdatePost);
   server.on("/api/events", HTTP_GET, apiEvents);
+  server.on("/api/touch", HTTP_GET, apiTouch);
   server.onNotFound(notFound);
   server.begin();
 }

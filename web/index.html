@@ -154,7 +154,7 @@
         <details class="blcal">
           <summary>Beleuchtung abgleichen</summary>
           <p class="muted small">Der LED-Treiber des Panels setzt erst ab einem bestimmten Tastgrad ein und springt kurz vor 100 % auf volle Helligkeit. Hier wird der nutzbare Bereich eingestellt. Beim Verschieben zeigt das Panel den Wert 5 s lang direkt an.</p>
-          <label>PWM-Frequenz<select id="s_blFreq"><option value="100">100 Hz</option><option value="200">200 Hz</option><option value="500">500 Hz (Vorgabe)</option><option value="1000">1 kHz</option><option value="2000">2 kHz</option><option value="5000">5 kHz (bis 0.6.2)</option><option value="20000">20 kHz</option></select></label>
+          <label>PWM-Frequenz<select id="s_blFreq"><option value="100">100 Hz</option><option value="200">200 Hz (Vorgabe)</option><option value="500">500 Hz</option><option value="1000">1 kHz</option><option value="2000">2 kHz</option><option value="5000">5 kHz (bis 0.6.2)</option><option value="20000">20 kHz</option></select></label>
           <label>Untergrenze: gerade noch hell <span id="v_blMin"></span><input id="s_blMin" type="range" min="0" max="90"></label>
           <label>Obergrenze: volle Helligkeit <span id="v_blMax"></span><input id="s_blMax" type="range" min="10" max="100"></label>
           <label class="chk"><input id="s_blFade" type="checkbox"> weich überblenden</label>
@@ -201,6 +201,18 @@
           <label>Art<select id="s_buzzerPassive"><option value="true">passiv (Ton)</option><option value="false">aktiv (an/aus)</option></select></label>
         </div>
         <label class="chk"><input id="s_clickSound" type="checkbox"> Ton beim Tippen</label>
+      </div>
+      <div class="card">
+        <h3>Gesten</h3>
+        <p class="muted small">Mit der flachen Hand auf das Display drücken („Patschen“). Was der Touch dabei meldet, zeigt der Touch-Test unter <a data-tabgo="system">System</a>. Der Adapter meldet jedes Patschen zusätzlich in <code>control.palm</code>.</p>
+        <label>Aktion beim Patschen<select id="s_palmAction" data-str="1"><option value="">keine (nur an ioBroker melden)</option><option value="off">Bildschirm aus</option><option value="clean">Putzmodus</option><option value="home">erste Seite</option><option value="page">bestimmte Seite</option><option value="actions">Aktionen ausführen</option></select></label>
+        <label id="palmPageBox">Seite (1 = erste)<input id="s_palmPage" type="number" min="1" max="20"></label>
+        <label id="palmActBox">Aktionen (je Zeile <code>id=wert</code>, auch <code>page=2</code>)<textarea id="s_palmActions" rows="3" placeholder="0_userdata.0.licht.alle=false"></textarea></label>
+        <div class="row2">
+          <label>ab Berührungspunkten<select id="s_palmPoints"><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label>
+          <label>oder Kontaktfläche ab (0 = aus)<input id="s_palmSize" type="number" min="0" max="2000"></label>
+        </div>
+        <p class="muted small">Zusätzlich zählt die Großflächen-Erkennung des Touch-Chips. Die Hand muss 0,3 s liegen; die Kachel darunter wird dabei nicht ausgelöst. Zwei Finger auseinander/zusammen zoomen in Verlaufsdiagrammen.</p>
       </div>
     </div>
     <div class="savebar"><span id="setMsg" class="muted"></span><button id="setSave">Einstellungen speichern</button></div>
@@ -265,6 +277,13 @@
         <p class="muted small"><code>Wandpanel-x.y.z.bin</code> aus den Releases in den Hauptordner der Karte oder nach <code>/wandpanel</code> kopieren. Liegt daneben eine <code>.sha256</code>-Datei, wird die Prüfsumme kontrolliert. Neuere Versionen meldet auch das Schnellmenü am Panel.</p>
       </div>
       <div class="card">
+        <details id="touchTest">
+          <summary><b>Touch-Test</b> <span class="muted small">– zeigt live, was der Touch-Chip meldet</span></summary>
+          <div class="ttwrap"><canvas id="ttCanvas" width="240" height="240"></canvas><div id="ttInfo" class="small"></div></div>
+          <p class="muted small">Einen Finger, Daumen, mehrere Finger und die flache Hand auflegen und die Werte vergleichen. Daraus ergeben sich die Schwellen unter Einstellungen → Gesten.</p>
+        </details>
+      </div>
+      <div class="card">
         <h3>Ereignisse <button id="evRefresh" class="small ghost" style="float:right">Aktualisieren</button></h3>
         <div id="evList" class="evlist"></div>
         <p class="muted small">Die letzten 150 Einträge. Mit SD-Karte vollständig unter <a data-goto="log">/wandpanel/protokoll</a>.</p>
@@ -301,6 +320,20 @@
 </main>
 </div>
 <div id="iconPick" class="modal hidden"><div class="mbox"><div class="mhead"><input id="iconSearch" placeholder="Icon suchen"><button class="ghost" id="iconClose">Schließen</button></div><div id="iconGrid" class="igrid"></div></div></div>
+<div id="dpPick" class="modal hidden"><div class="mbox dpbox" role="dialog" aria-labelledby="dpTitle">
+  <div class="dphead"><div style="flex:1;min-width:0"><h2 id="dpTitle">Datenpunkt auswählen</h2><div id="dpSub" class="muted small"></div></div><button class="ghost" id="dpClose" aria-label="Schließen">✕</button></div>
+  <div class="dpbar">
+    <input id="dpQ" placeholder="ID, Name oder Raum, z. B. wohnzimmer soll" aria-label="Suche">
+    <button id="dpFit" class="ghost pill">nur passende</button>
+    <select id="dpRoom" aria-label="Raum"><option value="">Alle Räume</option></select>
+    <select id="dpAdapter" aria-label="Adapter"><option value="">Alle Adapter</option></select>
+  </div>
+  <div class="dpbody">
+    <div class="dplist"><div class="dplh"><span>Datenpunkt</span><span>Typ</span><span>Wert</span></div><div id="dpList"></div></div>
+    <aside id="dpDetail" class="dpdetail"></aside>
+  </div>
+  <div class="dpfoot"><span id="dpCount" class="muted small"></span><button class="ghost" id="dpCancel">Abbrechen</button><button id="dpOk" disabled>Übernehmen</button></div>
+</div></div>
 <script src="/icons.js"></script>
 <script src="/app.js"></script>
 </body>

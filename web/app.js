@@ -172,6 +172,7 @@ async function wsConnect() {
       if (m.t === 'info') { S.wsOk = true; }
       else if (m.t === 'vals') { S.values = m.v || {}; renderValues(); renderPreview(); }
       else if (m.t === 'val') { S.values[m.id] = m.val; renderValues(); renderPreview(); }
+      else if (m.t === 'objr') pickerResult(m);
       else if (m.t === 'page' && S.status) { S.status.page = m.page; renderStatus(); }
     };
     ws.onclose = () => { S.wsOk = false; setTimeout(wsConnect, 3000); };
@@ -493,8 +494,10 @@ function field(key, label, opt = {}) {
   if (opt.type === 'check') return `<label class="chk"><input type="checkbox" data-k="${key}" ${v ? 'checked' : ''}> ${label}</label>${hint}`;
   if (opt.options) return `<label>${label}<select data-k="${key}">${Object.entries(opt.options).map(([k, n]) => `<option value="${k}" ${String(k) === String(v) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>${hint}`;
   if (opt.area) return `<label>${label}<textarea data-k="${key}" rows="${opt.area}" placeholder="${esc(opt.ph || '')}">${esc(v)}</textarea></label>${hint}`;
+  if (ID_KEYS.includes(key) && !opt.num) return `<label>${label}<span class="idrow"><input data-k="${key}" value="${esc(v)}" placeholder="${esc(opt.ph || '')}"><button type="button" class="small ghost" data-pick="${key}" title="Datenpunkt aus ioBroker auswählen">Auswählen</button></span></label>${hint}`;
   return `<label>${label}<input data-k="${key}" ${opt.num ? 'type="number" step="any"' : ''} value="${esc(v)}" placeholder="${esc(opt.ph || '')}"></label>${hint}`;
 }
+const ID_KEYS = ['state', 'target', 'fb', 'ct', 'mode', 'power', 'up', 'down', 'stop'];
 const MODE_PRESETS = {
   'Alexa/Smart Home': 'OFF=Aus;HEAT=Heizen;AUTO=Auto;ECO=Eco',
   'Zigbee': 'off=Aus;heat=Heizen;auto=Auto',
@@ -550,7 +553,7 @@ function renderProps() {
     case 'chart': h += field('state', 'Datenpunkt', { ph: ID }) + field('hours', 'Zeitraum', { options: { 1: '1 Stunde', 3: '3 Stunden', 6: '6 Stunden', 12: '12 Stunden', 24: '24 Stunden', 168: '7 Tage (SD-Karte empfohlen)', 720: '30 Tage (SD-Karte empfohlen)' } }) +
       `<div class="row2">${field('unit', 'Einheit', { ph: '°C' })}${field('decimals', 'Nachkomma', { num: 1, ph: '1' })}</div>
        <div class="row2">${field('min', 'Achse min', { num: 1, ph: 'auto' })}${field('max', 'Achse max', { num: 1, ph: 'auto' })}</div>
-       <div class="hint">Das Panel zeichnet die Werte selbst auf. Mit SD-Karte bleibt der Verlauf über Neustarts erhalten, sonst beginnt er neu.</div>`; break;
+       <div class="hint">Das Panel zeichnet die Werte selbst auf. Mit SD-Karte zusätzlich alle 5 Minuten über 30 Tage, auch über Neustarts hinweg. Am Panel öffnet Antippen ein großes Diagramm; zwei Finger auseinander/zusammen ändern den Zeitraum.</div>`; break;
     case 'thermostat': h += field('state', 'Ist-Temperatur', { ph: ID }) + field('target', 'Soll-Temperatur', { ph: ID }) +
       `<div class="row2">${field('step', 'Schritt', { num: 1, ph: '0.5' })}${field('decimals', 'Nachkomma', { num: 1, ph: '1' })}</div>
        <div class="row2">${field('min', 'Minimum', { num: 1, ph: '5' })}${field('max', 'Maximum', { num: 1, ph: '30' })}</div>` + field('unit', 'Einheit', { ph: '°C' }) +
@@ -584,6 +587,7 @@ function renderProps() {
     if (inp.value) inp.dataset.had = '1';
     inp.oninput = k === 'mode' || k === 'power' ? null : upd; inp.onchange = upd;
   });
+  box.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => openPicker(t, b.dataset.pick, b.closest('label').firstChild.textContent.trim()));
   box.querySelectorAll('[data-preset]').forEach(a => a.onclick = () => { t.modes = MODE_PRESETS[a.dataset.preset]; renderProps(); renderPreview(); setDirty(); });
   const q = s => box.querySelector(s);
   if (q('#tIcon')) q('#tIcon').onclick = () => pickIcon(n => { t.icon = n; renderProps(); renderPreview(); setDirty(); });
@@ -598,6 +602,113 @@ function renderProps() {
     alert('Kein freier Platz für eine Kopie auf dieser Seite.');
   };
 }
+
+// ---- Datenpunkt-Auswahl: Suche im ioBroker-Objektbaum über Panel und Adapter ----
+// Was die Kachel an diesem Feld erwartet: Typ und ob der Datenpunkt beschreibbar sein muss
+function expectFor(type, key) {
+  const W = { write: true };
+  const m = {
+    'switch.state': { type: 'boolean', write: true }, 'thermostat.power': { type: 'boolean', write: true },
+    'slider.state': { type: 'number', write: true }, 'thermostat.target': { type: 'number', write: true },
+    'shutter.target': { type: 'number', write: true }, 'color.ct': { type: 'number', write: true },
+    'thermostat.state': { type: 'number' }, 'shutter.state': { type: 'number' }, 'chart.state': { type: 'number' },
+    'color.state': { type: 'string', write: true }, 'thermostat.mode': W, 'button.state': W,
+    'shutter.up': W, 'shutter.down': W, 'shutter.stop': W,
+  };
+  return m[type + '.' + key] || {};
+}
+const TYPE_DE = { number: 'Zahl', boolean: 'Logik', string: 'Text', mixed: 'gemischt', json: 'JSON', object: 'Objekt', array: 'Liste' };
+const P = { req: 0, list: [], sel: -1, fit: true, timer: null };
+function fitOf(d, ex) {
+  if (ex.write && d.write === false) return { ok: false, why: 'nur lesbar' };
+  if (ex.type && d.type && d.type !== 'mixed' && d.type !== ex.type) return { ok: false, why: `${TYPE_DE[d.type] || d.type}, erwartet ${TYPE_DE[ex.type]}` };
+  return { ok: true };
+}
+function openPicker(tile, key, label) {
+  P.tile = tile; P.key = key; P.ex = expectFor(tile.type, key); P.sel = -1; P.list = [];
+  const exTxt = [P.ex.type ? TYPE_DE[P.ex.type] : 'beliebiger Typ', P.ex.write ? 'beschreibbar' : ''].filter(Boolean).join(', ');
+  $('#dpSub').innerHTML = `Kachel „${esc(tile.label || TYPES[tile.type] || tile.type)}“ · Feld <b>${esc(label)}</b> · erwartet: ${esc(exTxt)}`;
+  // Vorschlag für die Suche: aktuelle ID, sonst die Beschriftung der Kachel
+  $('#dpQ').value = tile[key] || (tile.label || '').toLowerCase();
+  $('#dpFit').classList.toggle('on', P.fit);
+  $('#dpPick').classList.remove('hidden');
+  $('#dpQ').focus(); $('#dpQ').select();
+  pickerQuery();
+}
+function pickerQuery() {
+  clearTimeout(P.timer);
+  P.timer = setTimeout(() => {
+    if (!S.ws || S.ws.readyState !== 1) { pickerResult({ error: 'Keine Verbindung zum Panel (WebSocket).' }); return; }
+    P.req++;
+    $('#dpCount').textContent = 'suche …';
+    wsSend({ t: 'objq', req: P.req, q: $('#dpQ').value.trim(), room: $('#dpRoom').value, adapter: $('#dpAdapter').value,
+      type: P.fit ? P.ex.type || '' : '', write: P.fit ? !!P.ex.write : false });
+  }, 250);
+}
+function pickerResult(m) {
+  if (m.req !== undefined && m.req !== P.req) return;   // veraltete Antwort
+  if (m.error) { P.list = []; $('#dpList').innerHTML = `<div class="muted" style="padding:20px 18px">${esc(m.error)}</div>`; $('#dpDetail').innerHTML = ''; $('#dpCount').textContent = ''; $('#dpOk').disabled = true; return; }
+  P.list = m.list || [];
+  const fillSel = (el, vals, first) => { const cur = el.value; el.innerHTML = `<option value="">${first}</option>` + (vals || []).map(v => `<option ${v === cur ? 'selected' : ''}>${esc(v)}</option>`).join(''); };
+  if (m.rooms) fillSel($('#dpRoom'), m.rooms, 'Alle Räume');
+  if (m.adapters) fillSel($('#dpAdapter'), m.adapters, 'Alle Adapter');
+  const cur = P.tile[P.key];
+  P.sel = P.list.findIndex(d => d.id === cur);
+  if (P.sel < 0 && P.list.length === 1) P.sel = 0;
+  pickerDraw();
+  $('#dpCount').textContent = `${P.list.length}${m.more ? '+' : ''} Datenpunkte${m.more ? ' – Suche eingrenzen für mehr' : ''}`;
+}
+function pickerDraw() {
+  const tc = t => ['number', 'string', 'boolean'].includes(t) ? t : 'other';
+  $('#dpList').innerHTML = P.list.map((d, i) => {
+    const f = fitOf(d, P.ex);
+    return `<button type="button" class="dprow ${i === P.sel ? 'sel' : ''} ${f.ok ? '' : 'unfit'}" data-i="${i}"><span style="min-width:0"><b>${esc(d.name || d.id)}</b><code>${esc(d.id)}</code></span>
+      <span><span class="tag ${tc(d.type)}">${esc(TYPE_DE[d.type] || d.type || '?')}</span></span><span class="v">${esc(fmtVal(d))}</span></button>`;
+  }).join('') || '<div class="muted" style="padding:20px 18px">Nichts gefunden. Suchbegriff kürzen oder „nur passende“ ausschalten.</div>';
+  $$('#dpList .dprow').forEach(b => { b.onclick = () => { P.sel = +b.dataset.i; pickerDraw(); }; b.ondblclick = () => { P.sel = +b.dataset.i; pickerApply(); }; });
+  const d = P.list[P.sel];
+  $('#dpOk').disabled = !d;
+  if (!d) { $('#dpDetail').innerHTML = '<span class="muted">Datenpunkt in der Liste anklicken.</span>'; return; }
+  const f = fitOf(d, P.ex), range = typeof d.min === 'number' || typeof d.max === 'number' ? `${d.min ?? '…'}–${d.max ?? '…'}${d.unit ? ' ' + d.unit : ''}` : '–';
+  $('#dpDetail').innerHTML = `<div class="muted small" style="text-transform:uppercase;letter-spacing:.05em">Auswahl</div><b style="font-size:17px">${esc(d.name || d.id)}</b>
+    <div class="id">${esc(d.id)}</div>
+    <dl><div><dt>Typ</dt><dd>${esc(TYPE_DE[d.type] || d.type || '?')}</dd></div><div><dt>Rolle</dt><dd>${esc(d.role || '–')}</dd></div>
+    <div><dt>Aktueller Wert</dt><dd>${esc(fmtVal(d))}</dd></div><div><dt>Bereich</dt><dd>${esc(range)}</dd></div>
+    <div><dt>Raum</dt><dd>${esc(d.room || '–')}</dd></div><div><dt>Schreibbar</dt><dd>${d.write === false ? 'nein' : 'ja'}</dd></div></dl>
+    <div class="dpnote ${f.ok ? 'ok' : 'warn'}">${f.ok ? 'Passt zur Kachel.' : 'Passt nicht: ' + esc(f.why) + '.'}</div>
+    ${f.ok && (d.unit || range !== '–') ? '<div class="muted small">Einheit und Grenzen werden übernommen, wenn die Kachel noch keine hat.</div>' : ''}`;
+}
+function fmtVal(d) {
+  if (d.val === null || d.val === undefined) return '–';
+  if (typeof d.val === 'boolean') return d.val ? 'an' : 'aus';
+  return String(d.val) + (d.unit && typeof d.val === 'number' ? ' ' + d.unit : '');
+}
+function pickerApply() {
+  const d = P.list[P.sel]; if (!d) return;
+  const t = P.tile;
+  t[P.key] = d.id;
+  if (['state', 'target'].includes(P.key)) {
+    if (d.unit && !t.unit && ['value', 'slider', 'thermostat', 'chart'].includes(t.type)) t.unit = d.unit;
+    if (['slider', 'thermostat', 'chart'].includes(t.type)) {
+      if (typeof d.min === 'number' && t.min === undefined) t.min = d.min;
+      if (typeof d.max === 'number' && t.max === undefined) t.max = d.max;
+    }
+  }
+  if (!t.label && d.chan) t.label = d.chan;
+  $('#dpPick').classList.add('hidden');
+  renderProps(); renderPreview(); setDirty();
+}
+$('#dpQ').oninput = pickerQuery;
+$('#dpRoom').onchange = pickerQuery; $('#dpAdapter').onchange = pickerQuery;
+$('#dpFit').onclick = () => { P.fit = !P.fit; $('#dpFit').classList.toggle('on', P.fit); pickerQuery(); };
+$('#dpOk').onclick = pickerApply;
+$('#dpClose').onclick = $('#dpCancel').onclick = () => $('#dpPick').classList.add('hidden');
+$('#dpPick').onclick = e => { if (e.target.id === 'dpPick') $('#dpPick').classList.add('hidden'); };
+$('#dpQ').onkeydown = e => {
+  if (e.key === 'Enter' && P.list[P.sel]) pickerApply();
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); P.sel = Math.max(0, Math.min(P.list.length - 1, P.sel + (e.key === 'ArrowDown' ? 1 : -1))); pickerDraw(); }
+  if (e.key === 'Escape') $('#dpPick').classList.add('hidden');
+};
 
 // ---- Icon-Auswahl ----
 let iconCb = null;
@@ -774,7 +885,7 @@ async function loadLayout() {
 }
 
 // ---------------- Einstellungen ----------------
-const SET_FIELDS = ['name', 'hostname', 'ssid', 'ntp', 'tz', 'webUser', 'brightness', 'dimBrightness', 'dimAfter', 'offAfter', 'homeAfter', 'rotation', 'decimalComma', 'pclkMHz', 'bounceLines', 'relays', 'relayInvert', 'buzzerPin', 'buzzerPassive', 'clickSound', 'blFreq', 'blMin', 'blMax', 'blFade'];
+const SET_FIELDS = ['name', 'hostname', 'ssid', 'ntp', 'tz', 'webUser', 'brightness', 'dimBrightness', 'dimAfter', 'offAfter', 'homeAfter', 'rotation', 'decimalComma', 'pclkMHz', 'bounceLines', 'relays', 'relayInvert', 'buzzerPin', 'buzzerPassive', 'clickSound', 'blFreq', 'blMin', 'blMax', 'blFade', 'palmAction', 'palmPage', 'palmActions', 'palmPoints', 'palmSize'];
 async function loadSettings() {
   try {
     const s = S.settings = await api('/api/settings');
@@ -788,6 +899,7 @@ async function loadSettings() {
     $('#userBox').classList.toggle('hidden', !s.webPassSet);
     $('#userName').textContent = s.webUser;
     ['brightness', 'dimBrightness', 'blMin', 'blMax'].forEach(k => $('#v_' + k).textContent = $('#s_' + k).value + ' %');
+    palmVis();
   } catch (e) { $('#setMsg').textContent = 'Laden fehlgeschlagen: ' + e.message; }
 }
 ['brightness', 'dimBrightness'].forEach(k => $('#s_' + k).oninput = e => $('#v_' + k).textContent = e.target.value + ' %');
@@ -802,6 +914,43 @@ function blTest(duty) {
   $('#s_' + k).onchange = e => { blT = 0; blTest(e.target.value); };   // letzter Wert beim Loslassen
 });
 $('#s_blFreq').onchange = () => { blT = 0; blTest($('#s_blMin').value); };
+function palmVis() {
+  const a = $('#s_palmAction').value;
+  $('#palmPageBox').classList.toggle('hidden', a !== 'page');
+  $('#palmActBox').classList.toggle('hidden', a !== 'actions');
+}
+$('#s_palmAction').onchange = palmVis;
+document.addEventListener('click', e => { const a = e.target.closest('[data-tabgo]'); if (a) { e.preventDefault(); showTab(a.dataset.tabgo); } });
+
+// ---- Touch-Test: GT911 live abfragen ----
+let ttTimer = null;
+$('#touchTest').ontoggle = () => {
+  clearInterval(ttTimer); ttTimer = null;
+  if ($('#touchTest').open) ttTimer = setInterval(touchPoll, 200);
+};
+let ttMax = { n: 0, size: 0, large: false };
+async function touchPoll() {
+  if (!$('#touchTest').open || document.hidden) return;
+  let t;
+  try { t = await api('/api/touch'); } catch (e) { $('#ttInfo').textContent = e.message; return; }
+  const c = $('#ttCanvas'), x = c.getContext('2d'), k = c.width / 480;
+  x.fillStyle = '#16191d'; x.fillRect(0, 0, c.width, c.height);
+  x.strokeStyle = '#3a4048'; x.strokeRect(0.5, 0.5, c.width - 1, c.height - 1);
+  (t.points || []).forEach((p, i) => {
+    x.beginPath(); x.fillStyle = i ? 'rgba(232,234,237,.55)' : 'rgba(122,193,67,.8)';
+    x.arc(p.x * k, p.y * k, Math.max(5, Math.min(60, Math.sqrt(p.s || 1) * 2.2)), 0, 7); x.fill();
+  });
+  if (t.n) { ttMax.n = Math.max(ttMax.n, t.n); ttMax.size = Math.max(ttMax.size, t.maxSize); ttMax.large ||= t.large; }
+  const st = S.settings || {}, pts = +$('#s_palmPoints').value || st.palmPoints || 4, sz = +$('#s_palmSize').value || 0;
+  const palm = t.n && (t.large || t.n >= pts || (sz && t.maxSize >= sz));
+  $('#ttInfo').innerHTML = `<table class="list small"><tr><td>Punkte</td><td><b>${t.n}</b></td><td class="muted">max ${ttMax.n}</td></tr>
+    <tr><td>Größte Fläche</td><td><b>${t.maxSize}</b></td><td class="muted">max ${ttMax.size}</td></tr>
+    <tr><td>Großfläche (Chip)</td><td><b>${t.large ? 'ja' : 'nein'}</b></td><td class="muted">${ttMax.large ? 'schon gesehen' : ''}</td></tr>
+    <tr><td>Flächen je Punkt</td><td colspan="2">${(t.points || []).map(p => p.s).join(', ') || '–'}</td></tr></table>
+    <div style="margin-top:6px">${t.n ? (palm ? '<span class="ok">würde als Patschen zählen</span>' : 'kein Patschen') : 'nichts berührt'} · <a id="ttReset">Maxima zurücksetzen</a></div>`;
+  $('#ttReset').onclick = () => ttMax = { n: 0, size: 0, large: false };
+}
+
 $('#genKey').onclick = () => { const a = new Uint8Array(12); crypto.getRandomValues(a); $('#s_apiKey').value = [...a].map(b => b.toString(16).padStart(2, '0')).join(''); };
 $('#scanBtn').onclick = async () => {
   $('#scanBtn').disabled = true; $('#scanRes').textContent = 'suche …';
@@ -814,7 +963,7 @@ $('#scanBtn').onclick = async () => {
 };
 $('#setSave').onclick = async () => {
   const o = {};
-  for (const k of SET_FIELDS) { const el = $('#s_' + k); if (!el) continue; o[k] = el.type === 'checkbox' ? el.checked : (el.value === 'true' || el.value === 'false') ? el.value === 'true' : (el.type === 'number' || el.type === 'range' || el.tagName === 'SELECT') ? +el.value : el.value; }
+  for (const k of SET_FIELDS) { const el = $('#s_' + k); if (!el) continue; o[k] = el.type === 'checkbox' ? el.checked : (el.value === 'true' || el.value === 'false') ? el.value === 'true' : (el.type === 'number' || el.type === 'range' || (el.tagName === 'SELECT' && !el.dataset.str)) ? +el.value : el.value; }
   for (const k of ['wifiPass', 'webPass', 'apiKey', 'menuPin']) { const v = $('#s_' + k).value; if (v !== '') o[k] = v.trim() === '' ? '' : v; }
   try {
     const r = await api('/api/settings', { json: o });

@@ -37,6 +37,7 @@ struct Tile {
   String state, target, fb, ct;
   String mode, power;                  // Thermostat: Betriebsart, Ein/Aus
   lv_obj_t *extra = nullptr;           // Thermostat: Anzeige der Betriebsart
+  float zoomH = 0;                     // Diagramm: per Pinch gewählter Zeitraum (0 = eingestellt)
   int w = 1, h = 1;
   int pxW = 0, pxH = 0;
   double div = 1;                      // Regler: Ganzzahl = Wert * div
@@ -91,6 +92,21 @@ void openWifi();
 void openUpdate();
 extern bool forcedOff;                         // "Bildschirm aus" aus dem Menü
 extern uint32_t cleaningUntil;                 // Putzmodus bis millis()
+void startCleaning();                          // Putzmodus (30 s Touch-Sperre)
+// Diagramme
+void openChartPicker(size_t tileIdx);
+void chartPopupRefresh(const String &state);   // nach neuen Daten, falls das Fenster offen ist
+void pinchAt(int16_t x, int16_t y, int dir);   // +1 = auseinander (Zeitraum kürzer), -1 = zusammen
+bool chartPopupZoom(int dir);                  // false: Fenster nicht offen
+void chartsSecond();                           // jede Sekunde aus Gui::loop
+float chartCfgHours(Tile &t);
+float chartHours(Tile &t);
+float chartZoomStep(Tile &t, float cur, int dir);
+String chartRangeText(float hours);
+bool chartSeries(Tile &t, float hours, int n, std::vector<float> &out);
+void chartAxis(lv_obj_t *chart, JsonObject cfg, const std::vector<float> &v, float mul);
+void chartFill(lv_obj_t *chart, lv_chart_series_t *ser, const std::vector<float> &v, float mul);
+void chartTileZoom(size_t tileIdx, float hours);
 
 // Bilder (Assets.cpp)
 namespace Assets {

@@ -173,6 +173,23 @@ static void touchBegin() {
 
 bool touchOk() { return touchFound; }
 
+static TouchInfo ti;
+const TouchInfo &touchInfo() { return ti; }
+
+static void mapPoint(int32_t px, int32_t py, int16_t &ox, int16_t &oy) {
+  px = px * SCREEN_W / gtMaxX;
+  py = py * SCREEN_H / gtMaxY;
+  if (px >= SCREEN_W) px = SCREEN_W - 1;
+  if (py >= SCREEN_H) py = SCREEN_H - 1;
+  // physische Koordinaten -> logische (passend zu Arduino_GFX-Drehung)
+  switch (rot) {
+    case 1: ox = py; oy = SCREEN_W - 1 - px; break;
+    case 2: ox = SCREEN_W - 1 - px; oy = SCREEN_H - 1 - py; break;
+    case 3: ox = SCREEN_H - 1 - py; oy = px; break;
+    default: ox = px; oy = py;
+  }
+}
+
 bool touchRead(int16_t &x, int16_t &y) {
   static bool lastDown = false;
   static int16_t lx = 0, ly = 0;
@@ -185,22 +202,21 @@ bool touchRead(int16_t &x, int16_t &y) {
   }
   uint8_t n = st & 0x0F;
   bool down = false;
+  ti.large = st & 0x40;
+  ti.n = 0;
+  ti.maxSize = 0;
   if (n > 0 && n <= 5) {
-    uint8_t p[8];
-    if (gtRead(0x814F, p, 8)) {
-      int32_t px = p[1] | (p[2] << 8);
-      int32_t py = p[3] | (p[4] << 8);
-      px = px * SCREEN_W / gtMaxX;
-      py = py * SCREEN_H / gtMaxY;
-      if (px >= SCREEN_W) px = SCREEN_W - 1;
-      if (py >= SCREEN_H) py = SCREEN_H - 1;
-      // physische Koordinaten -> logische (passend zu Arduino_GFX-Drehung)
-      switch (rot) {
-        case 1: lx = py; ly = SCREEN_W - 1 - px; break;
-        case 2: lx = SCREEN_W - 1 - px; ly = SCREEN_H - 1 - py; break;
-        case 3: lx = SCREEN_H - 1 - py; ly = px; break;
-        default: lx = px; ly = py;
+    uint8_t p[40];
+    if (gtRead(0x814F, p, 8 * n)) {
+      for (uint8_t i = 0; i < n; i++) {
+        const uint8_t *q = p + 8 * i;
+        mapPoint(q[1] | (q[2] << 8), q[3] | (q[4] << 8), ti.x[i], ti.y[i]);
+        ti.size[i] = q[5] | (q[6] << 8);
+        if (ti.size[i] > ti.maxSize) ti.maxSize = ti.size[i];
       }
+      ti.n = n;
+      lx = ti.x[0];
+      ly = ti.y[0];
       down = true;
     }
   }
@@ -212,7 +228,7 @@ bool touchRead(int16_t &x, int16_t &y) {
 
 // ---------------- Start ----------------
 bool begin() {
-  // Der LED-Treiber verarbeitet PWM nur bei niedriger Frequenz sauber (Einstellung, Vorgabe 500 Hz)
+  // Der LED-Treiber verarbeitet PWM nur bei niedriger Frequenz sauber (Einstellung, Vorgabe 200 Hz)
   backlightBegin();
   blPct = 100;
   writeBl(100);   // während des Starts volle Helligkeit

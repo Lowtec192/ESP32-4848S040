@@ -6,6 +6,7 @@
 #include "Layout.h"
 #include "Values.h"
 #include "Slides.h"
+#include "Sd.h"
 #include <time.h>
 
 namespace Gui {
@@ -493,9 +494,70 @@ static void flushCb(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
   lv_display_flush_ready(d);
 }
 
+static std::function<void()> palmHandler;
+void onPalm(std::function<void()> h) { palmHandler = h; }
+
+// Patsch-Geste: flache Hand
+static bool palmHold = false;   // nach dem Auslösen Berührungen ignorieren, bis die Hand weg ist
+static void palmFire() {
+  palmHold = true;
+  Events::add("Patsch-Geste erkannt");
+  if (palmHandler) palmHandler();
+  const String &a = settings.palmAction;
+  if (a == "off") screenOff();
+  else if (a == "clean") startCleaning();
+  else if (a == "home") showPage(0);
+  else if (a == "page") showPage(settings.palmPage - 1);
+  else if (a == "actions") runActions(settings.palmActions.c_str());
+}
+
+// Mehrfinger-Auswertung: flache Hand und Pinch (zwei Finger auseinander/zusammen).
+// Beides bricht die laufende Berührung ab, damit darunter nichts ausgelöst wird.
+static void gestures(bool down) {
+  static uint32_t palmSince = 0;
+  static bool palmDone = false, pinching = false;
+  static float d0 = 0;
+  const Board::TouchInfo &t = Board::touchInfo();
+  if (!down) {
+    palmSince = 0;
+    palmDone = pinching = false;
+    return;
+  }
+  bool palm = t.large || t.n >= settings.palmPoints || (settings.palmSize && t.maxSize >= settings.palmSize);
+  if (palm) {
+    if (!palmSince) palmSince = millis();
+    if (!palmDone) lv_indev_wait_release(indev);
+    if (!palmDone && millis() - palmSince >= 300) {
+      palmDone = true;
+      palmFire();
+    }
+    return;
+  }
+  palmSince = 0;
+  if (t.n == 2 && !palmDone) {
+    float d = hypotf(t.x[1] - t.x[0], t.y[1] - t.y[0]);
+    if (!pinching) {
+      pinching = true;
+      d0 = max(d, 20.0f);
+      lv_indev_wait_release(indev);
+    } else if (d > d0 * 1.35f || d < d0 * 0.74f) {
+      pinchAt((t.x[0] + t.x[1]) / 2, (t.y[0] + t.y[1]) / 2, d > d0 ? 1 : -1);
+      d0 = d;
+    }
+  }
+}
+
 static void touchCb(lv_indev_t *, lv_indev_data_t *data) {
   int16_t x, y;
   bool down = Board::touchRead(x, y);
+  if (palmHold) {   // die Hand liegt noch: weder aufwecken noch bedienen
+    if (!down) {
+      palmHold = false;
+      gestures(false);
+    }
+    data->state = LV_INDEV_STATE_RELEASED;
+    return;
+  }
   if (down) {
     if (sleepLvl > 0) swallowTouch = true;   // erste Berührung weckt nur auf
     wake();
@@ -505,6 +567,7 @@ static void touchCb(lv_indev_t *, lv_indev_data_t *data) {
     data->state = LV_INDEV_STATE_RELEASED;
     return;
   }
+  gestures(down);
   data->point.x = x;
   data->point.y = y;
   data->state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
@@ -555,6 +618,7 @@ void loop() {
     updateClock();
     updateSleep();
     tilesTick();
+    chartsSecond();
     menuTick();
   }
 }

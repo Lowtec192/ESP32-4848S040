@@ -16,6 +16,15 @@ namespace Board {
 
   bool touchOk();
   bool touchRead(int16_t &x, int16_t &y);   // true = gedrückt, Koordinaten bereits gedreht
+  // alle Punkte der letzten Abfrage (GT911: bis zu 5), Koordinaten gedreht
+  struct TouchInfo {
+    uint8_t n = 0;            // Anzahl Punkte
+    bool large = false;       // Chip meldet große Fläche (Bit 6 im Statusregister)
+    uint16_t maxSize = 0;     // größte Kontaktfläche
+    int16_t x[5], y[5];
+    uint16_t size[5];
+  };
+  const TouchInfo &touchInfo();
 
   void buzzerBegin();                   // nach Änderung der Einstellung erneut aufrufen
   void beep(uint16_t freq, uint16_t ms);

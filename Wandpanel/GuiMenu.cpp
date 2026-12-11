@@ -110,8 +110,12 @@ static void cleanTick(lv_timer_t *t) {
   lv_label_set_text_fmt(cleanLbl, "%d", (int)((left + 999) / 1000));
 }
 
-static void cleaningCb(lv_event_t *) {
+static void cleaningCb(lv_event_t *) { startCleaning(); }
+
+void startCleaning() {
+  if (cleanBox) return;
   menuClose(false);
+  closePopup();
   cleaningUntil = millis() + 30000;
   cleanBox = lv_obj_create(lv_layer_top());
   lv_obj_remove_style_all(cleanBox);

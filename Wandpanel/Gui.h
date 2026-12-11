@@ -20,6 +20,7 @@ namespace Gui {
 
   void onSet(SetHandler h);           // Kachel will einen Wert setzen
   void onPage(PageHandler h);         // Seite wurde gewechselt
+  void onPalm(std::function<void()> h);   // flache Hand erkannt (für den Adapter)
   void onValue(const String &id, const String &val);   // neuer Wert -> Kacheln aktualisieren
 
   void setStatus(bool wifi, int rssi, bool link);

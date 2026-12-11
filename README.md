@@ -21,7 +21,9 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/ioBroker.esp32-4848s040](https
 - **Update von der SD-Karte** ohne Internet, Hinweis im Schnellmenü
 - **wifi.txt** im Hauptordner der Karte richtet das WLAN ohne Einrichtungsmodus ein
 - **Diashow** als Bildschirmschoner (JPEG aus `/wandpanel/diashow`, optional mit Uhr und Wert), Bilder werden beim Hochladen im Browser auf 480×480 verkleinert
-- Verlaufsdiagramme bis 30 Tage, mit SD-Karte auch über Neustarts hinweg
+- Verlaufsdiagramme bis 30 Tage, mit SD-Karte zusätzlich fein (alle 5 Minuten, 30 Tage) und über Neustarts hinweg; Antippen öffnet ein großes Diagramm mit Zeitraum-Wahl, Min/Max/Ø und Wert je Punkt, zwei Finger auseinander/zusammen zoomen
+- **Datenpunkt-Auswahl** im Designer: durchsucht den ioBroker-Objektbaum über den Adapter (ab Adapter 0.2.0)
+- **Patsch-Geste**: flache Hand aufs Display löst eine einstellbare Aktion aus und wird an ioBroker gemeldet; Touch-Test im Web-UI zeigt live, was der Touch-Chip meldet
 - **Ereignisprotokoll** (Start, WLAN, Adapter, Bedienungen, Updates, Sicherungen) im Web-UI und auf der Karte
 - Eigenes Hintergrundbild je Seite
 - Beleuchtung mit gleichmäßiger Kennlinie, weichem Überblenden und Abgleich des nutzbaren Bereichs (PWM-Frequenz, Unter-/Obergrenze) unter **Einstellungen → Anzeige**
@@ -106,7 +108,7 @@ Der Steckplatz hängt an CS 42, MISO 41, SCK 48 und MOSI 47 (SCK/MOSI teilt er s
 /Wandpanel-x.y.z.bin         Firmware für das Update von der Karte (auch in /wandpanel)
 /wandpanel/diashow/          JPEG-Bilder für den Bildschirmschoner (nur Baseline-JPEG)
 /wandpanel/sicherung/<name>/ info.json, settings.json (mit Passwörtern!), daten/ (interner Speicher)
-/wandpanel/verlauf/          Verlauf der Diagrammkacheln
+/wandpanel/verlauf/          Verlauf der Diagrammkacheln (*.bin grob, *.r5 alle 5 min über 30 Tage)
 /wandpanel/protokoll/        ereignisse.log (rotiert bei 256 kB)
 ```
 
@@ -147,6 +149,7 @@ Ist ein Passwort gesetzt, gilt Basic-Auth oder der Header `X-API-Key`.
 | GET/POST | `/api/backup` | Sicherungen auflisten; `{"action":"create"}`, `{"action":"restore","name","files","settings","wifi","identity"}`, `{"action":"delete","name"}` |
 | GET/POST | `/api/update/sd` | Firmware-Dateien auf der Karte; `{"path":"/Wandpanel-x.y.z.bin"}` installiert |
 | GET | `/api/events` | Ereignisprotokoll (letzte 150 Einträge) |
+| GET | `/api/touch` | aktuelle Touch-Punkte (`n`, `large`, `maxSize`, `points` mit `x`,`y`,`s`) |
 | GET | `/api/icons` | Liste der eigenen Icons; `GET/POST /api/icons/<name>` (40×40 A8), `POST /api/icons/<name>/delete` |
 | POST | `/api/update` | Firmware (multipart) |
 | GET/POST | `/api/update/github` | Online-Update: Stand abfragen, `{"action":"check"}`, `{"action":"install"}` |
@@ -177,6 +180,9 @@ Das Panel antwortet mit `info` einschließlich der Liste aller verwendeten IDs:
 | Panel → Adapter | `{"t":"st","page":0,"sleep":0,"brightness":80,"backlight":80,"sd":true,"update":"","relays":[…]}` | Zustand, bei jeder Änderung (ab 0.6.1) |
 | Panel → Adapter | `{"t":"page","page":1}` | Seite gewechselt |
 | Adapter → Panel | `{"t":"page","page":1}`, `{"t":"wake"}`, `{"t":"toast","text":"…","ms":3000}` | Steuerung |
+| Panel → Adapter | `{"t":"palm"}` | flache Hand erkannt (ab 0.7.0) |
+| Panel → Adapter | `{"t":"objq","to":3,"req":1,"q":"wohnzimmer soll","type":"number","write":true,"room":"","adapter":""}` | Datenpunkt-Suche aus dem Designer, vom Web-UI weitergereicht (ab 0.7.0) |
+| Adapter → Panel | `{"t":"objr","to":3,"req":1,"list":[…],"rooms":[…],"adapters":[…],"more":false}` | Antwort, geht ungeparst an Web-UI-Client `to`; `t` und `to` müssen zuerst stehen, höchstens ~12 kB |
 | Adapter → Panel | `{"t":"screen","on":false}`, `{"t":"brightness","v":60}`, `{"t":"relay","n":1,"on":true}` | Steuerung (ab 0.6.1) |
 
 Werte werden immer als Text übertragen. Den Typ (Zahl/Bool) wandelt der Adapter anhand von `common.type` um.
