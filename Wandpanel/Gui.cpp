@@ -6,6 +6,7 @@
 #include "Layout.h"
 #include "Values.h"
 #include "Slides.h"
+#include "Matrix.h"
 #include "Sd.h"
 #include <time.h>
 
@@ -230,10 +231,13 @@ static void showSaver() {
   closePopup();
   lv_screen_load(scrSaver);
   updateClock();
+  // Matrix-Regen als Schoner (die Uhr darunter bleibt als Rückfall, falls der Regen endet)
+  if (!strcmp(saverMode(), "matrix")) Matrix::saverStart(sv["mxAll"] | false);
 }
 
 static void hideSaver() {
   if (!scrSaver) return;
+  Matrix::saverEnd();
   if (Slides::active()) Slides::stop();
   if (scrMain) lv_screen_load(scrMain);
   lv_obj_delete(scrSaver);
@@ -385,6 +389,7 @@ void applyRotation() {
 }
 
 void toast(const String &text, uint32_t ms) {
+  if (Matrix::running()) return;   // würde vom Regen übermalt
   if (!toastLbl) {
     toastLbl = lv_label_create(lv_layer_top());
     lv_obj_set_style_text_font(toastLbl, &font_text_20, 0);
@@ -466,16 +471,21 @@ static void updateSleep() {
   if (cleaningUntil) lvl = 0;
   if (progBox) lvl = 0;
   if (scrSetup && lv_screen_active() == scrSetup) lvl = 0;   // Einrichtung nie abdunkeln
+  if (Matrix::running() && !Matrix::saverRunning()) {          // Regen für alle: hell lassen
+    lvl = 0;
+    lastActivity = millis();
+    forcedOff = false;
+  }
   if (lvl != sleepLvl) Serial.printf("[gui] Anzeige %s\n", lvl == 2 ? "aus" : lvl == 1 ? "Bildschirmschoner" : "an");
   sleepLvl = lvl;
   if (lvl >= 1) menuClose(false);
-  bool slidesMode = !strcmp(saverMode(), "slides");
+  bool slidesMode = !strcmp(saverMode(), "slides") || !strcmp(saverMode(), "matrix");   // aufwendige Schoner
   if (lvl == 2 && slidesMode && scrSaver) hideSaver();   // dunkel: Diashow nicht weiter dekodieren
   if (lvl >= 1 && !(lvl == 2 && slidesMode) && saverClock() && lv_screen_active() == scrMain && !forcedOff) showSaver();
   if (lvl == 0) hideSaver();
   int dimBl = min(settings.dimBrightness, settings.brightness);
   int svBri = Layout::doc()["saver"]["bright"] | 0;   // Diashow: eigene Helligkeit, 0 = wie gedimmt
-  if (svImg && svBri > 0) dimBl = svBri;
+  if ((svImg || Matrix::saverRunning()) && svBri > 0) dimBl = svBri;
   int bl = lvl == 2 ? 0 : lvl == 1 ? dimBl : settings.brightness;
   if (bl != appliedBl) {
     Board::setBacklight(bl);
@@ -490,6 +500,7 @@ static void updateSleep() {
 
 // ---------------- LVGL-Anbindung ----------------
 static void flushCb(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
+  Matrix::onFlush(a->x1, a->y1, a->x2, a->y2);
   Board::gfx->draw16bitRGBBitmap(a->x1, a->y1, (uint16_t *)px, lv_area_get_width(a), lv_area_get_height(a));
   lv_display_flush_ready(d);
 }
@@ -558,6 +569,10 @@ static void touchCb(lv_indev_t *, lv_indev_data_t *data) {
     data->state = LV_INDEV_STATE_RELEASED;
     return;
   }
+  if (down && !swallowTouch && sleepLvl == 0 && Matrix::running() && !Matrix::saverRunning()) {
+    Matrix::stopLocal();   // Berührung beendet den Regen hier (die anderen laufen weiter)
+    swallowTouch = true;
+  }
   if (down) {
     if (sleepLvl > 0) swallowTouch = true;   // erste Berührung weckt nur auf
     wake();
@@ -621,6 +636,11 @@ void loop() {
     chartsSecond();
     menuTick();
   }
+}
+
+void closeOverlays() {
+  closePopup();
+  menuClose(false);
 }
 
 void reloadAssets() {

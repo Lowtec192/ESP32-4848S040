@@ -24,6 +24,7 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/ioBroker.esp32-4848s040](https
 - Verlaufsdiagramme bis 30 Tage, mit SD-Karte zusätzlich fein (alle 5 Minuten, 30 Tage) und über Neustarts hinweg; Antippen öffnet ein großes Diagramm mit Zeitraum-Wahl, Min/Max/Ø und Wert je Punkt, zwei Finger auseinander/zusammen zoomen
 - **Datenpunkt-Auswahl** im Designer: durchsucht den ioBroker-Objektbaum über den Adapter (ab Adapter 0.2.0)
 - **Patsch-Geste**: flache Hand aufs Display löst eine einstellbare Aktion aus und wird an ioBroker gemeldet; Touch-Test im Web-UI zeigt live, was der Touch-Chip meldet
+- **Matrix-Regen** („digitaler Regen“) über den ganzen Bildschirm in voller Farbe, mit halbbreiten Katakana wie im Film, Leuchten am Tropfenkopf und optionalem Text, der sich beim Durchregnen aufbaut; läuft synchron mit Bedienteil, Statusdisplays und ioBroker-Adapter (UDP, [docs/matrix-sync.md](docs/matrix-sync.md)). Start im Schnellmenü, in der Übersicht des Web-UI oder als Bildschirmschoner (nur hier oder auf allen Geräten); eine Berührung beendet ihn am Panel
 - **Ereignisprotokoll** (Start, WLAN, Adapter, Bedienungen, Updates, Sicherungen) im Web-UI und auf der Karte
 - Eigenes Hintergrundbild je Seite
 - Beleuchtung mit gleichmäßiger Kennlinie, weichem Überblenden und Abgleich des nutzbaren Bereichs (PWM-Frequenz, Unter-/Obergrenze) unter **Einstellungen → Anzeige**
@@ -150,6 +151,7 @@ Ist ein Passwort gesetzt, gilt Basic-Auth oder der Header `X-API-Key`.
 | GET/POST | `/api/update/sd` | Firmware-Dateien auf der Karte; `{"path":"/Wandpanel-x.y.z.bin"}` installiert |
 | GET | `/api/events` | Ereignisprotokoll (letzte 150 Einträge) |
 | GET | `/api/touch` | aktuelle Touch-Punkte (`n`, `large`, `maxSize`, `points` mit `x`,`y`,`s`) |
+| GET/POST | `/api/matrix` | Matrix-Regen: Zustand und Teilnehmer; `{"cmd":"start","scope":"all\|local","dur":60,"spd":100,"dens":60,"col":"#00ff41","txt":"","save":true}`, `{"cmd":"stop","scope":"all\|local","fade":1000}` |
 | GET | `/api/icons` | Liste der eigenen Icons; `GET/POST /api/icons/<name>` (40×40 A8), `POST /api/icons/<name>/delete` |
 | POST | `/api/update` | Firmware (multipart) |
 | GET/POST | `/api/update/github` | Online-Update: Stand abfragen, `{"action":"check"}`, `{"action":"install"}` |
@@ -214,13 +216,14 @@ Seiten: `title`, `icon`, `bg` (Name eines Seitenbilds, `-` = keins, leer = allge
 
 Alle Kacheln: `col`, `row`, `w`, `h`, `label`, `icon` (eingebaut oder `u:name` für eigene), `color`, `labelSize` (s/m/l), `valueSize` (s/m/l/xl), `confirm`, `longAction` (wie `actions`).
 
-Außerdem auf oberster Ebene: `theme` (`mode` dark/light, `accent`, `bgImage`, `tileOpa`) `saver` (`mode` dim/clock/slides, `state`, `label`, `unit`, `decimals`, für die Diashow `interval` in s, `shuffle`, `overlay` clock/none, `bright` in %) und `quick` (`tiles`: bis zu 4 Kacheln des Schnellmenüs, `row` 0, `h` 1, `col` 0–3).
+Außerdem auf oberster Ebene: `theme` (`mode` dark/light, `accent`, `bgImage`, `tileOpa`) `saver` (`mode` dim/clock/slides/matrix, `state`, `label`, `unit`, `decimals`, für die Diashow `interval` in s, `shuffle`, `overlay` clock/none, `bright` in % (Diashow und Matrix), für den Matrix-Regen `mxAll` = auf allen Geräten) und `quick` (`tiles`: bis zu 4 Kacheln des Schnellmenüs, `row` 0, `h` 1, `col` 0–3).
 
 ## Entwicklung
 
 - GitHub Actions kompiliert bei jedem Push, legt ein Release an, sobald sich `FW_VERSION` in `config.h` ändert, und aktualisiert den Web-Installer (`flasher/`) auf GitHub Pages
 
 - `web/` ändern, danach `python3 tools/build_web.py` ausführen (erzeugt `Wandpanel/WebAssets.h`)
+- Zeichensatz des Matrix-Regens: `python3 tools/make_matrix_glyphs.py <NotoSansJP.ttf>` erzeugt `Wandpanel/MatrixGlyphs.h`; Probebilder des Regens am PC mit `g++ -O2 -I Wandpanel tools/matrix_preview.cpp -o /tmp/mxp && /tmp/mxp` (prüft dabei die Hash-Prüfwerte aus dem Protokoll)
 - Icons in `tools/icons.txt` ergänzen, danach `python3 tools/make_fonts.py` ausführen (braucht Node.js und `npm i lv_font_conv @mdi/font @mdi/js @fontsource/source-sans-3` in `tools/`)
 
 ## Lizenz

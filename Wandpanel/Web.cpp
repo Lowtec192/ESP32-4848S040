@@ -11,6 +11,7 @@
 #include "Ota.h"
 #include "Sd.h"
 #include "Backup.h"
+#include "Matrix.h"
 #include <SD.h>
 #include <vector>
 #include <WebServer.h>
@@ -595,6 +596,45 @@ static void apiTouch() {
   sendJson(d);
 }
 
+// ---------------- Matrix-Regen ----------------
+static void apiMatrixGet() {
+  if (!auth()) return;
+  JsonDocument d;
+  Matrix::statusJson(d.to<JsonObject>());
+  sendJson(d);
+}
+
+static void apiMatrixPost() {
+  if (!auth()) return;
+  JsonDocument d;
+  if (!bodyJson(d)) return;
+  const char *cmd = d["cmd"] | "";
+  bool all = strcmp(d["scope"] | "all", "local") != 0;
+  if (!strcmp(cmd, "start")) {
+    Matrix::Params p = Matrix::defaults();
+    if (d["dur"].is<int>()) p.dur = constrain(d["dur"].as<int>(), 0, 36000);
+    if (d["spd"].is<int>()) p.spd = constrain(d["spd"].as<int>(), 25, 400);
+    if (d["dens"].is<int>()) p.dens = constrain(d["dens"].as<int>(), 1, 100);
+    if (d["col"].is<const char *>()) p.col = d["col"].as<const char *>();
+    if (d["txt"].is<const char *>()) p.txt = d["txt"].as<const char *>();
+    if (d["save"] | false) {   // als Vorgabe für das Schnellmenü und den Bildschirmschoner merken
+      JsonDocument s;
+      s["mxDur"] = p.dur; s["mxSpeed"] = p.spd; s["mxDensity"] = p.dens; s["mxColor"] = p.col; s["mxText"] = p.txt;
+      settings.fromJson(s.as<JsonObjectConst>());
+      settings.save();
+      p = Matrix::defaults();
+    }
+    if (all) Matrix::startAll(p);
+    else Matrix::startLocal(p);
+  } else if (!strcmp(cmd, "stop")) {
+    if (all) Matrix::stopAll(d["fade"] | 1000);
+    else Matrix::stopLocal(d["fade"] | 1000);
+  } else {
+    return sendErr("cmd: start oder stop");
+  }
+  sendOk();
+}
+
 static void apiEvents() {
   if (!auth()) return;
   JsonDocument d;
@@ -760,6 +800,8 @@ void begin() {
   server.on("/api/update/sd", HTTP_POST, apiSdUpdatePost);
   server.on("/api/events", HTTP_GET, apiEvents);
   server.on("/api/touch", HTTP_GET, apiTouch);
+  server.on("/api/matrix", HTTP_GET, apiMatrixGet);
+  server.on("/api/matrix", HTTP_POST, apiMatrixPost);
   server.onNotFound(notFound);
   server.begin();
 }

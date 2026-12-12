@@ -36,6 +36,16 @@ struct Settings {
   String palmActions;             // für "actions": id=wert je Zeile
   uint8_t palmPoints = 3;         // ab so vielen Berührungspunkten (Hand = bis zu 5 kleine Punkte)
   uint16_t palmSize = 0;          // oder ab dieser Kontaktfläche (0 = nicht auswerten)
+  // Matrix-Regen (docs/matrix-sync.md)
+  bool mxEnabled = true;          // Start/Stopp von anderen Geräten annehmen
+  bool mxBroadcast = false;       // Broadcast statt Multicast senden
+  String mxNet;                   // Netzname, leer = nur Pakete ohne Netznamen
+  String mxGroup;                 // eigene Gruppe, leer = nur "alle" (*)
+  uint16_t mxDur = 60;            // Vorgaben für Start am Panel: Dauer in s (0 = bis Stopp)
+  uint16_t mxSpeed = 100;         // Tempo 25..400 %
+  uint8_t mxDensity = 60;         // Dichte 1..100 %
+  String mxColor = "#00ff41";
+  String mxText;                  // höchstens 32 Byte
   // Hardware
   bool relays = false;            // Variante mit Relais
   bool relayInvert = false;

@@ -16,6 +16,7 @@
 #include "Ota.h"
 #include "Sd.h"
 #include "Backup.h"
+#include "Matrix.h"
 #include <WiFi.h>
 
 // LVGL, JSON und Webserver laufen alle in loop(): 8 kB Standard-Stack reichen nicht sicher
@@ -120,6 +121,7 @@ void loop() {
   Sd::loop();
   Backup::loop();
   Board::loop();
+  Matrix::loop();
   Gui::loop();
   if (millis() - lastStatus > 1000) {
     lastStatus = millis();

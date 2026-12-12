@@ -59,6 +59,31 @@
       </div>
     </div>
     <div class="card">
+      <h3>Matrix-Regen <span class="muted small" id="mxState"></span></h3>
+      <div class="grid2 mxgrid">
+        <div>
+          <div class="row2">
+            <label>Dauer<select id="mxDur"><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min</option><option value="900">15 min</option><option value="0">bis Stopp</option></select></label>
+            <label>Farbe<input type="color" id="mxColor" value="#00ff41"></label>
+          </div>
+          <label>Tempo <span id="vMxSpeed"></span><input type="range" id="mxSpeed" min="25" max="400" step="5"></label>
+          <label>Dichte <span id="vMxDensity"></span><input type="range" id="mxDensity" min="1" max="100"></label>
+          <label>Text im Regen<input id="mxText" maxlength="32" placeholder="optional, z. B. WILLKOMMEN"></label>
+          <div class="btnrow" style="margin-top:10px">
+            <button id="mxStart">Start für alle</button>
+            <button id="mxLocal" class="ghost">Nur hier</button>
+            <button id="mxStop" class="ghost danger">Stopp</button>
+          </div>
+          <p class="muted small">Die Werte werden als Vorgabe für den Knopf im Schnellmenü und den Bildschirmschoner gemerkt. Am Panel beendet eine Berührung den Regen nur dort.</p>
+        </div>
+        <div>
+          <label>Teilnehmer im Netz</label>
+          <table class="list small" id="mxPeers"><tbody></tbody></table>
+          <p class="muted small">Geräte melden sich etwa jede Minute. Netzname, Gruppe und Multicast/Broadcast unter <a data-tabgo="settings">Einstellungen</a>.</p>
+        </div>
+      </div>
+    </div>
+    <div class="card">
       <h3>Datenpunkte <span class="muted small" id="valInfo"></span></h3>
       <p class="muted small">Werte, die das Panel gerade kennt. Mit „Testwert“ kannst du einen Wert setzen, als käme er aus ioBroker – praktisch, solange der Adapter noch nicht läuft.</p>
       <table class="list" id="valTbl"><thead><tr><th>ID</th><th>Wert</th><th style="width:260px">Testwert</th></tr></thead><tbody></tbody></table>
@@ -96,14 +121,18 @@
         <input type="file" id="pbgFile" accept="image/*" class="hidden">
         <p class="muted small">Zuordnung in den Eigenschaften der Seite (rechts, wenn keine Kachel gewählt ist).</p>
         <h3 style="margin-top:16px">Bildschirmschoner</h3>
-        <label>Art<select id="svMode"><option value="dim">nur abdunkeln</option><option value="clock">Uhr anzeigen</option><option value="slides">Diashow (SD-Karte)</option></select></label>
+        <label>Art<select id="svMode"><option value="dim">nur abdunkeln</option><option value="clock">Uhr anzeigen</option><option value="slides">Diashow (SD-Karte)</option><option value="matrix">Matrix-Regen</option></select></label>
+        <div id="svMatrix">
+          <label>Regen<select id="svMxAll"><option value="0">nur auf diesem Panel</option><option value="1">auf allen Geräten</option></select></label>
+          <p class="muted small">Tempo, Dichte, Farbe und Text wie unter Übersicht → Matrix-Regen. Läuft, bis jemand das Panel berührt; „auf allen Geräten“ stoppt dann auch die anderen.</p>
+        </div>
         <div id="svSlides">
           <div class="row2"><label>Wechsel alle<select id="svInterval"><option value="10">10 s</option><option value="20">20 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="300">5 min</option><option value="900">15 min</option><option value="3600">1 h</option></select></label>
           <label>Uhr<select id="svOverlay"><option value="clock">an</option><option value="none">aus</option></select></label></div>
           <label class="chk"><input type="checkbox" id="svShuffle"> zufällige Reihenfolge</label>
-          <label>Helligkeit Diashow <span id="vSvBright"></span><input type="range" id="svBright" min="0" max="100" step="5"></label>
           <p class="muted small">JPEG-Bilder im Ordner <code>/wandpanel/diashow</code> der SD-Karte – am einfachsten im Reiter <a data-goto="slides">Dateien</a> hochladen. Ohne Karte oder Bilder zeigt das Panel die Uhr.</p>
         </div>
+        <label id="svBrightBox">Helligkeit Schoner <span id="vSvBright"></span><input type="range" id="svBright" min="0" max="100" step="5"></label>
         <div id="svOpts">
           <label>Wert darunter<input id="svState" placeholder="ID, z. B. Außentemperatur"></label>
           <label>Beschriftung<input id="svLabel" placeholder="Außen"></label>
@@ -213,6 +242,17 @@
           <label>oder Kontaktfläche ab (0 = aus)<input id="s_palmSize" type="number" min="0" max="2000"></label>
         </div>
         <p class="muted small">Zusätzlich zählt die Großflächen-Erkennung des Touch-Chips. Die Hand muss 0,3 s liegen; die Kachel darunter wird dabei nicht ausgelöst. Zwei Finger auseinander/zusammen zoomen in Verlaufsdiagrammen.</p>
+      </div>
+      <div class="card">
+        <h3>Matrix-Regen</h3>
+        <p class="muted small">Gemeinsamer „digitaler Regen“ mit anderen Geräten (Bedienteil, Statusdisplays, ioBroker-Adapter) per UDP, Port 7701.</p>
+        <label class="chk"><input id="s_mxEnabled" type="checkbox"> Start von anderen Geräten annehmen</label>
+        <label>Senden per<select id="s_mxBroadcast"><option value="false">Multicast 239.255.77.1 (Vorgabe)</option><option value="true">Broadcast ins eigene Netz</option></select></label>
+        <div class="row2">
+          <label>Netzname<input id="s_mxNet" maxlength="24" placeholder="leer = Standard"></label>
+          <label>Gruppe<input id="s_mxGroup" maxlength="24" placeholder="leer = nur „alle“"></label>
+        </div>
+        <p class="muted small">Mit Netzname reagiert das Panel nur auf Geräte mit demselben Namen (z. B. zum Testen). Broadcast hilft, wenn Router oder Repeater Multicast nicht durchlassen.</p>
       </div>
     </div>
     <div class="savebar"><span id="setMsg" class="muted"></span><button id="setSave">Einstellungen speichern</button></div>

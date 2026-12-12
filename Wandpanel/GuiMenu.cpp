@@ -2,6 +2,7 @@
 //   Helligkeit, Putzmodus, Bildschirm aus, WLAN, 4 Schnellkacheln, Status, Firmware-Update
 #include "Gui.h"
 #include "GuiInternal.h"
+#include "Matrix.h"
 #include "config.h"
 #include "Board.h"
 #include "Settings.h"
@@ -111,6 +112,10 @@ static void cleanTick(lv_timer_t *t) {
 }
 
 static void cleaningCb(lv_event_t *) { startCleaning(); }
+static void matrixCb(lv_event_t *) {
+  menuClose(false);
+  Matrix::startAll(Matrix::defaults());   // für alle Geräte
+}
 
 void startCleaning() {
   if (cleanBox) return;
@@ -247,7 +252,8 @@ void menuBuild(lv_obj_t *scr, lv_obj_t *hdr) {
   lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
   lv_obj_set_style_pad_column(row, 8, 0);
   mkActionBtn(row, "spray-bottle", "Putzmodus", cleaningCb);
-  mkActionBtn(row, "monitor-off", "Bildschirm aus", screenOffCb);
+  mkActionBtn(row, "monitor-off", "Display aus", screenOffCb);
+  mkActionBtn(row, "weather-rainy", "Matrix", matrixCb);
   mkActionBtn(row, "wifi-cog", "WLAN", wifiCb);
 
   // Schnellkacheln (aus layout.quick)

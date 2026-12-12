@@ -54,6 +54,15 @@ void Settings::load() {
   palmActions = prefs.getString("palmact", palmActions);
   palmPoints = prefs.getUChar("palmpts", palmPoints);
   palmSize = prefs.getUShort("palmsz", palmSize);
+  mxEnabled = prefs.getBool("mxon", mxEnabled);
+  mxBroadcast = prefs.getBool("mxbc", mxBroadcast);
+  mxNet = prefs.getString("mxnet", mxNet);
+  mxGroup = prefs.getString("mxgrp", mxGroup);
+  mxDur = prefs.getUShort("mxdur", mxDur);
+  mxSpeed = prefs.getUShort("mxspd", mxSpeed);
+  mxDensity = prefs.getUChar("mxdens", mxDensity);
+  mxColor = prefs.getString("mxcol", mxColor);
+  mxText = prefs.getString("mxtxt", mxText);
   prefs.end();
 }
 
@@ -93,6 +102,15 @@ void Settings::save() {
   prefs.putString("palmact", palmActions);
   prefs.putUChar("palmpts", palmPoints);
   prefs.putUShort("palmsz", palmSize);
+  prefs.putBool("mxon", mxEnabled);
+  prefs.putBool("mxbc", mxBroadcast);
+  prefs.putString("mxnet", mxNet);
+  prefs.putString("mxgrp", mxGroup);
+  prefs.putUShort("mxdur", mxDur);
+  prefs.putUShort("mxspd", mxSpeed);
+  prefs.putUChar("mxdens", mxDensity);
+  prefs.putString("mxcol", mxColor);
+  prefs.putString("mxtxt", mxText);
   prefs.end();
 }
 
@@ -128,6 +146,15 @@ void Settings::toJson(JsonObject o, bool withSecrets) const {
   o["palmActions"] = palmActions;
   o["palmPoints"] = palmPoints;
   o["palmSize"] = palmSize;
+  o["mxEnabled"] = mxEnabled;
+  o["mxBroadcast"] = mxBroadcast;
+  o["mxNet"] = mxNet;
+  o["mxGroup"] = mxGroup;
+  o["mxDur"] = mxDur;
+  o["mxSpeed"] = mxSpeed;
+  o["mxDensity"] = mxDensity;
+  o["mxColor"] = mxColor;
+  o["mxText"] = mxText;
   // Passwörter werden nie ausgeliefert, nur ob eins gesetzt ist
   o["wifiPassSet"] = wifiPass.length() > 0;
   o["webPassSet"] = webPass.length() > 0;
@@ -210,5 +237,19 @@ bool Settings::fromJson(JsonObjectConst o) {
   if (o["palmActions"].is<const char *>()) palmActions = String(o["palmActions"].as<const char *>()).substring(0, 1000);
   takeNum(o, "palmPoints", palmPoints, 2, 5);
   takeNum(o, "palmSize", palmSize, 0, 2000);
+  if (o["mxEnabled"].is<bool>()) mxEnabled = o["mxEnabled"];
+  if (o["mxBroadcast"].is<bool>()) mxBroadcast = o["mxBroadcast"];
+  if (takeStr(o, "mxNet", s)) mxNet = s.substring(0, 24);
+  if (takeStr(o, "mxGroup", s)) mxGroup = s.substring(0, 24);
+  takeNum(o, "mxDur", mxDur, 0, 36000);
+  takeNum(o, "mxSpeed", mxSpeed, 25, 400);
+  takeNum(o, "mxDensity", mxDensity, 1, 100);
+  if (takeStr(o, "mxColor", s) && s.length() == 7 && s[0] == '#') mxColor = s;
+  if (o["mxText"].is<const char *>()) {
+    s = o["mxText"].as<const char *>();
+    while (s.length() > 32) s.remove(s.length() - 1);   // höchstens 32 Byte (ggf. halbes Zeichen kappen)
+    while (s.length() && ((uint8_t)s[s.length() - 1] & 0xC0) == 0xC0) s.remove(s.length() - 1);
+    mxText = s;
+  }
   return netChanged;
 }

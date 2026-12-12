@@ -43,6 +43,7 @@ function showTab(t) {
   if (t === 'designer') renderDesigner();
   if (t === 'files') loadFiles();
   if (t === 'system') loadSystemExtras();
+  if (t === 'overview') mxPoll(true);
   history.replaceState(null, '', '#' + t);
 }
 $$('nav a').forEach(a => a.onclick = () => showTab(a.dataset.tab));
@@ -250,6 +251,7 @@ function renderDesigner() {
   $('#svMode').value = sv.mode || 'dim';
   $('#svState').value = sv.state || ''; $('#svLabel').value = sv.label || ''; $('#svUnit').value = sv.unit || ''; $('#svDec').value = sv.decimals ?? '';
   $('#svInterval').value = String(sv.interval || 20); $('#svOverlay').value = sv.overlay || 'clock'; $('#svShuffle').checked = !!sv.shuffle;
+  $('#svMxAll').value = sv.mxAll ? '1' : '0';
   $('#svBright').value = sv.bright || 0; $('#vSvBright').textContent = sv.bright ? sv.bright + ' %' : 'wie gedimmt';
   saverVis();
   renderPageBgs();
@@ -282,11 +284,14 @@ $('#bgDark').oninput = e => { $('#vDark').textContent = e.target.value + ' %'; }
 function saverVis() {
   const sv = saver(), m = sv.mode || 'dim';
   $('#svSlides').classList.toggle('hidden', m !== 'slides');
+  $('#svMatrix').classList.toggle('hidden', m !== 'matrix');
+  $('#svBrightBox').classList.toggle('hidden', m !== 'slides' && m !== 'matrix');
   $('#svOpts').classList.toggle('hidden', !(m === 'clock' || (m === 'slides' && (sv.overlay || 'clock') !== 'none')));
 }
 $('#svMode').onchange = e => { saver().mode = e.target.value; saverVis(); setDirty(); };
 $('#svInterval').onchange = e => { saver().interval = +e.target.value; setDirty(); };
 $('#svOverlay').onchange = e => { if (e.target.value === 'none') saver().overlay = 'none'; else delete saver().overlay; saverVis(); setDirty(); };
+$('#svMxAll').onchange = e => { if (e.target.value === '1') saver().mxAll = true; else delete saver().mxAll; setDirty(); };
 $('#svShuffle').onchange = e => { if (e.target.checked) saver().shuffle = true; else delete saver().shuffle; setDirty(); };
 $('#svBright').oninput = e => { const v = +e.target.value; if (v) saver().bright = v; else delete saver().bright; $('#vSvBright').textContent = v ? v + ' %' : 'wie gedimmt'; setDirty(); };
 [['#svState', 'state'], ['#svLabel', 'label'], ['#svUnit', 'unit']].forEach(([id, k]) => $(id).oninput = e => { if (e.target.value) saver()[k] = e.target.value; else delete saver()[k]; setDirty(); });
@@ -884,8 +889,48 @@ async function loadLayout() {
   renderDesigner(); renderValues(); renderPageBtns();
 }
 
+// ---------------- Matrix-Regen ----------------
+let mxLoaded = false;
+const MX_KIND = { wandpanel: 'Wandpanel', statusdisplay: 'Statusdisplay', bedienteil: 'Bedienteil', iobroker: 'ioBroker' };
+async function mxPoll(first) {
+  if (S.tab !== 'overview' || document.hidden) return;
+  let m;
+  try { m = await api('/api/matrix'); } catch (e) { $('#mxState').textContent = ''; return; }
+  if (first || !mxLoaded) {
+    try {
+      const s = S.settings || await api('/api/settings');
+      const dur = String(s.mxDur ?? 60);
+      if (![...$('#mxDur').options].some(o => o.value === dur)) $('#mxDur').add(new Option(dur + ' s', dur));
+      $('#mxDur').value = dur; $('#mxColor').value = s.mxColor || '#00ff41';
+      $('#mxSpeed').value = s.mxSpeed || 100; $('#mxDensity').value = s.mxDensity || 60; $('#mxText').value = s.mxText || '';
+      mxLabels(); mxLoaded = true;
+    } catch (e) { }
+  }
+  const run = m.running ? `läuft${m.saver ? ' als Bildschirmschoner' : ''} · ${esc(m.src || '')}${m.dur ? ` · ${Math.max(0, m.t)} von ${m.dur} s` : ''}` : 'aus';
+  $('#mxState').innerHTML = '· ' + run + (m.udp ? '' : ' · <span class="err">kein Netz</span>') + (m.timeValid ? '' : ' · <span class="err">keine Uhrzeit, nur ungefähr synchron</span>');
+  const P = m.peers || [];
+  $('#mxPeers tbody').innerHTML = P.length ? P.map(p => `<tr><td><b>${esc(p.src)}</b><br><span class="muted">${esc(MX_KIND[p.kind] || p.kind || '')}${p.ver ? ' ' + esc(p.ver) : ''}</span></td>
+    <td>${esc(p.grp === '*' ? 'alle' : p.grp || '')}</td><td class="muted">${esc(p.ip)}<br>vor ${p.age} s</td></tr>`).join('')
+    : '<tr><td class="muted">noch keine gemeldet</td></tr>';
+}
+function mxLabels() {
+  $('#vMxSpeed').textContent = $('#mxSpeed').value + ' %';
+  $('#vMxDensity').textContent = $('#mxDensity').value + ' %';
+}
+['#mxSpeed', '#mxDensity'].forEach(id => $(id).oninput = mxLabels);
+async function mxCmd(cmd, scope) {
+  const o = { cmd, scope };
+  if (cmd === 'start') Object.assign(o, { dur: +$('#mxDur').value, spd: +$('#mxSpeed').value, dens: +$('#mxDensity').value, col: $('#mxColor').value, txt: $('#mxText').value, save: true });
+  try { await api('/api/matrix', { json: o }); if (S.settings && cmd === 'start') Object.assign(S.settings, { mxDur: o.dur, mxSpeed: o.spd, mxDensity: o.dens, mxColor: o.col, mxText: o.txt }); setTimeout(mxPoll, 700); }
+  catch (e) { alert(e.message); }
+}
+$('#mxStart').onclick = () => mxCmd('start', 'all');
+$('#mxLocal').onclick = () => mxCmd('start', 'local');
+$('#mxStop').onclick = () => mxCmd('stop', 'all');
+setInterval(mxPoll, 3000);
+
 // ---------------- Einstellungen ----------------
-const SET_FIELDS = ['name', 'hostname', 'ssid', 'ntp', 'tz', 'webUser', 'brightness', 'dimBrightness', 'dimAfter', 'offAfter', 'homeAfter', 'rotation', 'decimalComma', 'pclkMHz', 'bounceLines', 'relays', 'relayInvert', 'buzzerPin', 'buzzerPassive', 'clickSound', 'blFreq', 'blMin', 'blMax', 'blFade', 'palmAction', 'palmPage', 'palmActions', 'palmPoints', 'palmSize'];
+const SET_FIELDS = ['name', 'hostname', 'ssid', 'ntp', 'tz', 'webUser', 'brightness', 'dimBrightness', 'dimAfter', 'offAfter', 'homeAfter', 'rotation', 'decimalComma', 'pclkMHz', 'bounceLines', 'relays', 'relayInvert', 'buzzerPin', 'buzzerPassive', 'clickSound', 'blFreq', 'blMin', 'blMax', 'blFade', 'palmAction', 'palmPage', 'palmActions', 'palmPoints', 'palmSize', 'mxEnabled', 'mxBroadcast', 'mxNet', 'mxGroup'];
 async function loadSettings() {
   try {
     const s = S.settings = await api('/api/settings');
