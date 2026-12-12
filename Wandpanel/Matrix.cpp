@@ -136,9 +136,41 @@ static bool wasSeen(const String &key) {
 }
 
 // ---------------- Anzeige ----------------
+// Arbeitsspeicher während eines Durchlaufs: Zellen, Zeilenpuffer und der Zeichensatz liegen im
+// internen RAM (deutlich schneller als PSRAM, den sich der Regen sonst mit der Bildausgabe teilt).
+static uint16_t *rowBuf = nullptr;      // 480 x 20 Pixel
+static uint8_t *glyphRam = nullptr;     // Zeichensatz der gewählten Größe
+static MxGrid gridRam;                  // Raster mit Zeiger auf glyphRam
+
+static void *fastAlloc(size_t n) {
+  void *p = heap_caps_malloc(n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  return p ? p : heap_caps_malloc(n, MALLOC_CAP_SPIRAM);   // zur Not im PSRAM
+}
+
+static void freeWork() {
+  if (cells) { heap_caps_free(cells); cells = nullptr; }
+  if (rowBuf) { heap_caps_free(rowBuf); rowBuf = nullptr; }
+  if (glyphRam) { heap_caps_free(glyphRam); glyphRam = nullptr; }
+}
+
 static bool ensureCells() {
-  if (!cells) cells = (Cells *)heap_caps_malloc(sizeof(Cells), MALLOC_CAP_SPIRAM);
-  return cells != nullptr;
+  if (!cells) cells = (Cells *)fastAlloc(sizeof(Cells));
+  if (!rowBuf) rowBuf = (uint16_t *)fastAlloc(SCREEN_W * MX_MAXCH * 2);
+  return cells != nullptr && rowBuf != nullptr;
+}
+
+// Raster der eingestellten Größe, Zeichensatz ins interne RAM kopiert
+static const MxGrid *gridFor(uint8_t size) {
+  const MxGrid &g = MX_GRIDS[size < 3 ? size : 1];
+  gridRam = g;
+  if (glyphRam) heap_caps_free(glyphRam);
+  size_t n = (size_t)MX_GLYPHS * g.bytes;
+  glyphRam = (uint8_t *)heap_caps_malloc(n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (glyphRam) {
+    memcpy(glyphRam, g.glyphs, n);
+    gridRam.glyphs = glyphRam;
+  }
+  return &gridRam;
 }
 
 static void showScreen() {
@@ -174,6 +206,7 @@ static void endRun(const char *why) {
   }
   if (clkMask) { heap_caps_free(clkMask); clkMask = nullptr; }
   if (clkOvl) { heap_caps_free(clkOvl); clkOvl = nullptr; }
+  freeWork();
   if (!wasSaver) Gui::wake();   // danach normal weiter, nicht sofort Bildschirmschoner
 }
 
@@ -206,7 +239,7 @@ static void beginRun(const char *id, int64_t t0, bool epoch, const Params &p, co
   run.m.r = c >> 16;
   run.m.g = (c >> 8) & 0xff;
   run.m.b = c & 0xff;
-  run.m.grid = &MX_GRIDS[settings.mxSize < 3 ? settings.mxSize : 1];
+  run.m.grid = gridFor(settings.mxSize);
   run.clock = clock;
   run.m.field = clock;
   mx_set_text(run.m, clock ? "" : p.txt.c_str());
@@ -327,9 +360,8 @@ static void netLoop() {
 
 // ---------------- Bild ----------------
 // Inhalt jeder Zelle (Zeichen und Farbe) und geänderte Spalten je Zeile:
-// geänderte Spalten je Zeile: pro Zeile wird der geänderte Bereich am Stück ausgegeben
+// geänderte Spalten je Zeile
 static int8_t dirtyMin[MX_MAXH], dirtyMax[MX_MAXH];
-static uint16_t *rowBuf = nullptr;   // 480 x 20 Pixel, im PSRAM
 
 static void drawCell(int c, int r, uint16_t *out, int stride, bool clock) {
   const MxGrid &g = *run.m.grid;
@@ -353,8 +385,7 @@ static void drawCell(int c, int r, uint16_t *out, int stride, bool clock) {
 // Geänderte Zellen ausgeben: je Zeile zusammenhängende Stücke (kleine Lücken werden mitgenommen),
 // das Zurückschreiben des Caches erfolgt einmal am Ende (startWrite/endWrite).
 static void flushRows() {
-  if (!rowBuf) rowBuf = (uint16_t *)heap_caps_malloc(SCREEN_W * MX_MAXCH * 2, MALLOC_CAP_SPIRAM);
-  if (!rowBuf) return;
+  if (!rowBuf || !cells) return;
   const MxGrid &g = *run.m.grid;
   bool clock = run.clock && clkMask;
   Board::gfx->startWrite();

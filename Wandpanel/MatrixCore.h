@@ -68,13 +68,14 @@ static inline int mx_compute(const MxRun &m, int64_t t, uint8_t *bright, uint8_t
       int64_t s = n * MX_P + mx_hash(m.seed, c, nn, 1) % MX_P;
       if (m.dur && s >= (int64_t)m.dur * 1000) continue;
       if (s > t) continue;
-      int64_t v = (600 + mx_hash(m.seed, c, nn, 2) % 1000) * (int64_t)spd / 100;
+      // (t - s) ist hier kleiner als tmax (höchstens ~75 s), passt mit v also in 32 Bit (keine 64-Bit-Division)
+      int32_t v = (int32_t)((600 + mx_hash(m.seed, c, nn, 2) % 1000) * (uint32_t)spd / 100);
       int L = 4 + mx_hash(m.seed, c, nn, 3) % 12;
-      int64_t y = (t - s) * v / 100000;
+      int32_t y = (int32_t)((uint32_t)(t - s) * (uint32_t)v / 100000u);
       if (y - L >= H) continue;
       visible++;
       for (int k = 0; k < L; k++) {
-        int64_t row = y - k;
+        int32_t row = y - k;
         if (row < 0 || row >= H) continue;
         int i = (int)row * W + c;
         uint8_t b = (uint8_t)(255 * (L - k) / L);
@@ -89,7 +90,7 @@ static inline int mx_compute(const MxRun &m, int64_t t, uint8_t *bright, uint8_t
 // Zeichen einer Zelle: wechselt je Zelle alle 0,6–2 s, im Kopf schneller (nicht synchron nötig)
 static inline int mx_glyph(const MxRun &m, int64_t t, int c, int r, bool isHead) {
   uint32_t per = isHead ? 90 : 600 + mx_hash(m.seed ^ 0x51ED, c, r, 7) % 1400;
-  uint32_t slot = (uint32_t)((t > 0 ? t : 0) / per);
+  uint32_t slot = (uint32_t)(t > 0 ? t : 0) / per;   // 32 Bit reicht (Durchlauf < 49 Tage)
   return mx_hash(m.seed ^ 0xA5A5, c, r, slot) % MX_RAIN_GLYPHS;
 }
 
@@ -124,23 +125,25 @@ static inline void mx_draw_cell(const MxGrid &gr, uint16_t *out, int stride, int
 
 // Farbe einer Zelle aus Helligkeit, Kopf und Gesamtverstärkung (gain 0..256, 256 = normal).
 // Der Kopf geht Richtung Weiß, der Schweif bleibt in der Grundfarbe und wird quadratisch dunkler.
+static inline int mx_d255(int x) { return (x + 1 + (x >> 8)) >> 8; }   // x / 255 für 0..65535, ohne Division
+
 static inline void mx_cell_color(const MxRun &m, uint8_t bright, bool isHead, int gain, int glow, int &r, int &g, int &b) {
   if (isHead) {
     int w = 170 + glow;   // Anteil Weiß
     if (w > 255) w = 255;
-    r = (m.r * (255 - w) + 255 * w) / 255;
-    g = (m.g * (255 - w) + 255 * w) / 255;
-    b = (m.b * (255 - w) + 255 * w) / 255;
+    r = mx_d255(m.r * (255 - w) + 255 * w);
+    g = mx_d255(m.g * (255 - w) + 255 * w);
+    b = mx_d255(m.b * (255 - w) + 255 * w);
   } else {
-    int k = bright * bright / 255;   // Verlauf zum Ende hin dunkler
+    int k = mx_d255(bright * bright);   // Verlauf zum Ende hin dunkler
     if (k < 18) k = bright ? 18 : 0;
-    r = m.r * k / 255;
-    g = m.g * k / 255;
-    b = m.b * k / 255;
+    r = mx_d255(m.r * k);
+    g = mx_d255(m.g * k);
+    b = mx_d255(m.b * k);
   }
-  r = r * gain / 256;
-  g = g * gain / 256;
-  b = b * gain / 256;
+  r = r * gain >> 8;
+  g = g * gain >> 8;
+  b = b * gain >> 8;
 }
 
 // ---------------- Uhr aus Matrix-Zeichen ----------------
@@ -150,7 +153,6 @@ static inline void mx_cell_color(const MxRun &m, uint8_t bright, bool isHead, in
 // Außerhalb der Form ist der Regen gedämpft, in der Form stehen die Zeichen hell und weißgrün,
 // der Regen lässt sie aufleuchten. bright: 0..255 (Regen bzw. Grundhelligkeit), gain 0..256.
 static const int MX_OUTSIDE = 56;    // Helligkeit außen (von 256)
-static inline int mx_d255(int x) { return (x + 1 + (x >> 8)) >> 8; }   // x / 255 für 0..65535, ohne Division
 
 // Kennwerte einer Zelle (aus Helligkeit und Kopf)
 struct MxClockCell { int lumOut, lumIn, wOut, wIn; };
@@ -190,46 +192,58 @@ static inline void mx_draw_cell_lut(const MxGrid &gr, uint16_t *out, int stride,
     }
 }
 
+// Farben (R, G, B je 16 Deckungsstufen) für außen bzw. innen
+static inline void mx_clock_rgb(const MxRun &m, const MxClockCell &k, int gain, bool inside, uint8_t out[16][3]) {
+  int w = inside ? k.wIn : k.wOut;
+  int cr = mx_d255(m.r * (255 - w) + 255 * w), cg = mx_d255(m.g * (255 - w) + 255 * w),
+      cb = mx_d255(m.b * (255 - w) + 255 * w);
+  for (int q = 0; q < 16; q++) {
+    int a = q * 17;
+    int lum = inside ? mx_d255(a * k.lumIn) + 15 : mx_d255(a * k.lumOut);
+    if (lum > 255) lum = 255;
+    lum = lum * gain >> 8;
+    out[q][0] = mx_d255(cr * lum);
+    out[q][1] = mx_d255(cg * lum);
+    out[q][2] = mx_d255(cb * lum);
+  }
+}
+
 // Zelle (linke obere Ecke x0, y0 auf dem Bildschirm) Pixel für Pixel mit Form und Überlagerung
 // zeichnen – nur für Zellen am Rand der Form oder im Streifen mit Datum/Wert.
 // mask: 480 x 480, 0..255 je Pixel (Form der Uhrzeit). ovl: ARGB8888-Streifen (Breite 480,
-// ovH Zeilen ab Bildschirmzeile ovY), nullptr = keiner.
-// Außerhalb der Form ist der Regen gedämpft, in der Form stehen die Zeichen hell und weißgrün,
-// der Regen lässt sie aufleuchten. bright: 0..255 (Regen bzw. Grundhelligkeit), gain 0..256.
+// ovH Zeilen ab Bildschirmzeile ovY), nullptr = keiner. Je Pixel wird zwischen der Farbe außen
+// und innen nach der Form gemischt, darüber kommt der Streifen.
 static inline void mx_draw_cell_clock(const MxRun &m, uint16_t *out, int stride, int x0, int y0, int glyph, int bright,
                                       bool head, int gain, const uint8_t *mask, const uint32_t *ovl, int ovY, int ovH) {
   const MxGrid &gr = *m.grid;
   const uint8_t *g = glyph >= 0 ? mx_glyph_bits(gr, glyph) : nullptr;
   MxClockCell k = mx_clock_cell(bright, head);
+  uint8_t co[16][3], ci[16][3];
+  mx_clock_rgb(m, k, gain, false, co);
+  mx_clock_rgb(m, k, gain, true, ci);
   for (int y = 0; y < gr.ch; y++, out += stride) {
     int yy = y0 + y;
     const uint8_t *mrow = mask + yy * 480 + x0;
     const uint32_t *orow = (ovl && yy >= ovY && yy < ovY + ovH) ? ovl + (yy - ovY) * 480 + x0 : nullptr;
+    const uint8_t *grow = g ? g + ((y * gr.cw) >> 1) : nullptr;
     for (int x = 0; x < gr.cw; x++) {
-      int a = 0;
-      if (g) {
-        uint8_t q = g[(y * gr.cw + x) >> 1];
-        a = ((x & 1) ? (q & 15) : (q >> 4)) * 17;          // 0..255
-      }
-      int mk = mrow[x];
-      int mix = mx_d255(k.lumOut * (255 - mk) + k.lumIn * mk);
-      int lum = mx_d255(a * mix) + mx_d255(15 * mk);       // + Hauch Grün in der Form
-      if (lum > 255) lum = 255;
-      lum = lum * gain >> 8;
-      int w = mx_d255(k.wOut * (255 - mk) + k.wIn * mk);
-      int r = mx_d255(mx_d255(m.r * (255 - w) + 255 * w) * lum);
-      int gg = mx_d255(mx_d255(m.g * (255 - w) + 255 * w) * lum);
-      int b = mx_d255(mx_d255(m.b * (255 - w) + 255 * w) * lum);
+      int q = 0;
+      if (grow) q = (x & 1) ? (grow[x >> 1] & 15) : (grow[x >> 1] >> 4);
+      int mk = mrow[x], im = 255 - mk;
+      int r = (co[q][0] * im + ci[q][0] * mk) >> 8;
+      int gg = (co[q][1] * im + ci[q][1] * mk) >> 8;
+      int b = (co[q][2] * im + ci[q][2] * mk) >> 8;
       if (orow) {
         uint32_t o = orow[x];
         int oa = o >> 24;
         if (oa) {
-          r = mx_d255(r * (255 - oa) + ((o >> 16) & 255) * oa);
-          gg = mx_d255(gg * (255 - oa) + ((o >> 8) & 255) * oa);
-          b = mx_d255(b * (255 - oa) + (o & 255) * oa);
+          int ia = 255 - oa;
+          r = (r * ia + ((o >> 16) & 255) * oa) >> 8;
+          gg = (gg * ia + ((o >> 8) & 255) * oa) >> 8;
+          b = (b * ia + (o & 255) * oa) >> 8;
         }
       }
-      out[x] = mx_rgb565(r, gg, b);
+      out[x] = (uint16_t)(((r >> 3) << 11) | ((gg >> 2) << 5) | (b >> 3));
     }
   }
 }
