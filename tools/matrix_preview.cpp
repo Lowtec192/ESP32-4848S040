@@ -11,6 +11,8 @@ static uint16_t fb[480 * 480];
 static uint8_t mask[480 * 480];
 static uint32_t ovl[480 * 480];
 static MxFrame fr;
+static uint8_t frBright[MX_MAXCELLS], frHead[MX_MAXCELLS];
+static uint32_t frKey[MX_MAXCELLS];
 
 static void save(const char *path) {
   FILE *f = fopen(path, "wb");
@@ -50,6 +52,7 @@ int main(int argc, char **argv) {
       m.dens = clock ? 45 : 60;
       m.field = clock;
       mx_set_text(m, clock ? "" : "WANDPANEL");
+      fr.bright = frBright; fr.head = frHead; fr.key = frKey; fr.n = MX_MAXCELLS;
       fr.reset();
       memset(fb, 0, sizeof(fb));
       long changed = 0, frames = 0;

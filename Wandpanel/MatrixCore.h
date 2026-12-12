@@ -300,12 +300,13 @@ static inline void mx_clock_mask(uint8_t *mask, const char *hm, int cy) {
 // Zustand zwischen zwei Bildern: was zuletzt in jeder Zelle stand (nur Änderungen zeichnen)
 // und welche Zeichen des Texts schon „aufgedeckt“ wurden.
 struct MxFrame {
-  uint8_t bright[MX_MAXCELLS];
-  uint8_t head[MX_MAXCELLS];
-  uint32_t key[MX_MAXCELLS];
+  uint8_t *bright = nullptr;   // je Zelle (cols * rows), Speicher stellt der Aufrufer bereit
+  uint8_t *head = nullptr;
+  uint32_t *key = nullptr;
+  int n = 0;
   uint8_t lit[MX_MAXW];
   void reset() {
-    memset(key, 0xff, sizeof(key));
+    if (key) memset(key, 0xff, n * sizeof(uint32_t));
     memset(lit, 0, sizeof(lit));
   }
 };

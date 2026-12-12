@@ -41,18 +41,19 @@ struct Run {
 };
 static Run run;
 
-// Zustand je Zelle im PSRAM (bis 48 x 40 Zellen)
+// Zustand je Zelle (nur so groß wie das Raster, ein Speicherblock)
 struct Cells {
-  MxFrame frame;
-  int16_t glyph[MX_MAXCELLS];
-  uint32_t color[MX_MAXCELLS];
-  uint8_t bright[MX_MAXCELLS];
-  uint8_t head[MX_MAXCELLS];
-  uint8_t dirty[MX_MAXCELLS];   // in diesem Bild neu zu zeichnen
-  uint8_t kind[MX_MAXCELLS];    // Uhr: 0 = außen, 1 = innen, 2 = Rand/Streifen
+  MxFrame fr;
+  uint32_t *color;
+  uint8_t *glyph;    // 255 = leer
+  uint8_t *bright;
+  uint8_t *head;
+  uint8_t *dirty;    // in diesem Bild neu zu zeichnen
+  uint8_t *kind;     // Uhr: 0 = außen, 1 = innen, 2 = Rand/Streifen
+  int n;
 };
 static Cells *cells = nullptr;
-#define frame (cells->frame)
+#define frame (cells->fr)
 
 // Uhr aus Matrix-Zeichen: Form der Uhrzeit und Streifen mit Datum/Wert
 static const int OV_Y = 292, OV_H = 100, CLOCK_CY = 178;
@@ -142,9 +143,15 @@ static uint16_t *rowBuf = nullptr;      // 480 x 20 Pixel
 static uint8_t *glyphRam = nullptr;     // Zeichensatz der gewählten Größe
 static MxGrid gridRam;                  // Raster mit Zeiger auf glyphRam
 
+// im internen RAM, solange danach noch genug für WLAN, Webserver und Update frei bleibt, sonst im PSRAM
+static const size_t KEEP_FREE = 28 * 1024;
 static void *fastAlloc(size_t n) {
-  void *p = heap_caps_malloc(n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-  return p ? p : heap_caps_malloc(n, MALLOC_CAP_SPIRAM);   // zur Not im PSRAM
+  if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) > n + KEEP_FREE &&
+      heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) > n + 1024) {
+    void *p = heap_caps_malloc(n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (p) return p;
+  }
+  return heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
 }
 
 static void freeWork() {
@@ -153,24 +160,44 @@ static void freeWork() {
   if (glyphRam) { heap_caps_free(glyphRam); glyphRam = nullptr; }
 }
 
-static bool ensureCells() {
-  if (!cells) cells = (Cells *)fastAlloc(sizeof(Cells));
-  if (!rowBuf) rowBuf = (uint16_t *)fastAlloc(SCREEN_W * MX_MAXCH * 2);
-  return cells != nullptr && rowBuf != nullptr;
-}
-
-// Raster der eingestellten Größe, Zeichensatz ins interne RAM kopiert
-static const MxGrid *gridFor(uint8_t size) {
-  const MxGrid &g = MX_GRIDS[size < 3 ? size : 1];
+// Arbeitsspeicher für ein Raster: Zellen, Zeilenpuffer, Zeichensatz (in dieser Reihenfolge wichtig)
+static bool allocWork(const MxGrid &g) {
+  freeWork();
+  int n = g.cols * g.rows;
+  size_t sz = sizeof(Cells) + (size_t)n * (4 + 4 + 1 + 1 + 1 + 1 + 1 + 1 + 1);
+  uint8_t *p = (uint8_t *)fastAlloc(sz);
+  if (!p) return false;
+  cells = (Cells *)p;
+  p += (sizeof(Cells) + 3) & ~3;
+  cells->n = n;
+  cells->fr.key = (uint32_t *)p; p += n * 4;
+  cells->color = (uint32_t *)p; p += n * 4;
+  cells->fr.bright = p; p += n;
+  cells->fr.head = p; p += n;
+  cells->fr.n = n;
+  cells->glyph = p; p += n;
+  cells->bright = p; p += n;
+  cells->head = p; p += n;
+  cells->dirty = p; p += n;
+  cells->kind = p;
+  memset(cells->kind, 0, n);
+  rowBuf = (uint16_t *)fastAlloc(SCREEN_W * g.ch * 2);
+  if (!rowBuf) {
+    freeWork();
+    return false;
+  }
   gridRam = g;
-  if (glyphRam) heap_caps_free(glyphRam);
-  size_t n = (size_t)MX_GLYPHS * g.bytes;
-  glyphRam = (uint8_t *)heap_caps_malloc(n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  size_t gn = (size_t)MX_GLYPHS * g.bytes;   // Zeichensatz aus dem Flash ins interne RAM (nur wenn Platz)
+  if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) > gn + KEEP_FREE)
+    glyphRam = (uint8_t *)heap_caps_malloc(gn, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   if (glyphRam) {
-    memcpy(glyphRam, g.glyphs, n);
+    memcpy(glyphRam, g.glyphs, gn);
     gridRam.glyphs = glyphRam;
   }
-  return &gridRam;
+  Serial.printf("[matrix] Speicher: Zellen %s, Zeichensatz %s, intern frei %u\n",
+                esp_ptr_internal(cells) ? "intern" : "PSRAM", glyphRam ? "intern" : "Flash",
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+  return true;
 }
 
 static void showScreen() {
@@ -219,7 +246,9 @@ static uint32_t colorOf(const String &c) {
 static void beginRun(const char *id, int64_t t0, bool epoch, const Params &p, const String &src, bool saver,
                      bool clock = false) {
   if (run.on && !run.saver && saver) return;   // läuft schon ein „echter“ Durchlauf: Schoner nicht dazwischen
-  if (!ensureCells()) {
+  const MxGrid &want = MX_GRIDS[settings.mxSize < 3 ? settings.mxSize : 1];
+  bool keep = run.on && cells && gridRam.cw == want.cw;   // läuft schon mit gleicher Größe: Speicher behalten
+  if (!keep && !allocWork(want)) {
     Serial.println("[matrix] kein Speicher");
     return;
   }
@@ -239,7 +268,7 @@ static void beginRun(const char *id, int64_t t0, bool epoch, const Params &p, co
   run.m.r = c >> 16;
   run.m.g = (c >> 8) & 0xff;
   run.m.b = c & 0xff;
-  run.m.grid = gridFor(settings.mxSize);
+  run.m.grid = &gridRam;
   run.clock = clock;
   run.m.field = clock;
   mx_set_text(run.m, clock ? "" : p.txt.c_str());
@@ -363,22 +392,24 @@ static void netLoop() {
 // geänderte Spalten je Zeile
 static int8_t dirtyMin[MX_MAXH], dirtyMax[MX_MAXH];
 
+static inline int glyphOf(int i) { return cells->glyph[i] == 255 ? -1 : cells->glyph[i]; }
+
 static void drawCell(int c, int r, uint16_t *out, int stride, bool clock) {
   const MxGrid &g = *run.m.grid;
   int i = r * g.cols + c;
   if (clock) {
     uint8_t k = cells->kind[i];
     if (k == 2) {
-      mx_draw_cell_clock(run.m, out, stride, c * g.cw, r * g.ch, cells->glyph[i], cells->bright[i], cells->head[i], 256,
+      mx_draw_cell_clock(run.m, out, stride, c * g.cw, r * g.ch, glyphOf(i), cells->bright[i], cells->head[i], 256,
                          clkMask, clkOvl, OV_Y, OV_H);
     } else {
       uint16_t lut[16];
       mx_clock_lut(run.m, cells->bright[i], cells->head[i], 256, k == 1, lut);
-      mx_draw_cell_lut(g, out, stride, cells->glyph[i], lut);
+      mx_draw_cell_lut(g, out, stride, glyphOf(i), lut);
     }
   } else {
     uint32_t col = cells->color[i];
-    mx_draw_cell(g, out, stride, cells->glyph[i], col >> 16, (col >> 8) & 0xff, col & 0xff);
+    mx_draw_cell(g, out, stride, glyphOf(i), col >> 16, (col >> 8) & 0xff, col & 0xff);
   }
 }
 
@@ -496,7 +527,7 @@ static void drawLoop() {
   memset(cells->dirty, 0, g.cols * g.rows);
   int vis = mx_render(run.m, t, gain, glow, frame, [](int c, int r, int gl, int cr, int cg, int cb, int bright, bool head) {
     int i = r * run.m.grid->cols + c;
-    cells->glyph[i] = gl;
+    cells->glyph[i] = gl < 0 ? 255 : gl;
     cells->color[i] = (cr << 16) | (cg << 8) | cb;
     cells->bright[i] = bright;
     cells->head[i] = head;
