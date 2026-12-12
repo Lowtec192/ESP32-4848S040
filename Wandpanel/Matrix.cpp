@@ -48,6 +48,8 @@ struct Cells {
   uint32_t color[MX_MAXCELLS];
   uint8_t bright[MX_MAXCELLS];
   uint8_t head[MX_MAXCELLS];
+  uint8_t dirty[MX_MAXCELLS];   // in diesem Bild neu zu zeichnen
+  uint8_t kind[MX_MAXCELLS];    // Uhr: 0 = außen, 1 = innen, 2 = Rand/Streifen
 };
 static Cells *cells = nullptr;
 #define frame (cells->frame)
@@ -61,6 +63,9 @@ static String clkTime, clkDate, clkVal;
 static uint32_t clkCheck = 0;
 static lv_obj_t *scr = nullptr, *prevScr = nullptr;
 static uint32_t lastFrame = 0;
+// Messung für die Weboberfläche: Bilder je Sekunde und Rechenzeit je Bild
+static uint32_t statT0 = 0, statFrames = 0, statUs = 0;
+static float statFps = 0, statMs = 0;
 
 static WiFiUDP udp;
 static bool udpOpen = false;
@@ -326,27 +331,51 @@ static void netLoop() {
 static int8_t dirtyMin[MX_MAXH], dirtyMax[MX_MAXH];
 static uint16_t *rowBuf = nullptr;   // 480 x 20 Pixel, im PSRAM
 
+static void drawCell(int c, int r, uint16_t *out, int stride, bool clock) {
+  const MxGrid &g = *run.m.grid;
+  int i = r * g.cols + c;
+  if (clock) {
+    uint8_t k = cells->kind[i];
+    if (k == 2) {
+      mx_draw_cell_clock(run.m, out, stride, c * g.cw, r * g.ch, cells->glyph[i], cells->bright[i], cells->head[i], 256,
+                         clkMask, clkOvl, OV_Y, OV_H);
+    } else {
+      uint16_t lut[16];
+      mx_clock_lut(run.m, cells->bright[i], cells->head[i], 256, k == 1, lut);
+      mx_draw_cell_lut(g, out, stride, cells->glyph[i], lut);
+    }
+  } else {
+    uint32_t col = cells->color[i];
+    mx_draw_cell(g, out, stride, cells->glyph[i], col >> 16, (col >> 8) & 0xff, col & 0xff);
+  }
+}
+
+// Geänderte Zellen ausgeben: je Zeile zusammenhängende Stücke (kleine Lücken werden mitgenommen),
+// das Zurückschreiben des Caches erfolgt einmal am Ende (startWrite/endWrite).
 static void flushRows() {
   if (!rowBuf) rowBuf = (uint16_t *)heap_caps_malloc(SCREEN_W * MX_MAXCH * 2, MALLOC_CAP_SPIRAM);
   if (!rowBuf) return;
   const MxGrid &g = *run.m.grid;
   bool clock = run.clock && clkMask;
+  Board::gfx->startWrite();
   for (int r = 0; r < g.rows; r++) {
     if (dirtyMax[r] < dirtyMin[r]) continue;
-    int c1 = dirtyMin[r], c2 = dirtyMax[r], w = (c2 - c1 + 1) * g.cw;
-    for (int c = c1; c <= c2; c++) {
-      int i = r * g.cols + c;
-      uint16_t *out = rowBuf + (c - c1) * g.cw;
-      if (clock) {
-        mx_draw_cell_clock(run.m, out, w, c * g.cw, r * g.ch, cells->glyph[i], cells->bright[i], cells->head[i], 256,
-                           clkMask, clkOvl, OV_Y, OV_H);
-      } else {
-        uint32_t col = cells->color[i];
-        mx_draw_cell(g, out, w, cells->glyph[i], col >> 16, (col >> 8) & 0xff, col & 0xff);
+    const uint8_t *d = cells->dirty + r * g.cols;
+    int c = dirtyMin[r];
+    while (c <= dirtyMax[r]) {
+      if (!d[c]) { c++; continue; }
+      int c1 = c, c2 = c;
+      for (int k = c + 1; k <= dirtyMax[r]; k++) {   // bis zu 2 unveränderte Zellen dazwischen mitnehmen
+        if (d[k]) c2 = k;
+        else if (k - c2 > 2) break;
       }
+      int w = (c2 - c1 + 1) * g.cw;
+      for (int k = c1; k <= c2; k++) drawCell(k, r, rowBuf + (k - c1) * g.cw, w, clock);
+      Board::gfx->draw16bitRGBBitmap(c1 * g.cw, r * g.ch, rowBuf, w, g.ch);
+      c = c2 + 1;
     }
-    Board::gfx->draw16bitRGBBitmap(c1 * g.cw, r * g.ch, rowBuf, w, g.ch);
   }
+  Board::gfx->endWrite();
 }
 
 // Uhr aus Matrix-Zeichen: Form und Streifen neu, wenn sich Uhrzeit, Datum oder Wert ändern
@@ -396,7 +425,13 @@ static void clockUpdate() {
     clkVal = val;
     changed = true;
   }
-  if (changed) frame.reset();   // alle Zellen neu zeichnen
+  if (changed) {
+    const MxGrid &g = *run.m.grid;
+    for (int r = 0; r < g.rows; r++)
+      for (int c = 0; c < g.cols; c++)
+        cells->kind[r * g.cols + c] = clkMask ? mx_clock_kind(g, c, r, clkMask, clkOvl, OV_Y, OV_H) : 0;
+    frame.reset();   // alle Zellen neu zeichnen
+  }
 }
 
 static void drawLoop() {
@@ -408,6 +443,7 @@ static void drawLoop() {
     endRun("Bildschirm gewechselt");
     return;
   }
+  uint32_t us0 = micros();
   clockUpdate();
   int64_t t = runNow() - run.t0;
   int gain = 256, glow = 0;
@@ -426,16 +462,26 @@ static void drawLoop() {
     dirtyMin[r] = g.cols;
     dirtyMax[r] = -1;
   }
+  memset(cells->dirty, 0, g.cols * g.rows);
   int vis = mx_render(run.m, t, gain, glow, frame, [](int c, int r, int gl, int cr, int cg, int cb, int bright, bool head) {
     int i = r * run.m.grid->cols + c;
     cells->glyph[i] = gl;
     cells->color[i] = (cr << 16) | (cg << 8) | cb;
     cells->bright[i] = bright;
     cells->head[i] = head;
+    cells->dirty[i] = 1;
     if (c < dirtyMin[r]) dirtyMin[r] = c;
     if (c > dirtyMax[r]) dirtyMax[r] = c;
   });
   flushRows();
+  statUs += micros() - us0;
+  statFrames++;
+  if (now - statT0 >= 2000) {
+    statFps = statFrames * 1000.0f / (now - statT0);
+    statMs = statFrames ? statUs / 1000.0f / statFrames : 0;
+    statT0 = now;
+    statFrames = statUs = 0;
+  }
   if (run.m.dur && t > (int64_t)run.m.dur * 1000 && vis == 0) {
     if (run.saver) {
       // Schoner läuft weiter: neuer Durchlauf (kommt nur vor, wenn dur gesetzt war)
@@ -547,6 +593,10 @@ void statusJson(JsonObject o) {
     o["dur"] = run.m.dur;
     o["t"] = (long)((runNow() - run.t0) / 1000);
     o["synced"] = run.epoch;
+    o["fps"] = roundf(statFps * 10) / 10;
+    o["ms"] = roundf(statMs * 10) / 10;
+    o["clock"] = run.clock;
+    o["size"] = String(run.m.grid->cw) + "x" + String(run.m.grid->ch);
   }
   o["timeValid"] = timeValid();
   JsonArray a = o["peers"].to<JsonArray>();

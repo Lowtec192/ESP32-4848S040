@@ -56,8 +56,15 @@ int main(int argc, char **argv) {
       auto draw = [&](int c, int r, int gl, int cr, int cg, int cb, int bright, bool head) {
         uint16_t *o = fb + r * g.ch * 480 + c * g.cw;
         if (clock) {
-          mx_draw_cell_clock(m, o, 480, c * g.cw, r * g.ch, gl, bright, head, 256, mask, haveOvl ? ovl + 292 * 480 : nullptr,
-                             292, 100);
+          const uint32_t *ov = haveOvl ? ovl + 292 * 480 : nullptr;
+          uint8_t kind = mx_clock_kind(g, c, r, mask, ov, 292, 100);
+          if (kind == 2) {
+            mx_draw_cell_clock(m, o, 480, c * g.cw, r * g.ch, gl, bright, head, 256, mask, ov, 292, 100);
+          } else {
+            uint16_t lut[16];
+            mx_clock_lut(m, bright, head, 256, kind == 1, lut);
+            mx_draw_cell_lut(g, o, 480, gl, lut);
+          }
         } else {
           mx_draw_cell(g, o, 480, gl, cr, cg, cb);
         }

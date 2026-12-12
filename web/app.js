@@ -994,7 +994,7 @@ async function mxPoll(first) {
       mxLabels(); mxLoaded = true;
     } catch (e) { }
   }
-  const run = m.running ? `läuft${m.saver ? ' als Bildschirmschoner' : ''} · ${esc(m.src || '')}${m.dur ? ` · ${Math.max(0, m.t)} von ${m.dur} s` : ''}` : 'aus';
+  const run = m.running ? `läuft${m.saver ? ' als Bildschirmschoner' : ''} · ${esc(m.src || '')}${m.dur ? ` · ${Math.max(0, m.t)} von ${m.dur} s` : ''}${m.fps ? ` · ${String(m.fps).replace('.', ',')} Bilder/s (${String(m.ms).replace('.', ',')} ms je Bild)` : ''}` : 'aus';
   $('#mxState').innerHTML = '· ' + run + (m.udp ? '' : ' · <span class="err">kein Netz</span>') + (m.timeValid ? '' : ' · <span class="err">keine Uhrzeit, nur ungefähr synchron</span>');
   const P = m.peers || [];
   $('#mxPeers tbody').innerHTML = P.length ? P.map(p => `<tr><td><b>${esc(p.src)}</b><br><span class="muted">${esc(MX_KIND[p.kind] || p.kind || '')}${p.ver ? ' ' + esc(p.ver) : ''}</span></td>

@@ -150,16 +150,57 @@ static inline void mx_cell_color(const MxRun &m, uint8_t bright, bool isHead, in
 // Außerhalb der Form ist der Regen gedämpft, in der Form stehen die Zeichen hell und weißgrün,
 // der Regen lässt sie aufleuchten. bright: 0..255 (Regen bzw. Grundhelligkeit), gain 0..256.
 static const int MX_OUTSIDE = 56;    // Helligkeit außen (von 256)
+static inline int mx_d255(int x) { return (x + 1 + (x >> 8)) >> 8; }   // x / 255 für 0..65535, ohne Division
+
+// Kennwerte einer Zelle (aus Helligkeit und Kopf)
+struct MxClockCell { int lumOut, lumIn, wOut, wIn; };
+static inline MxClockCell mx_clock_cell(int bright, bool head) {
+  MxClockCell k;
+  k.lumOut = bright * MX_OUTSIDE >> 8;               // außen
+  k.lumIn = 217 + (38 * bright) / 255;               // innen: 0,85 + 0,15 * L
+  k.wOut = head ? 96 : 0;                            // Weißanteil außen (Kopf)
+  k.wIn = 89 + (head ? 153 : 0) + bright * 51 / 255; // 0,35 + 0,6 * Kopf + 0,2 * L
+  if (k.wIn > 255) k.wIn = 255;
+  return k;
+}
+
+// Farbtabelle (16 Deckungsstufen) für Zellen ganz außerhalb bzw. ganz innerhalb der Form
+static inline void mx_clock_lut(const MxRun &m, int bright, bool head, int gain, bool inside, uint16_t lut[16]) {
+  MxClockCell k = mx_clock_cell(bright, head);
+  int w = inside ? k.wIn : k.wOut;
+  int cr = mx_d255(m.r * (255 - w) + 255 * w), cg = mx_d255(m.g * (255 - w) + 255 * w),
+      cb = mx_d255(m.b * (255 - w) + 255 * w);
+  for (int q = 0; q < 16; q++) {
+    int a = q * 17;
+    int lum = inside ? mx_d255(a * k.lumIn) + 15 : mx_d255(a * k.lumOut);
+    if (lum > 255) lum = 255;
+    lum = lum * gain >> 8;
+    lut[q] = mx_rgb565(mx_d255(cr * lum), mx_d255(cg * lum), mx_d255(cb * lum));
+  }
+}
+
+// Zelle mit fertiger Farbtabelle zeichnen (glyph < 0: nur lut[0])
+static inline void mx_draw_cell_lut(const MxGrid &gr, uint16_t *out, int stride, int glyph, const uint16_t lut[16]) {
+  const uint8_t *g = glyph >= 0 ? mx_glyph_bits(gr, glyph) : nullptr;
+  for (int y = 0; y < gr.ch; y++, out += stride)
+    for (int x = 0; x < gr.cw; x += 2) {
+      uint8_t p = g ? g[(y * gr.cw + x) >> 1] : 0;
+      out[x] = lut[p >> 4];
+      out[x + 1] = lut[p & 15];
+    }
+}
+
+// Zelle (linke obere Ecke x0, y0 auf dem Bildschirm) Pixel für Pixel mit Form und Überlagerung
+// zeichnen – nur für Zellen am Rand der Form oder im Streifen mit Datum/Wert.
+// mask: 480 x 480, 0..255 je Pixel (Form der Uhrzeit). ovl: ARGB8888-Streifen (Breite 480,
+// ovH Zeilen ab Bildschirmzeile ovY), nullptr = keiner.
+// Außerhalb der Form ist der Regen gedämpft, in der Form stehen die Zeichen hell und weißgrün,
+// der Regen lässt sie aufleuchten. bright: 0..255 (Regen bzw. Grundhelligkeit), gain 0..256.
 static inline void mx_draw_cell_clock(const MxRun &m, uint16_t *out, int stride, int x0, int y0, int glyph, int bright,
                                       bool head, int gain, const uint8_t *mask, const uint32_t *ovl, int ovY, int ovH) {
   const MxGrid &gr = *m.grid;
   const uint8_t *g = glyph >= 0 ? mx_glyph_bits(gr, glyph) : nullptr;
-  int L = bright;                                        // 0..255
-  int lumOut = L * MX_OUTSIDE / 256;                     // außen
-  int lumIn = 217 + (38 * L) / 255;                      // innen: 0,85 + 0,15 * L
-  int wOut = head ? 96 : 0;                              // Weißanteil außen (Kopf)
-  int wIn = 89 + (head ? 153 : 0) + L * 51 / 255;        // 0,35 + 0,6 * Kopf + 0,2 * L
-  if (wIn > 255) wIn = 255;
+  MxClockCell k = mx_clock_cell(bright, head);
   for (int y = 0; y < gr.ch; y++, out += stride) {
     int yy = y0 + y;
     const uint8_t *mrow = mask + yy * 480 + x0;
@@ -171,25 +212,48 @@ static inline void mx_draw_cell_clock(const MxRun &m, uint16_t *out, int stride,
         a = ((x & 1) ? (q & 15) : (q >> 4)) * 17;          // 0..255
       }
       int mk = mrow[x];
-      int lum = (a * (lumOut * (255 - mk) + lumIn * mk) / 255 + 15 * mk) / 255;   // + Hauch Grün in der Form
+      int mix = mx_d255(k.lumOut * (255 - mk) + k.lumIn * mk);
+      int lum = mx_d255(a * mix) + mx_d255(15 * mk);       // + Hauch Grün in der Form
       if (lum > 255) lum = 255;
-      lum = lum * gain / 256;
-      int w = (wOut * (255 - mk) + wIn * mk) / 255;
-      int r = (m.r * (255 - w) + 255 * w) / 255 * lum / 255;
-      int gg = (m.g * (255 - w) + 255 * w) / 255 * lum / 255;
-      int b = (m.b * (255 - w) + 255 * w) / 255 * lum / 255;
+      lum = lum * gain >> 8;
+      int w = mx_d255(k.wOut * (255 - mk) + k.wIn * mk);
+      int r = mx_d255(mx_d255(m.r * (255 - w) + 255 * w) * lum);
+      int gg = mx_d255(mx_d255(m.g * (255 - w) + 255 * w) * lum);
+      int b = mx_d255(mx_d255(m.b * (255 - w) + 255 * w) * lum);
       if (orow) {
         uint32_t o = orow[x];
         int oa = o >> 24;
         if (oa) {
-          r = (r * (255 - oa) + ((o >> 16) & 255) * oa) / 255;
-          gg = (gg * (255 - oa) + ((o >> 8) & 255) * oa) / 255;
-          b = (b * (255 - oa) + (o & 255) * oa) / 255;
+          r = mx_d255(r * (255 - oa) + ((o >> 16) & 255) * oa);
+          gg = mx_d255(gg * (255 - oa) + ((o >> 8) & 255) * oa);
+          b = mx_d255(b * (255 - oa) + (o & 255) * oa);
         }
       }
       out[x] = mx_rgb565(r, gg, b);
     }
   }
+}
+
+// Zellart für die Uhr bestimmen: 0 = ganz außen, 1 = ganz innen, 2 = Rand oder Streifen (Pixel für Pixel)
+static inline uint8_t mx_clock_kind(const MxGrid &gr, int c, int r, const uint8_t *mask, const uint32_t *ovl, int ovY,
+                                    int ovH) {
+  int mn = 255, mx = 0, x0 = c * gr.cw, y0 = r * gr.ch;
+  bool ov = false;
+  for (int y = 0; y < gr.ch; y++) {
+    int yy = y0 + y;
+    const uint8_t *mrow = mask + yy * 480 + x0;
+    for (int x = 0; x < gr.cw; x++) {
+      if (mrow[x] < mn) mn = mrow[x];
+      if (mrow[x] > mx) mx = mrow[x];
+    }
+    if (ovl && yy >= ovY && yy < ovY + ovH) {
+      const uint32_t *orow = ovl + (yy - ovY) * 480 + x0;
+      for (int x = 0; x < gr.cw; x++)
+        if (orow[x] >> 24) ov = true;
+    }
+  }
+  if (ov || (mx > 0 && mn < 255)) return 2;
+  return mx ? 1 : 0;
 }
 
 // Form der Uhrzeit (z. B. "15:08") mittig bei Höhe cy in die Maske (480 x 480) schreiben
