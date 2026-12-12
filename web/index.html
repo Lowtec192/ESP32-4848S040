@@ -97,55 +97,18 @@
         <h3>Seiten</h3>
         <ul id="pageList" class="plist"></ul>
         <button id="addPage" class="small">+ Seite</button>
-        <h3 style="margin-top:16px">Raster</h3>
+        <h4 class="sub">Raster</h4>
         <div class="row2">
           <label>Spalten<select id="gCols"></select></label>
           <label>Zeilen<select id="gRows"></select></label>
         </div>
-        <h3 style="margin-top:16px">Design</h3>
-        <label>Darstellung<select id="gMode"><option value="dark">Dunkel</option><option value="light">Hell</option></select></label>
-        <label>Akzentfarbe<input type="color" id="gAccent"></label>
-        <h3 style="margin-top:16px">Hintergrundbild</h3>
-        <div id="bgBox" class="bgbox"></div>
-        <label class="chk"><input type="checkbox" id="gBg"> verwenden</label>
-        <label>Kachel-Deckkraft <span id="vOpa"></span><input type="range" id="gOpa" min="10" max="100"></label>
-        <label>Abdunkeln beim Hochladen <span id="vDark"></span><input type="range" id="bgDark" min="0" max="80" value="30"></label>
-        <div class="btncol">
-          <button id="bgPick" class="small ghost">Bild hochladen …</button>
-          <button id="bgDel" class="small ghost danger">Bild entfernen</button>
-          <input type="file" id="bgFile" accept="image/*" class="hidden">
+        <h4 class="sub">Design</h4>
+        <div class="row2">
+          <label>Darstellung<select id="gMode"><option value="dark">Dunkel</option><option value="light">Hell</option></select></label>
+          <label>Akzentfarbe<input type="color" id="gAccent"></label>
         </div>
-        <label style="margin-top:10px">Bilder für einzelne Seiten</label>
-        <div id="pbgList" class="pbglist"></div>
-        <button id="pbgPick" class="small ghost">Seitenbild hochladen …</button>
-        <input type="file" id="pbgFile" accept="image/*" class="hidden">
-        <p class="muted small">Zuordnung in den Eigenschaften der Seite (rechts, wenn keine Kachel gewählt ist).</p>
-        <h3 style="margin-top:16px">Bildschirmschoner</h3>
-        <label>Art<select id="svMode"><option value="dim">nur abdunkeln</option><option value="clock">Uhr anzeigen</option><option value="slides">Diashow (SD-Karte)</option><option value="matrix">Matrix-Regen</option><option value="mxclock">Uhr aus Matrix-Zeichen</option></select></label>
-        <div id="svMatrix">
-          <label>Regen<select id="svMxAll"><option value="0">nur auf diesem Panel</option><option value="1">auf allen Geräten</option></select></label>
-          <p class="muted small" id="svMxHint">Tempo, Dichte, Farbe und Text wie unter Übersicht → Matrix-Regen. Läuft, bis jemand das Panel berührt; „auf allen Geräten“ stoppt dann auch die anderen.</p>
-        </div>
-        <div id="svSlides">
-          <div class="row2"><label>Wechsel alle<select id="svInterval"><option value="10">10 s</option><option value="20">20 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="300">5 min</option><option value="900">15 min</option><option value="3600">1 h</option></select></label>
-          <label>Uhr<select id="svOverlay"><option value="clock">an</option><option value="none">aus</option></select></label></div>
-          <label class="chk"><input type="checkbox" id="svShuffle"> zufällige Reihenfolge</label>
-          <p class="muted small">JPEG-Bilder im Ordner <code>/wandpanel/diashow</code> der SD-Karte – am einfachsten im Reiter <a data-goto="slides">Dateien</a> hochladen. Ohne Karte oder Bilder zeigt das Panel die Uhr.</p>
-        </div>
-        <label id="svBrightBox">Helligkeit Schoner <span id="vSvBright"></span><input type="range" id="svBright" min="0" max="100" step="5"></label>
-        <div id="svOpts">
-          <label>Wert darunter<input id="svState" placeholder="ID, z. B. Außentemperatur"></label>
-          <label>Beschriftung<input id="svLabel" placeholder="Außen"></label>
-          <div class="row2"><label>Einheit<input id="svUnit" placeholder="°C"></label><label>Nachkomma<input id="svDec" type="number" min="0" max="3" placeholder="1"></label></div>
-        </div>
-        <p class="muted small">Startzeit unter Einstellungen → Anzeige („Dimmen nach“).</p>
-        <h3 style="margin-top:16px">Eigene Icons</h3>
-        <div id="uiconList" class="uilist"></div>
-        <button id="uiPick" class="small ghost">Icon hochladen …</button>
-        <input type="file" id="uiFile" accept="image/png,image/svg+xml,image/*" class="hidden">
-        <p class="muted small">PNG mit Transparenz oder SVG, wird auf 40×40 verkleinert und wie die eingebauten Icons eingefärbt.</p>
-        <h3 style="margin-top:16px">Layout</h3>
-        <div class="btncol">
+        <h4 class="sub">Layout</h4>
+        <div class="btnrow">
           <button id="exportBtn" class="small ghost">Exportieren</button>
           <button id="importBtn" class="small ghost">Importieren</button>
           <input type="file" id="importFile" accept=".json,application/json" class="hidden">
@@ -160,7 +123,56 @@
         <div id="pv" class="pv"></div>
         <p class="muted small">Leeres Feld anklicken = neue Kachel. Kachel ziehen = verschieben, Ecke unten rechts ziehen = Größe ändern.</p>
       </div>
-      <div class="card dprops" id="props"></div>
+      <div class="dright">
+        <div class="card dprops" id="props"></div>
+        <div class="dglobal">
+          <div class="card">
+          <h3>Hintergrundbild</h3>
+          <div id="bgBox" class="bgbox"></div>
+          <label class="chk"><input type="checkbox" id="gBg"> verwenden</label>
+          <label>Kachel-Deckkraft <span id="vOpa"></span><input type="range" id="gOpa" min="10" max="100"></label>
+          <label>Abdunkeln beim Hochladen <span id="vDark"></span><input type="range" id="bgDark" min="0" max="80" value="30"></label>
+          <div class="btncol">
+            <button id="bgPick" class="small ghost">Bild hochladen …</button>
+            <button id="bgDel" class="small ghost danger">Bild entfernen</button>
+            <input type="file" id="bgFile" accept="image/*" class="hidden">
+          </div>
+          <label style="margin-top:10px">Bilder für einzelne Seiten</label>
+          <div id="pbgList" class="pbglist"></div>
+          <button id="pbgPick" class="small ghost">Seitenbild hochladen …</button>
+          <input type="file" id="pbgFile" accept="image/*" class="hidden">
+          <p class="muted small">Zuordnung in den Eigenschaften der Seite (rechts, wenn keine Kachel gewählt ist).</p>
+          </div>
+          <div class="card">
+          <h3>Bildschirmschoner</h3>
+          <label>Art<select id="svMode"><option value="dim">nur abdunkeln</option><option value="clock">Uhr anzeigen</option><option value="slides">Diashow (SD-Karte)</option><option value="matrix">Matrix-Regen</option><option value="mxclock">Uhr aus Matrix-Zeichen</option></select></label>
+          <div id="svMatrix">
+            <label>Regen<select id="svMxAll"><option value="0">nur auf diesem Panel</option><option value="1">auf allen Geräten</option></select></label>
+            <p class="muted small" id="svMxHint">Tempo, Dichte, Farbe und Text wie unter Übersicht → Matrix-Regen. Läuft, bis jemand das Panel berührt; „auf allen Geräten“ stoppt dann auch die anderen.</p>
+          </div>
+          <div id="svSlides">
+            <div class="row2"><label>Wechsel alle<select id="svInterval"><option value="10">10 s</option><option value="20">20 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="300">5 min</option><option value="900">15 min</option><option value="3600">1 h</option></select></label>
+            <label>Uhr<select id="svOverlay"><option value="clock">an</option><option value="none">aus</option></select></label></div>
+            <label class="chk"><input type="checkbox" id="svShuffle"> zufällige Reihenfolge</label>
+            <p class="muted small">JPEG-Bilder im Ordner <code>/wandpanel/diashow</code> der SD-Karte – am einfachsten im Reiter <a data-goto="slides">Dateien</a> hochladen. Ohne Karte oder Bilder zeigt das Panel die Uhr.</p>
+          </div>
+          <label id="svBrightBox">Helligkeit Schoner <span id="vSvBright"></span><input type="range" id="svBright" min="0" max="100" step="5"></label>
+          <div id="svOpts">
+            <label>Wert darunter<input id="svState" placeholder="ID, z. B. Außentemperatur"></label>
+            <label>Beschriftung<input id="svLabel" placeholder="Außen"></label>
+            <div class="row2"><label>Einheit<input id="svUnit" placeholder="°C"></label><label>Nachkomma<input id="svDec" type="number" min="0" max="3" placeholder="1"></label></div>
+          </div>
+          <p class="muted small">Startzeit unter Einstellungen → Anzeige („Dimmen nach“).</p>
+          </div>
+          <div class="card">
+          <h3>Eigene Icons</h3>
+          <div id="uiconList" class="uilist"></div>
+          <button id="uiPick" class="small ghost">Icon hochladen …</button>
+          <input type="file" id="uiFile" accept="image/png,image/svg+xml,image/*" class="hidden">
+          <p class="muted small">PNG mit Transparenz oder SVG, wird auf 40×40 verkleinert und wie die eingebauten Icons eingefärbt.</p>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
 

@@ -81,7 +81,12 @@ button:disabled{opacity:.5;cursor:default}
 .scanres a{border:1px solid var(--line);border-radius:4px;padding:2px 8px;font-size:13px}
 .ok{color:var(--green)}.err{color:var(--red)}
 /* Designer */
-.designer{display:grid;grid-template-columns:220px auto minmax(260px,1fr);gap:16px;align-items:start}
+.designer{display:grid;grid-template-columns:220px auto minmax(280px,1fr);gap:16px;align-items:start}
+.designer h4.sub{margin:16px 0 4px;font-size:14px}
+/* rechts: Eigenschaften, darunter die allgemeinen Karten in Spalten (so viele, wie Platz ist) */
+.dglobal{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:0 16px;align-items:start}
+.dglobal .bgbox{max-width:180px}
+.dglobal .btncol{flex-direction:row;flex-wrap:wrap}
 .plist{list-style:none;margin:0 0 8px;padding:0}
 .plist li{display:flex;align-items:center;gap:6px;padding:5px 6px;border-radius:4px;cursor:pointer}
 .plist li.sel{background:rgba(122,193,67,.18);box-shadow:inset 3px 0 0 var(--green)}
@@ -133,9 +138,9 @@ button:disabled{opacity:.5;cursor:default}
 .igrid a:hover{background:rgba(122,193,67,.18)}
 .igrid svg{width:30px;height:30px;fill:currentColor}
 /* mittlere Breite: Vorschau links, rechts oben die Eigenschaften, darunter Seiten/Design */
-@media (max-width:1290px){.designer{grid-template-columns:auto minmax(260px,1fr)}.designer .dcenter{grid-column:1;grid-row:1 / span 2}.designer .dprops{grid-column:2;grid-row:1}.designer .dpages{grid-column:2;grid-row:2}}
+@media (max-width:1290px){.designer{grid-template-columns:auto minmax(280px,1fr)}.designer .dcenter{grid-column:1;grid-row:1 / span 2}.designer .dpages{grid-column:2;grid-row:1}.designer .dright{grid-column:2;grid-row:2}}
 /* schmal: alles untereinander, Vorschau zuerst */
-@media (max-width:1030px){.designer{grid-template-columns:1fr}.designer .dcenter,.designer .dprops,.designer .dpages{grid-column:1;grid-row:auto}.designer .dcenter{order:1}.designer .dprops{order:2}.designer .dpages{order:3}.pv{transform-origin:top left}}
+@media (max-width:1030px){.designer{grid-template-columns:1fr}.designer .dcenter,.designer .dright,.designer .dpages{grid-column:1;grid-row:auto}.designer .dcenter{order:1}.designer .dpages{order:2}.designer .dright{order:3}.pv{transform-origin:top left}}
 @media (max-width:760px){aside{display:none}nav a{padding:7px 6px;font-size:0}nav a svg{width:22px;height:22px}.brand{min-width:0}.bhost{display:none}}
 .notes{white-space:pre-wrap;font-size:13px;background:rgba(127,127,127,.08);border-left:3px solid var(--green);padding:8px 10px;margin:8px 0;max-height:160px;overflow:auto}
 nav a{position:relative}.upddot{position:absolute;top:5px;left:8px;width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 0 2px var(--hdr)}
