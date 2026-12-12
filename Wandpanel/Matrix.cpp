@@ -9,6 +9,7 @@
 #include "Board.h"
 #include "Gui.h"
 #include "Sd.h"
+#include "GuiInternal.h"
 #include <WiFi.h>
 #include <WiFiUdp.h>
 #include <lvgl.h>
@@ -36,9 +37,28 @@ struct Run {
   uint32_t beatAt = 0;       // letzter Takt
   uint8_t beatLvl = 0;
   uint32_t peakAt = 0;
+  bool clock = false;        // Uhr aus Matrix-Zeichen (nur hier, Bildschirmschoner)
 };
 static Run run;
-static MxFrame frame;
+
+// Zustand je Zelle im PSRAM (bis 48 x 40 Zellen)
+struct Cells {
+  MxFrame frame;
+  int16_t glyph[MX_MAXCELLS];
+  uint32_t color[MX_MAXCELLS];
+  uint8_t bright[MX_MAXCELLS];
+  uint8_t head[MX_MAXCELLS];
+};
+static Cells *cells = nullptr;
+#define frame (cells->frame)
+
+// Uhr aus Matrix-Zeichen: Form der Uhrzeit und Streifen mit Datum/Wert
+static const int OV_Y = 292, OV_H = 100, CLOCK_CY = 178;
+static uint8_t *clkMask = nullptr;      // 480 x 480
+static uint32_t *clkOvl = nullptr;      // 480 x OV_H, ARGB8888
+static lv_obj_t *clkCanvas = nullptr;
+static String clkTime, clkDate, clkVal;
+static uint32_t clkCheck = 0;
 static lv_obj_t *scr = nullptr, *prevScr = nullptr;
 static uint32_t lastFrame = 0;
 
@@ -111,6 +131,11 @@ static bool wasSeen(const String &key) {
 }
 
 // ---------------- Anzeige ----------------
+static bool ensureCells() {
+  if (!cells) cells = (Cells *)heap_caps_malloc(sizeof(Cells), MALLOC_CAP_SPIRAM);
+  return cells != nullptr;
+}
+
 static void showScreen() {
   if (!scr) {
     scr = lv_obj_create(nullptr);
@@ -138,9 +163,12 @@ static void endRun(const char *why) {
   }
   prevScr = nullptr;
   if (scr) {
-    lv_obj_delete(scr);
+    lv_obj_delete(scr);   // löscht auch die Leinwand für Datum/Wert
     scr = nullptr;
+    clkCanvas = nullptr;
   }
+  if (clkMask) { heap_caps_free(clkMask); clkMask = nullptr; }
+  if (clkOvl) { heap_caps_free(clkOvl); clkOvl = nullptr; }
   if (!wasSaver) Gui::wake();   // danach normal weiter, nicht sofort Bildschirmschoner
 }
 
@@ -150,8 +178,13 @@ static uint32_t colorOf(const String &c) {
 }
 
 // Durchlauf beginnen (eigener oder empfangener Start)
-static void beginRun(const char *id, int64_t t0, bool epoch, const Params &p, const String &src, bool saver) {
+static void beginRun(const char *id, int64_t t0, bool epoch, const Params &p, const String &src, bool saver,
+                     bool clock = false) {
   if (run.on && !run.saver && saver) return;   // läuft schon ein „echter“ Durchlauf: Schoner nicht dazwischen
+  if (!ensureCells()) {
+    Serial.println("[matrix] kein Speicher");
+    return;
+  }
   if (!saver) Gui::wake();   // weckt auf; ein laufender Schoner-Regen wird dabei beendet
   run = Run();
   run.on = true;
@@ -168,7 +201,14 @@ static void beginRun(const char *id, int64_t t0, bool epoch, const Params &p, co
   run.m.r = c >> 16;
   run.m.g = (c >> 8) & 0xff;
   run.m.b = c & 0xff;
-  mx_set_text(run.m, p.txt.c_str());
+  run.m.grid = &MX_GRIDS[settings.mxSize < 3 ? settings.mxSize : 1];
+  run.clock = clock;
+  run.m.field = clock;
+  mx_set_text(run.m, clock ? "" : p.txt.c_str());
+  if (clock) {
+    clkTime = clkDate = clkVal = "\x01";   // Form und Streifen beim ersten Bild aufbauen
+    clkCheck = 0;
+  }
   showScreen();
   Events::add("Matrix-Regen gestartet (%s)", src.length() ? src.c_str() : "?");
   Serial.printf("[matrix] Start id=%s dur=%lu spd=%d dens=%d src=%s\n", run.id, (unsigned long)p.dur, run.m.spd,
@@ -282,24 +322,81 @@ static void netLoop() {
 
 // ---------------- Bild ----------------
 // Inhalt jeder Zelle (Zeichen und Farbe) und geänderte Spalten je Zeile:
-// pro Zeile wird der geänderte Bereich am Stück ausgegeben (ein Zugriff statt vieler kleiner)
-static int16_t cellGlyph[MX_W * MX_H];
-static uint32_t cellColor[MX_W * MX_H];
-static int8_t dirtyMin[MX_H], dirtyMax[MX_H];
+// geänderte Spalten je Zeile: pro Zeile wird der geänderte Bereich am Stück ausgegeben
+static int8_t dirtyMin[MX_MAXH], dirtyMax[MX_MAXH];
 static uint16_t *rowBuf = nullptr;   // 480 x 20 Pixel, im PSRAM
 
 static void flushRows() {
-  if (!rowBuf) rowBuf = (uint16_t *)heap_caps_malloc(SCREEN_W * MX_CH * 2, MALLOC_CAP_SPIRAM);
+  if (!rowBuf) rowBuf = (uint16_t *)heap_caps_malloc(SCREEN_W * MX_MAXCH * 2, MALLOC_CAP_SPIRAM);
   if (!rowBuf) return;
-  for (int r = 0; r < MX_H; r++) {
+  const MxGrid &g = *run.m.grid;
+  bool clock = run.clock && clkMask;
+  for (int r = 0; r < g.rows; r++) {
     if (dirtyMax[r] < dirtyMin[r]) continue;
-    int c1 = dirtyMin[r], c2 = dirtyMax[r], w = (c2 - c1 + 1) * MX_CW;
+    int c1 = dirtyMin[r], c2 = dirtyMax[r], w = (c2 - c1 + 1) * g.cw;
     for (int c = c1; c <= c2; c++) {
-      uint32_t col = cellColor[r * MX_W + c];
-      mx_draw_cell(rowBuf + (c - c1) * MX_CW, w, cellGlyph[r * MX_W + c], col >> 16, (col >> 8) & 0xff, col & 0xff);
+      int i = r * g.cols + c;
+      uint16_t *out = rowBuf + (c - c1) * g.cw;
+      if (clock) {
+        mx_draw_cell_clock(run.m, out, w, c * g.cw, r * g.ch, cells->glyph[i], cells->bright[i], cells->head[i], 256,
+                           clkMask, clkOvl, OV_Y, OV_H);
+      } else {
+        uint32_t col = cells->color[i];
+        mx_draw_cell(g, out, w, cells->glyph[i], col >> 16, (col >> 8) & 0xff, col & 0xff);
+      }
     }
-    Board::gfx->draw16bitRGBBitmap(c1 * MX_CW, r * MX_CH, rowBuf, w, MX_CH);
+    Board::gfx->draw16bitRGBBitmap(c1 * g.cw, r * g.ch, rowBuf, w, g.ch);
   }
+}
+
+// Uhr aus Matrix-Zeichen: Form und Streifen neu, wenn sich Uhrzeit, Datum oder Wert ändern
+static void clockUpdate() {
+  if (!run.clock || millis() - clkCheck < 1000) return;
+  clkCheck = millis();
+  String tm, date, val;
+  uint32_t accent = 0x7ac143;
+  Gui::saverInfo(tm, date, val, accent);
+  bool changed = false;
+  if (tm != clkTime) {
+    if (!clkMask) clkMask = (uint8_t *)heap_caps_malloc(480 * 480, MALLOC_CAP_SPIRAM);
+    if (clkMask) mx_clock_mask(clkMask, tm.c_str(), CLOCK_CY);
+    clkTime = tm;
+    changed = true;
+  }
+  if (date != clkDate || val != clkVal) {
+    if (!clkOvl) clkOvl = (uint32_t *)heap_caps_malloc(480 * OV_H * 4, MALLOC_CAP_SPIRAM);
+    if (clkOvl && scr) {
+      if (!clkCanvas) {
+        clkCanvas = lv_canvas_create(scr);
+        lv_obj_add_flag(clkCanvas, LV_OBJ_FLAG_HIDDEN);   // nur als Zeichenfläche, nicht anzeigen
+      }
+      lv_canvas_set_buffer(clkCanvas, clkOvl, 480, OV_H, LV_COLOR_FORMAT_ARGB8888);
+      lv_canvas_fill_bg(clkCanvas, lv_color_hex(0), LV_OPA_TRANSP);
+      lv_layer_t layer;
+      lv_canvas_init_layer(clkCanvas, &layer);
+      lv_draw_label_dsc_t d;
+      lv_draw_label_dsc_init(&d);
+      d.font = &font_text_28;
+      d.align = LV_TEXT_ALIGN_CENTER;
+      d.color = lv_color_hex(0xe8eaed);
+      d.opa = 230;
+      d.text = date.c_str();
+      lv_area_t a1 = {0, 8, 479, 46};
+      lv_draw_label(&layer, &d, &a1);
+      if (val.length()) {
+        d.color = lv_color_hex(accent);
+        d.opa = LV_OPA_COVER;
+        d.text = val.c_str();
+        lv_area_t a2 = {0, 56, 479, 94};
+        lv_draw_label(&layer, &d, &a2);
+      }
+      lv_canvas_finish_layer(clkCanvas, &layer);
+    }
+    clkDate = date;
+    clkVal = val;
+    changed = true;
+  }
+  if (changed) frame.reset();   // alle Zellen neu zeichnen
 }
 
 static void drawLoop() {
@@ -311,6 +408,7 @@ static void drawLoop() {
     endRun("Bildschirm gewechselt");
     return;
   }
+  clockUpdate();
   int64_t t = runNow() - run.t0;
   int gain = 256, glow = 0;
   if (run.beatAt && now - run.beatAt < 1500) gain = 150 + run.beatLvl * 106 / 255;   // Pegel -> Helligkeit
@@ -323,13 +421,17 @@ static void drawLoop() {
     }
     gain = gain * (run.fadeMs - e) / run.fadeMs;
   }
-  for (int r = 0; r < MX_H; r++) {
-    dirtyMin[r] = MX_W;
+  const MxGrid &g = *run.m.grid;
+  for (int r = 0; r < g.rows; r++) {
+    dirtyMin[r] = g.cols;
     dirtyMax[r] = -1;
   }
-  int vis = mx_render(run.m, t, gain, glow, frame, [](int c, int r, int g, int cr, int cg, int cb) {
-    cellGlyph[r * MX_W + c] = g;
-    cellColor[r * MX_W + c] = (cr << 16) | (cg << 8) | cb;
+  int vis = mx_render(run.m, t, gain, glow, frame, [](int c, int r, int gl, int cr, int cg, int cb, int bright, bool head) {
+    int i = r * run.m.grid->cols + c;
+    cells->glyph[i] = gl;
+    cells->color[i] = (cr << 16) | (cg << 8) | cb;
+    cells->bright[i] = bright;
+    cells->head[i] = head;
     if (c < dirtyMin[r]) dirtyMin[r] = c;
     if (c > dirtyMax[r]) dirtyMax[r] = c;
   });
@@ -346,11 +448,12 @@ static void drawLoop() {
 }
 
 void onFlush(int x1, int y1, int x2, int y2) {
-  if (!run.on) return;
-  int c1 = max(0, x1 / MX_CW), c2 = min(MX_W - 1, x2 / MX_CW);
-  int r1 = max(0, y1 / MX_CH), r2 = min(MX_H - 1, y2 / MX_CH);
+  if (!run.on || !cells) return;
+  const MxGrid &g = *run.m.grid;
+  int c1 = max(0, x1 / g.cw), c2 = min(g.cols - 1, x2 / g.cw);
+  int r1 = max(0, y1 / g.ch), r2 = min(g.rows - 1, y2 / g.ch);
   for (int r = r1; r <= r2; r++)
-    for (int c = c1; c <= c2; c++) frame.key[r * MX_W + c] = 0xffffffff;
+    for (int c = c1; c <= c2; c++) frame.key[r * g.cols + c] = 0xffffffff;
 }
 
 void loop() {
@@ -369,7 +472,7 @@ Params defaults() {
   return p;
 }
 
-static void startWith(const Params &p, bool send, bool saver) {
+static void startWith(const Params &p, bool send, bool saver, bool clock = false) {
   char id[9];
   randomId(id);
   uint32_t seed = esp_random();
@@ -391,7 +494,7 @@ static void startWith(const Params &p, bool send, bool saver) {
     sendRepeated(d);
     wasSeen(String("s") + id);   // eigenes Paket nicht noch einmal ausführen
   }
-  beginRun(id, t0, epoch, p, send ? String("Panel") : String("Panel (lokal)"), saver);
+  beginRun(id, t0, epoch, p, send ? String("Panel") : String("Panel (lokal)"), saver, clock);
   run.m.seed = seed;
 }
 
@@ -410,11 +513,11 @@ void stopAll(uint16_t fadeMs) {
 
 void stopLocal(uint16_t fadeMs) { beginFade(fadeMs); }
 
-void saverStart(bool forAll) {
+void saverStart(bool forAll, bool clock) {
   if (run.on) return;
   Params p = defaults();
   p.dur = 0;   // läuft, bis jemand das Panel berührt
-  startWith(p, forAll, true);
+  startWith(p, forAll, true, clock);   // die anderen bekommen normalen Regen, die Uhr gibt es nur hier
   run.saverAll = forAll;
 }
 

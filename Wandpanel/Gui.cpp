@@ -233,6 +233,7 @@ static void showSaver() {
   updateClock();
   // Matrix-Regen als Schoner (die Uhr darunter bleibt als Rückfall, falls der Regen endet)
   if (!strcmp(saverMode(), "matrix")) Matrix::saverStart(sv["mxAll"] | false);
+  if (!strcmp(saverMode(), "mxclock")) Matrix::saverStart(sv["mxAll"] | false, true);
 }
 
 static void hideSaver() {
@@ -479,7 +480,8 @@ static void updateSleep() {
   if (lvl != sleepLvl) Serial.printf("[gui] Anzeige %s\n", lvl == 2 ? "aus" : lvl == 1 ? "Bildschirmschoner" : "an");
   sleepLvl = lvl;
   if (lvl >= 1) menuClose(false);
-  bool slidesMode = !strcmp(saverMode(), "slides") || !strcmp(saverMode(), "matrix");   // aufwendige Schoner
+  bool slidesMode = !strcmp(saverMode(), "slides") || !strcmp(saverMode(), "matrix") ||
+                    !strcmp(saverMode(), "mxclock");   // aufwendige Schoner
   if (lvl == 2 && slidesMode && scrSaver) hideSaver();   // dunkel: Diashow nicht weiter dekodieren
   if (lvl >= 1 && !(lvl == 2 && slidesMode) && saverClock() && lv_screen_active() == scrMain && !forcedOff) showSaver();
   if (lvl == 0) hideSaver();
@@ -636,6 +638,13 @@ void loop() {
     chartsSecond();
     menuTick();
   }
+}
+
+void saverInfo(String &time, String &date, String &val, uint32_t &accent) {
+  time = svTime ? lv_label_get_text(svTime) : "";
+  date = svDate ? lv_label_get_text(svDate) : "";
+  val = svVal ? lv_label_get_text(svVal) : "";
+  accent = th.accent;
 }
 
 void closeOverlays() {

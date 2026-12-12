@@ -63,6 +63,7 @@ void Settings::load() {
   mxDensity = prefs.getUChar("mxdens", mxDensity);
   mxColor = prefs.getString("mxcol", mxColor);
   mxText = prefs.getString("mxtxt", mxText);
+  mxSize = prefs.getUChar("mxsize", mxSize);
   prefs.end();
 }
 
@@ -111,6 +112,7 @@ void Settings::save() {
   prefs.putUChar("mxdens", mxDensity);
   prefs.putString("mxcol", mxColor);
   prefs.putString("mxtxt", mxText);
+  prefs.putUChar("mxsize", mxSize);
   prefs.end();
 }
 
@@ -155,6 +157,7 @@ void Settings::toJson(JsonObject o, bool withSecrets) const {
   o["mxDensity"] = mxDensity;
   o["mxColor"] = mxColor;
   o["mxText"] = mxText;
+  o["mxSize"] = mxSize;
   // Passwörter werden nie ausgeliefert, nur ob eins gesetzt ist
   o["wifiPassSet"] = wifiPass.length() > 0;
   o["webPassSet"] = webPass.length() > 0;
@@ -244,6 +247,7 @@ bool Settings::fromJson(JsonObjectConst o) {
   takeNum(o, "mxDur", mxDur, 0, 36000);
   takeNum(o, "mxSpeed", mxSpeed, 25, 400);
   takeNum(o, "mxDensity", mxDensity, 1, 100);
+  takeNum(o, "mxSize", mxSize, 0, 2);
   if (takeStr(o, "mxColor", s) && s.length() == 7 && s[0] == '#') mxColor = s;
   if (o["mxText"].is<const char *>()) {
     s = o["mxText"].as<const char *>();

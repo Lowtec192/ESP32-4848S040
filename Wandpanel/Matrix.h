@@ -23,8 +23,9 @@ namespace Matrix {
   void startLocal(const Params &p);
   void stopLocal(uint16_t fadeMs = 600);
 
-  // Bildschirmschoner-Art "matrix": forAll = auch die anderen Geräte starten
-  void saverStart(bool forAll);
+  // Bildschirmschoner-Art "matrix" bzw. "mxclock" (clock = Uhr aus Matrix-Zeichen):
+  // forAll = auch die anderen Geräte starten (dort normaler Regen)
+  void saverStart(bool forAll, bool clock = false);
   void saverEnd();
   bool saverRunning();
 

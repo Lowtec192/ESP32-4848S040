@@ -121,10 +121,10 @@
         <input type="file" id="pbgFile" accept="image/*" class="hidden">
         <p class="muted small">Zuordnung in den Eigenschaften der Seite (rechts, wenn keine Kachel gewählt ist).</p>
         <h3 style="margin-top:16px">Bildschirmschoner</h3>
-        <label>Art<select id="svMode"><option value="dim">nur abdunkeln</option><option value="clock">Uhr anzeigen</option><option value="slides">Diashow (SD-Karte)</option><option value="matrix">Matrix-Regen</option></select></label>
+        <label>Art<select id="svMode"><option value="dim">nur abdunkeln</option><option value="clock">Uhr anzeigen</option><option value="slides">Diashow (SD-Karte)</option><option value="matrix">Matrix-Regen</option><option value="mxclock">Uhr aus Matrix-Zeichen</option></select></label>
         <div id="svMatrix">
           <label>Regen<select id="svMxAll"><option value="0">nur auf diesem Panel</option><option value="1">auf allen Geräten</option></select></label>
-          <p class="muted small">Tempo, Dichte, Farbe und Text wie unter Übersicht → Matrix-Regen. Läuft, bis jemand das Panel berührt; „auf allen Geräten“ stoppt dann auch die anderen.</p>
+          <p class="muted small" id="svMxHint">Tempo, Dichte, Farbe und Text wie unter Übersicht → Matrix-Regen. Läuft, bis jemand das Panel berührt; „auf allen Geräten“ stoppt dann auch die anderen.</p>
         </div>
         <div id="svSlides">
           <div class="row2"><label>Wechsel alle<select id="svInterval"><option value="10">10 s</option><option value="20">20 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="300">5 min</option><option value="900">15 min</option><option value="3600">1 h</option></select></label>
@@ -247,6 +247,7 @@
         <h3>Matrix-Regen</h3>
         <p class="muted small">Gemeinsamer „digitaler Regen“ mit anderen Geräten (Bedienteil, Statusdisplays, ioBroker-Adapter) per UDP, Port 7701.</p>
         <label class="chk"><input id="s_mxEnabled" type="checkbox"> Start von anderen Geräten annehmen</label>
+        <label>Zeichengröße<select id="s_mxSize"><option value="0">groß · 16 × 20 (30 × 24 Zeichen)</option><option value="1">mittel · 12 × 15 (40 × 32 Zeichen, Vorgabe)</option><option value="2">klein · 10 × 12 (48 × 40 Zeichen)</option></select></label>
         <label>Senden per<select id="s_mxBroadcast"><option value="false">Multicast 239.255.77.1 (Vorgabe)</option><option value="true">Broadcast ins eigene Netz</option></select></label>
         <div class="row2">
           <label>Netzname<input id="s_mxNet" maxlength="24" placeholder="leer = Standard"></label>

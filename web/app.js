@@ -284,9 +284,13 @@ $('#bgDark').oninput = e => { $('#vDark').textContent = e.target.value + ' %'; }
 function saverVis() {
   const sv = saver(), m = sv.mode || 'dim';
   $('#svSlides').classList.toggle('hidden', m !== 'slides');
-  $('#svMatrix').classList.toggle('hidden', m !== 'matrix');
-  $('#svBrightBox').classList.toggle('hidden', m !== 'slides' && m !== 'matrix');
-  $('#svOpts').classList.toggle('hidden', !(m === 'clock' || (m === 'slides' && (sv.overlay || 'clock') !== 'none')));
+  const mx = m === 'matrix' || m === 'mxclock';
+  $('#svMatrix').classList.toggle('hidden', !mx);
+  $('#svBrightBox').classList.toggle('hidden', m !== 'slides' && !mx);
+  $('#svMxHint').textContent = m === 'mxclock'
+    ? 'Die Uhrzeit entsteht aus den Regenzeichen, Datum und Wert stehen klar darunter. Farbe, Dichte und Tempo wie unter Übersicht → Matrix-Regen, Zeichengröße unter Einstellungen. „Auf allen Geräten“ startet dort normalen Regen.'
+    : 'Tempo, Dichte, Farbe und Text wie unter Übersicht → Matrix-Regen. Läuft, bis jemand das Panel berührt; „auf allen Geräten“ stoppt dann auch die anderen.';
+  $('#svOpts').classList.toggle('hidden', !(m === 'clock' || m === 'mxclock' || (m === 'slides' && (sv.overlay || 'clock') !== 'none')));
 }
 $('#svMode').onchange = e => { saver().mode = e.target.value; saverVis(); setDirty(); };
 $('#svInterval').onchange = e => { saver().interval = +e.target.value; setDirty(); };
@@ -1014,7 +1018,7 @@ $('#mxStop').onclick = () => mxCmd('stop', 'all');
 setInterval(mxPoll, 3000);
 
 // ---------------- Einstellungen ----------------
-const SET_FIELDS = ['name', 'hostname', 'ssid', 'ntp', 'tz', 'webUser', 'brightness', 'dimBrightness', 'dimAfter', 'offAfter', 'homeAfter', 'rotation', 'decimalComma', 'pclkMHz', 'bounceLines', 'relays', 'relayInvert', 'buzzerPin', 'buzzerPassive', 'clickSound', 'blFreq', 'blMin', 'blMax', 'blFade', 'palmAction', 'palmPage', 'palmActions', 'palmPoints', 'palmSize', 'mxEnabled', 'mxBroadcast', 'mxNet', 'mxGroup'];
+const SET_FIELDS = ['name', 'hostname', 'ssid', 'ntp', 'tz', 'webUser', 'brightness', 'dimBrightness', 'dimAfter', 'offAfter', 'homeAfter', 'rotation', 'decimalComma', 'pclkMHz', 'bounceLines', 'relays', 'relayInvert', 'buzzerPin', 'buzzerPassive', 'clickSound', 'blFreq', 'blMin', 'blMax', 'blFade', 'palmAction', 'palmPage', 'palmActions', 'palmPoints', 'palmSize', 'mxEnabled', 'mxBroadcast', 'mxNet', 'mxGroup', 'mxSize'];
 async function loadSettings() {
   try {
     const s = S.settings = await api('/api/settings');

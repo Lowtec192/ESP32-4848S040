@@ -31,7 +31,9 @@ namespace Gui {
   void toast(const String &text, uint32_t ms = 2500);
   void progress(const String &title, int pct);   // Vollbild-Fortschritt (Update), pct < 0 = ausblenden
 
-  void closeOverlays();               // Fenster und Schnellmenü schließen (vor Vollbild-Anzeigen)
+  void closeOverlays();
+  // Texte des Uhren-Schoners (für die Uhr aus Matrix-Zeichen)
+  void saverInfo(String &time, String &date, String &val, uint32_t &accent);               // Fenster und Schnellmenü schließen (vor Vollbild-Anzeigen)
   void offerRestore();                // Sicherung von der SD-Karte anbieten (nur bei frischem Panel)
 
   String formatTileValue(const char *raw, int decimals, const char *unit, const char *map);

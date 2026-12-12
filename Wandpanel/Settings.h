@@ -46,6 +46,7 @@ struct Settings {
   uint8_t mxDensity = 60;         // Dichte 1..100 %
   String mxColor = "#00ff41";
   String mxText;                  // höchstens 32 Byte
+  uint8_t mxSize = 1;             // Zeichengröße: 0 = 16x20, 1 = 12x15, 2 = 10x12
   // Hardware
   bool relays = false;            // Variante mit Relais
   bool relayInvert = false;
