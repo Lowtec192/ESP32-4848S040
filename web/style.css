@@ -89,6 +89,10 @@ button:disabled{opacity:.5;cursor:default}
 .plist li button{padding:0 5px;font-size:12px;background:none;border:0;color:var(--muted)}
 .plist svg{width:18px;height:18px;fill:currentColor;flex:none}
 .dbar{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-bottom:8px}
+/* Vorschau mit Gehäuserand (box-shadow, 11 px): Platz drumherum, damit Knöpfe und Hinweis nicht am Rand kleben */
+.dcenter{width:502px;max-width:100%}
+.dcenter .pv{margin:22px 11px 0}
+.dcenter>p{margin:22px 11px 0}
 .dirty{color:#c77700;font-size:13px;margin-right:auto}
 .pv{width:480px;height:480px;position:relative;background:#15171c;border-radius:6px;overflow:hidden;user-select:none;color:#e8eaed;font-family:"Source Sans 3","Source Sans Pro","Segoe UI",system-ui,sans-serif;box-shadow:0 0 0 10px #2a2e33,0 0 0 11px #555}
 .pvh{position:absolute;left:0;top:0;right:0;height:48px;background:#1d2027;border-bottom:3px solid var(--acc,#7ac143);display:flex;align-items:center;padding:0 14px;font-size:20px;font-weight:600;box-sizing:border-box}
