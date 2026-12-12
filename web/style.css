@@ -208,3 +208,10 @@ a.btn:hover{filter:brightness(1.06)}
 .dpnote{border-radius:4px;padding:9px 11px;font-size:14px}.dpnote.ok{background:rgba(122,193,67,.15)}.dpnote.warn{background:rgba(240,184,96,.16)}
 .dpfoot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 18px;border-top:1px solid var(--line)}.dpfoot span{flex:1}
 .idrow{display:flex;gap:6px}.idrow input{flex:1;min-width:0}.idrow button{padding:0 10px}
+
+.lineed{border:1px solid var(--line);border-radius:8px;padding:6px 10px 8px;margin:8px 0}
+.lineed .lhead{display:flex;align-items:center;gap:8px;margin-bottom:2px}.lineed .lhead button{margin-left:auto}
+.ldot{width:12px;height:12px;border-radius:50%;flex:none;display:inline-block}
+.tile .chleg{position:absolute;left:10px;right:10px;bottom:8px;display:flex;flex-wrap:wrap;font-size:13px;line-height:20px}
+.tile .chleg span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:4px}
+.tile .chleg i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}

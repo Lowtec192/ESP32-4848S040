@@ -28,6 +28,16 @@ extern Theme th;
 enum TileType : uint8_t { T_VALUE, T_SWITCH, T_BUTTON, T_THERMO, T_CLOCK, T_TEXT,
                           T_SLIDER, T_SHUTTER, T_COLOR, T_CHART, T_SCENE };
 
+// Eine Linie im Verlaufsdiagramm (bis zu 5 je Kachel)
+struct ChartLine {
+  String state, name, unit;
+  uint32_t color = 0;
+  bool right = false;                  // rechte Skala
+  lv_chart_series_t *ser = nullptr;
+  lv_obj_t *leg = nullptr;             // Legende: Name und aktueller Wert
+};
+static const int CHART_LINES = 5;
+
 struct Tile {
   TileType type;
   JsonObject cfg;
@@ -38,6 +48,7 @@ struct Tile {
   String mode, power;                  // Thermostat: Betriebsart, Ein/Aus
   lv_obj_t *extra = nullptr;           // Thermostat: Anzeige der Betriebsart
   float zoomH = 0;                     // Diagramm: per Pinch gewählter Zeitraum (0 = eingestellt)
+  std::vector<ChartLine> lines;        // Diagramm: Linien (die erste ist state)
   int w = 1, h = 1;
   int pxW = 0, pxH = 0;
   double div = 1;                      // Regler: Ganzzahl = Wert * div
@@ -103,9 +114,14 @@ float chartCfgHours(Tile &t);
 float chartHours(Tile &t);
 float chartZoomStep(Tile &t, float cur, int dir);
 String chartRangeText(float hours);
-bool chartSeries(Tile &t, float hours, int n, std::vector<float> &out);
-void chartAxis(lv_obj_t *chart, JsonObject cfg, const std::vector<float> &v, float mul);
-void chartFill(lv_obj_t *chart, lv_chart_series_t *ser, const std::vector<float> &v, float mul);
+bool chartSeries(Tile &t, size_t line, float hours, int n, std::vector<float> &out);
+// Werte aller Linien holen, Skalen setzen und zeichnen; liefert die Anzahl Punkte.
+// rng: Bereich links/rechts (mn, mx) für Beschriftungen, rightUsed: rechte Skala belegt
+int chartDraw(Tile &t, lv_obj_t *chart, float hours, int n, std::vector<std::vector<float>> &vals,
+              float rng[2][2] = nullptr, bool *rightUsed = nullptr);
+bool chartHasState(Tile &t, const String &state);
+String chartLineName(Tile &t, size_t line);
+void chartLegendItem(lv_obj_t *parent, uint32_t color, lv_obj_t **label, int width);
 void chartTileZoom(size_t tileIdx, float hours);
 
 // Bilder (Assets.cpp)

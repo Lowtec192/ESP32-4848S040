@@ -458,10 +458,12 @@ void openThermoPicker(size_t i) {
 
 // ---------------- Diagramm ----------------
 static lv_obj_t *cpChart, *cpVal, *cpFrom, *cpTo, *cpPoint, *cpStats, *cpRange[5];
-static lv_chart_series_t *cpSer;
+static lv_obj_t *cpAxis[4];             // Skalen: links oben/unten, rechts oben/unten
+static lv_obj_t *cpRow[CHART_LINES];    // je Linie: Statistik bzw. Wert am angetippten Punkt
 static size_t cpTile = (size_t)-1;
 static float cpHours = 24;
-static std::vector<float> cpVals;
+static std::vector<std::vector<float>> cpVals;
+static int cpPts = 0;
 static const float CP_RANGES[5] = {1, 6, 24, 168, 720};
 static const char *CP_LABELS[5] = {"1 h", "6 h", "24 h", "7 T", "30 T"};
 static const int CP_N = 120;
@@ -475,43 +477,70 @@ static String fmtTime(time_t t, bool withDate) {
   return b;
 }
 
-static void cpDraw() {
-  if (!cpBox || cpTile >= tiles.size()) return;
-  Tile &t = tiles[cpTile];
-  JsonObject c = t.cfg;
-  int dec = c["decimals"] | 1;
-  const char *unit = c["unit"] | "";
-  float mul = powf(10, dec);
-  chartSeries(t, cpHours, CP_N, cpVals);
-  chartAxis(cpChart, c, cpVals, mul);
-  chartFill(cpChart, cpSer, cpVals, mul);
-  String raw = Values::get(t.state, "");
-  lv_label_set_text(cpVal, raw.length() ? formatTileValue(raw.c_str(), dec, unit, nullptr).c_str() : "–");
-  // Statistik über den gezeigten Zeitraum
+static String fmtNum(float f, int dec, const char *unit) {
+  return formatTileValue(String(f, dec).c_str(), dec, unit, nullptr);
+}
+
+// Min/Max/Ø über den gezeigten Zeitraum; leer, wenn keine Werte
+static String statsText(const std::vector<float> &v, int dec, const char *unit) {
   float mn = NAN, mx = NAN;
   double sum = 0;
   int n = 0;
-  for (float f : cpVals) {
+  for (float f : v) {
     if (isnan(f)) continue;
     mn = isnan(mn) ? f : min(mn, f);
     mx = isnan(mx) ? f : max(mx, f);
     sum += f;
     n++;
   }
-  if (n) {
-    String st = "Min " + formatTileValue(String(mn, dec).c_str(), dec, unit, nullptr) + "    Max " +
-                formatTileValue(String(mx, dec).c_str(), dec, unit, nullptr) + "    Ø " +
-                formatTileValue(String(sum / n, dec).c_str(), dec, unit, nullptr);
-    lv_label_set_text(cpStats, st.c_str());
+  if (!n) return "";
+  return "Min " + fmtNum(mn, dec, unit) + "   Max " + fmtNum(mx, dec, unit) + "   Ø " + fmtNum(sum / n, dec, unit);
+}
+
+static void cpDraw() {
+  if (!cpBox || cpTile >= tiles.size()) return;
+  Tile &t = tiles[cpTile];
+  JsonObject c = t.cfg;
+  int dec = c["decimals"] | 1;
+  bool multi = t.lines.size() > 1;
+  float rng[2][2];
+  bool right = false;
+  cpPts = chartDraw(t, cpChart, cpHours, CP_N, cpVals, rng, &right);
+  if (!multi) {
+    const char *unit = c["unit"] | "";
+    String raw = Values::get(t.state, "");
+    lv_label_set_text(cpVal, raw.length() ? formatTileValue(raw.c_str(), dec, unit, nullptr).c_str() : "–");
+    String st = statsText(cpVals[0], dec, unit);
+    lv_label_set_text(cpStats, st.length() ? st.c_str() : "noch keine Werte in diesem Zeitraum");
   } else {
-    lv_label_set_text(cpStats, "noch keine Werte in diesem Zeitraum");
+    for (size_t i = 0; i < t.lines.size(); i++) {
+      String st = statsText(cpVals[i], dec, t.lines[i].unit.c_str());
+      String txt = chartLineName(t, i) + "   " + (st.length() ? st : String("noch keine Werte"));
+      lv_label_set_text(cpRow[i], txt.c_str());
+    }
   }
+  // Skalen: Ober- und Untergrenze, rechts nur wenn belegt (in der Farbe der ersten rechten Linie)
+  const char *uL = "", *uR = "";
+  uint32_t colR = th.text;
+  for (auto &l : t.lines) {
+    if (!l.right && !*uL) uL = l.unit.c_str();
+    if (l.right && !*uR) { uR = l.unit.c_str(); colR = l.color; }
+  }
+  lv_label_set_text(cpAxis[0], fmtNum(rng[0][1], dec, uL).c_str());
+  lv_label_set_text(cpAxis[1], fmtNum(rng[0][0], dec, uL).c_str());
+  for (int k = 2; k < 4; k++) {
+    if (right) lv_obj_remove_flag(cpAxis[k], LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(cpAxis[k], LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_style_text_color(cpAxis[k], lv_color_hex(colR), 0);
+  }
+  lv_label_set_text(cpAxis[2], fmtNum(rng[1][1], dec, uR).c_str());
+  lv_label_set_text(cpAxis[3], fmtNum(rng[1][0], dec, uR).c_str());
   time_t now = time(nullptr);
   bool clock = now > 1700000000;
   lv_label_set_text(cpFrom, clock ? fmtTime(now - (time_t)(cpHours * 3600), cpHours >= 24).c_str()
                                   : ("vor " + chartRangeText(cpHours)).c_str());
   lv_label_set_text(cpTo, "jetzt");
-  lv_label_set_text(cpPoint, "Punkt antippen für Wert und Uhrzeit");
+  lv_label_set_text(cpPoint, multi ? "Punkt antippen für die Werte zu dieser Zeit" : "Punkt antippen für Wert und Uhrzeit");
   float maxH = chartZoomStep(t, 720, -1);   // größter möglicher Zeitraum
   for (int i = 0; i < 5; i++) {
     bool sel = fabsf(CP_RANGES[i] - cpHours) < 0.01f, ok = CP_RANGES[i] <= maxH + 0.01f;
@@ -530,23 +559,36 @@ static void cpRangeCb(lv_event_t *e) {
 }
 
 static void cpPointCb(lv_event_t *) {
-  if (cpTile >= tiles.size()) return;
+  if (cpTile >= tiles.size() || cpPts <= 0) return;
   uint32_t id = lv_chart_get_pressed_point(cpChart);
-  uint32_t n = lv_chart_get_point_count(cpChart);
-  if (id == LV_CHART_POINT_NONE || id >= n) return;
-  int k = (int)id - (int)(n - cpVals.size());
-  if (k < 0 || k >= (int)cpVals.size() || isnan(cpVals[k])) {
-    lv_label_set_text(cpPoint, "kein Wert");
-    return;
-  }
+  if (id == LV_CHART_POINT_NONE || (int)id >= cpPts) return;
   Tile &t = tiles[cpTile];
   int dec = t.cfg["decimals"] | 1;
   // Abschnitte gleich lang, der letzte endet jetzt
-  float secPer = cpHours * 3600 / cpVals.size();
-  time_t when = time(nullptr) - (time_t)((cpVals.size() - 1 - k) * secPer + secPer / 2);
-  String txt = (time(nullptr) > 1700000000 ? fmtTime(when, cpHours >= 24) + "  ·  " : String("")) +
-               formatTileValue(String(cpVals[k], dec).c_str(), dec, t.cfg["unit"] | "", nullptr);
-  lv_label_set_text(cpPoint, txt.c_str());
+  float secPer = cpHours * 3600 / cpPts;
+  time_t when = time(nullptr) - (time_t)((cpPts - 1 - (int)id) * secPer + secPer / 2);
+  String tm = time(nullptr) > 1700000000 ? fmtTime(when, cpHours >= 24) : String("");
+  auto at = [&](size_t li) -> float {
+    const std::vector<float> &v = cpVals[li];
+    int k = (int)id - (cpPts - (int)v.size());
+    return k < 0 || k >= (int)v.size() ? NAN : v[k];
+  };
+  if (t.lines.size() <= 1) {
+    float f = at(0);
+    if (isnan(f)) {
+      lv_label_set_text(cpPoint, "kein Wert");
+      return;
+    }
+    String txt = (tm.length() ? tm + "  ·  " : String("")) + fmtNum(f, dec, t.cfg["unit"] | "");
+    lv_label_set_text(cpPoint, txt.c_str());
+    return;
+  }
+  lv_label_set_text(cpPoint, tm.length() ? tm.c_str() : "angetippter Punkt");
+  for (size_t i = 0; i < t.lines.size(); i++) {
+    float f = at(i);
+    String txt = chartLineName(t, i) + "   " + (isnan(f) ? String("kein Wert") : fmtNum(f, dec, t.lines[i].unit.c_str()));
+    lv_label_set_text(cpRow[i], txt.c_str());
+  }
 }
 
 void openChartPicker(size_t i) {
@@ -557,14 +599,19 @@ void openChartPicker(size_t i) {
   cpTile = i;
   cpHours = chartHours(t);
   if (cpHours < 1) cpHours = 1;
+  size_t nl = t.lines.size();
+  bool multi = nl > 1;
+  // mit mehreren Linien wird das Diagramm flacher, darunter steht je Linie eine Zeile
+  int H = multi ? min(200, 240 - 21 * (int)nl) : 200;
   lv_obj_t *title = mkLabel(box, &font_text_20, t.cfg["label"] | "Verlauf");
   lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
   cpVal = mkLabel(box, &font_text_28, "–");
   lv_obj_set_style_text_color(cpVal, lv_color_hex(th.accent), 0);
   lv_obj_align(cpVal, LV_ALIGN_TOP_RIGHT, 0, -4);
+  if (multi) lv_obj_add_flag(cpVal, LV_OBJ_FLAG_HIDDEN);
 
   cpChart = lv_chart_create(box);
-  lv_obj_set_size(cpChart, 424, 200);
+  lv_obj_set_size(cpChart, 424, H);
   lv_obj_set_pos(cpChart, 0, 40);
   lv_chart_set_type(cpChart, LV_CHART_TYPE_LINE);
   lv_chart_set_div_line_count(cpChart, 4, 5);
@@ -573,25 +620,46 @@ void openChartPicker(size_t i) {
   lv_obj_set_style_pad_all(cpChart, 0, 0);
   lv_obj_set_style_line_color(cpChart, lv_color_hex(th.text), LV_PART_MAIN);
   lv_obj_set_style_line_opa(cpChart, 30, LV_PART_MAIN);
-  lv_obj_set_style_line_width(cpChart, 3, LV_PART_ITEMS);
+  lv_obj_set_style_line_width(cpChart, multi ? 2 : 3, LV_PART_ITEMS);
   lv_obj_set_style_width(cpChart, 0, LV_PART_INDICATOR);
   lv_obj_set_style_height(cpChart, 0, LV_PART_INDICATOR);
   lv_obj_set_style_width(cpChart, 10, LV_PART_INDICATOR | LV_STATE_PRESSED);
   lv_obj_set_style_height(cpChart, 10, LV_PART_INDICATOR | LV_STATE_PRESSED);
-  cpSer = lv_chart_add_series(cpChart, lv_color_hex(th.accent), LV_CHART_AXIS_PRIMARY_Y);
+  for (auto &l : t.lines)
+    lv_chart_add_series(cpChart, lv_color_hex(nl == 1 ? th.accent : l.color),
+                        l.right ? LV_CHART_AXIS_SECONDARY_Y : LV_CHART_AXIS_PRIMARY_Y);
   lv_obj_add_event_cb(cpChart, cpPointCb, LV_EVENT_VALUE_CHANGED, nullptr);
+  // Skalenwerte in den Ecken des Diagramms
+  for (int k = 0; k < 4; k++) {
+    cpAxis[k] = mkLabel(box, &font_text_16, "");
+    lv_obj_set_style_text_opa(cpAxis[k], 150, 0);
+    lv_obj_remove_flag(cpAxis[k], LV_OBJ_FLAG_CLICKABLE);
+  }
+  lv_obj_set_pos(cpAxis[0], 2, 42);
+  lv_obj_set_pos(cpAxis[1], 2, 40 + H - 20);
+  lv_obj_align(cpAxis[2], LV_ALIGN_TOP_RIGHT, -2, 42);
+  lv_obj_align(cpAxis[3], LV_ALIGN_TOP_RIGHT, -2, 40 + H - 20);
 
+  int y = 40 + H + 6;
   cpFrom = mkLabel(box, &font_text_16, "");
   lv_obj_set_style_text_opa(cpFrom, 150, 0);
-  lv_obj_set_pos(cpFrom, 0, 246);
+  lv_obj_set_pos(cpFrom, 0, y);
   cpTo = mkLabel(box, &font_text_16, "jetzt");
   lv_obj_set_style_text_opa(cpTo, 150, 0);
-  lv_obj_align(cpTo, LV_ALIGN_TOP_RIGHT, 0, 246);
-  cpPoint = mkLabel(box, &font_text_20, "");
-  lv_obj_set_pos(cpPoint, 0, 272);
+  lv_obj_align(cpTo, LV_ALIGN_TOP_RIGHT, 0, y);
+  cpPoint = mkLabel(box, multi ? &font_text_16 : &font_text_20, "");
+  lv_obj_set_pos(cpPoint, 0, y + 26);
   cpStats = mkLabel(box, &font_text_16, "");
   lv_obj_set_style_text_opa(cpStats, 190, 0);
-  lv_obj_set_pos(cpStats, 0, 302);
+  lv_obj_set_pos(cpStats, 0, y + 56);
+  for (size_t k = 0; k < CHART_LINES; k++) cpRow[k] = nullptr;
+  if (multi) {
+    lv_obj_add_flag(cpStats, LV_OBJ_FLAG_HIDDEN);
+    for (size_t k = 0; k < nl; k++) {
+      chartLegendItem(box, t.lines[k].color, &cpRow[k], 424);
+      lv_obj_set_pos(lv_obj_get_parent(cpRow[k]), 0, y + 50 + (int)k * 21);
+    }
+  }
 
   for (int k = 0; k < 5; k++) {
     cpRange[k] = popupBtn(box, CP_LABELS[k], false, cpRangeCb);
@@ -607,7 +675,7 @@ void openChartPicker(size_t i) {
 }
 
 void chartPopupRefresh(const String &state) {
-  if (!overlay || !cpBox || cpTile >= tiles.size() || tiles[cpTile].state != state) return;
+  if (!overlay || !cpBox || cpTile >= tiles.size() || !chartHasState(tiles[cpTile], state)) return;
   cpDraw();
 }
 

@@ -166,7 +166,9 @@ struct HistFile {
 };
 static const uint32_t HIST_MAGIC = 0x31485057;   // "WPH1"
 
-static String histKey(Tile &t) { return t.state + "|" + String((int)(t.cfg["hours"] | 6)); }
+static String histKey(Tile &t, size_t line) {
+  return t.lines[line].state + "|" + String((int)(t.cfg["hours"] | 6));
+}
 
 static String histPath(const String &key) {
   uint32_t h = 2166136261u;   // FNV-1a
@@ -242,7 +244,42 @@ float chartCfgHours(Tile &t) { return (float)(t.cfg["hours"] | 6); }
 float chartHours(Tile &t) { return t.zoomH > 0 ? t.zoomH : chartCfgHours(t); }
 
 float chartMaxHours(Tile &t) {
-  return History::available(t.state) ? 720.0f : chartCfgHours(t);
+  for (auto &l : t.lines)
+    if (History::available(l.state)) return 720.0f;
+  return chartCfgHours(t);
+}
+
+bool chartHasState(Tile &t, const String &state) {
+  for (auto &l : t.lines)
+    if (l.state == state) return true;
+  return false;
+}
+
+String chartLineName(Tile &t, size_t line) {
+  if (line >= t.lines.size()) return "";
+  if (t.lines[line].name.length()) return t.lines[line].name;
+  if (t.lines.size() == 1) return t.cfg["label"] | "";
+  return "Linie " + String(line + 1);
+}
+
+// Legenden-Eintrag: farbiger Punkt und Text (Breite fest, Text wird gekürzt)
+void chartLegendItem(lv_obj_t *parent, uint32_t color, lv_obj_t **label, int width) {
+  lv_obj_t *it = lv_obj_create(parent);
+  lv_obj_remove_style_all(it);
+  lv_obj_set_size(it, width, 20);
+  lv_obj_remove_flag(it, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_remove_flag(it, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_t *dot = lv_obj_create(it);
+  lv_obj_remove_style_all(dot);
+  lv_obj_set_size(dot, 10, 10);
+  lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_color(dot, lv_color_hex(color), 0);
+  lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+  lv_obj_align(dot, LV_ALIGN_LEFT_MID, 0, 0);
+  *label = mkLabel(it, &font_text_16, "");
+  lv_obj_set_width(*label, width - 16);
+  lv_label_set_long_mode(*label, LV_LABEL_LONG_MODE_DOTS);
+  lv_obj_align(*label, LV_ALIGN_LEFT_MID, 16, 0);
 }
 
 float chartZoomStep(Tile &t, float cur, int dir) {
@@ -264,11 +301,13 @@ String chartRangeText(float h) {
   return String((int)lroundf(h)) + " h";
 }
 
-bool chartSeries(Tile &t, float hours, int n, std::vector<float> &out) {
+bool chartSeries(Tile &t, size_t line, float hours, int n, std::vector<float> &out) {
+  out.clear();
+  if (line >= t.lines.size()) return false;
   float cfgH = chartCfgHours(t);
-  Hist &h = histGet(histKey(t));
+  Hist &h = histGet(histKey(t, line));
   bool ramFine = hours <= cfgH + 0.01f && h.interval < History::SLOT_S;
-  if (!ramFine && History::series(t.state, hours, n, out)) return true;
+  if (!ramFine && History::series(t.lines[line].state, hours, n, out)) return true;
   // RAM-Verlauf: die letzten Punkte, die in den Zeitraum fallen
   out.clear();
   int k = hours >= cfgH ? h.n : min(h.n, (int)ceilf(hours * 3600 / max((uint32_t)1, h.interval)));
@@ -277,43 +316,68 @@ bool chartSeries(Tile &t, float hours, int n, std::vector<float> &out) {
   return k > 0;
 }
 
-void chartAxis(lv_obj_t *chart, JsonObject cfg, const std::vector<float> &v, float mul) {
+// Skala einer Seite aus den Werten ihrer Linien (feste Grenzen aus min/max bzw. min2/max2)
+static void chartAxis(lv_obj_t *chart, lv_chart_axis_t axis, JsonVariant cmin, JsonVariant cmax,
+                      const std::vector<const std::vector<float> *> &vs, float mul, float out[2]) {
   float mn = 1e9, mx = -1e9;
   int valid = 0;
-  for (float f : v) {
-    if (isnan(f)) continue;
-    mn = min(mn, f);
-    mx = max(mx, f);
-    valid++;
-  }
-  if (cfg["min"].is<float>()) mn = cfg["min"];
-  if (cfg["max"].is<float>()) mx = cfg["max"];
-  if (!valid && !cfg["min"].is<float>()) mn = 0;
-  if (!valid && !cfg["max"].is<float>()) mx = 1;
+  for (auto *v : vs)
+    for (float f : *v) {
+      if (isnan(f)) continue;
+      mn = min(mn, f);
+      mx = max(mx, f);
+      valid++;
+    }
+  if (cmin.is<float>()) mn = cmin;
+  if (cmax.is<float>()) mx = cmax;
+  if (!valid && !cmin.is<float>()) mn = 0;
+  if (!valid && !cmax.is<float>()) mx = 1;
   if (mx - mn < 1.0f / mul) { mx += 0.5f; mn -= 0.5f; }
   float pad = (mx - mn) * 0.1f;
-  lv_chart_set_axis_range(chart, LV_CHART_AXIS_PRIMARY_Y, (int32_t)((mn - pad) * mul), (int32_t)((mx + pad) * mul));
+  out[0] = mn - pad;
+  out[1] = mx + pad;
+  lv_chart_set_axis_range(chart, axis, (int32_t)(out[0] * mul), (int32_t)(out[1] * mul));
 }
 
-void chartFill(lv_obj_t *chart, lv_chart_series_t *ser, const std::vector<float> &v, float mul) {
-  uint32_t n = max((size_t)2, v.size());
-  if (lv_chart_get_point_count(chart) != n) lv_chart_set_point_count(chart, n);
-  for (uint32_t i = 0; i < n; i++) {
-    // rechtsbündig: neueste Werte rechts
-    int k = (int)i - (int)(n - v.size());
-    float f = k < 0 ? NAN : v[k];
-    lv_chart_set_series_value_by_id(chart, ser, i, isnan(f) ? LV_CHART_POINT_NONE : (int32_t)lroundf(f * mul));
+int chartDraw(Tile &t, lv_obj_t *chart, float hours, int n, std::vector<std::vector<float>> &vals, float rng[2][2],
+              bool *rightUsed) {
+  size_t nl = t.lines.size();
+  vals.resize(nl);
+  float mul = powf(10, t.cfg["decimals"] | 1);
+  size_t pts = 2;
+  std::vector<const std::vector<float> *> left, right;
+  for (size_t i = 0; i < nl; i++) {
+    chartSeries(t, i, hours, n, vals[i]);
+    pts = max(pts, vals[i].size());
+    (t.lines[i].right ? right : left).push_back(&vals[i]);
+  }
+  float r[2][2];
+  chartAxis(chart, LV_CHART_AXIS_PRIMARY_Y, t.cfg["min"], t.cfg["max"], left, mul, r[0]);
+  if (right.size()) chartAxis(chart, LV_CHART_AXIS_SECONDARY_Y, t.cfg["min2"], t.cfg["max2"], right, mul, r[1]);
+  else { r[1][0] = r[0][0]; r[1][1] = r[0][1]; }
+  if (rng) memcpy(rng, r, sizeof(r));
+  if (rightUsed) *rightUsed = !right.empty();
+  if (lv_chart_get_point_count(chart) != pts) lv_chart_set_point_count(chart, pts);
+  // je Linie rechtsbündig: neueste Werte rechts
+  for (size_t li = 0; li < nl; li++) {
+    lv_chart_series_t *ser = lv_chart_get_series_next(chart, nullptr);
+    for (size_t k = 0; k < li && ser; k++) ser = lv_chart_get_series_next(chart, ser);
+    if (!ser) break;
+    const std::vector<float> &v = vals[li];
+    for (uint32_t i = 0; i < pts; i++) {
+      int k = (int)i - (int)(pts - v.size());
+      float f = k < 0 ? NAN : v[k];
+      lv_chart_set_series_value_by_id(chart, ser, i, isnan(f) ? LV_CHART_POINT_NONE : (int32_t)lroundf(f * mul));
+    }
   }
   lv_chart_refresh(chart);
+  return (int)pts;
 }
 
 static void refreshChart(Tile &t) {
   if (!t.ctrl) return;
-  std::vector<float> v;
-  chartSeries(t, chartHours(t), CHART_PTS, v);
-  float mul = powf(10, t.cfg["decimals"] | 1);
-  chartAxis(t.ctrl, t.cfg, v, mul);
-  chartFill(t.ctrl, t.ser, v, mul);
+  std::vector<std::vector<float>> vals;
+  chartDraw(t, t.ctrl, chartHours(t), CHART_PTS, vals);
   if (t.label) {
     String l = t.cfg["label"] | "";
     if (t.zoomH > 0) l += (l.length() ? "  ·  " : "") + chartRangeText(t.zoomH);
@@ -332,15 +396,17 @@ void chartTileZoom(size_t i, float hours) {
 void chartsSecond() {
   std::vector<String> done;
   for (auto &t : tiles) {
-    if (t.type != T_CHART || !t.state.length()) continue;
-    if (std::find(done.begin(), done.end(), t.state) != done.end()) continue;
-    done.push_back(t.state);
-    double v;
-    if (!Values::toNumber(Values::get(t.state, ""), v)) continue;
-    if (History::sample(t.state, v)) {
-      for (auto &u : tiles)
-        if (u.type == T_CHART && u.state == t.state) refreshChart(u);
-      chartPopupRefresh(t.state);
+    if (t.type != T_CHART) continue;
+    for (auto &l : t.lines) {
+      if (std::find(done.begin(), done.end(), l.state) != done.end()) continue;
+      done.push_back(l.state);
+      double v;
+      if (!Values::toNumber(Values::get(l.state, ""), v)) continue;
+      if (History::sample(l.state, v)) {
+        for (auto &u : tiles)
+          if (u.type == T_CHART && chartHasState(u, l.state)) refreshChart(u);
+        chartPopupRefresh(l.state);
+      }
     }
   }
 }
@@ -367,7 +433,8 @@ void tilesTick() {
   int64_t ep = nowEpoch();
   for (auto &t : tiles) {
     if (t.type != T_CHART) continue;
-    String key = histKey(t);
+    for (size_t li = 0; li < t.lines.size(); li++) {
+    String key = histKey(t, li);
     Hist &h = histGet(key);
     h.interval = max(1, (int)((t.cfg["hours"] | 6) * 3600 / CHART_PTS));
     if (h.gapPending) {
@@ -389,13 +456,14 @@ void tilesTick() {
       }
     }
     double v;
-    if (!Values::toNumber(Values::get(t.state, ""), v)) continue;
+    if (!Values::toNumber(Values::get(t.lines[li].state, ""), v)) continue;
     if (h.n == 0 || h.last == 0 || now - h.last >= h.interval) {
       histPush(h, v);
       h.last = now ? now : 1;
       h.epoch = ep;
       refreshChart(t);
       histSave(key, h);
+    }
     }
   }
 }
@@ -488,8 +556,20 @@ void refreshTile(Tile &t) {
       break;
     }
     case T_CHART: {
-      String raw = Values::get(t.state, "");
-      lv_label_set_text(t.value, raw.length() ? formatTileValue(raw.c_str(), c["decimals"] | 1, c["unit"], nullptr).c_str() : "–");
+      int dec = c["decimals"] | 1;
+      if (t.lines.size() <= 1) {
+        String raw = Values::get(t.state, "");
+        lv_label_set_text(t.value, raw.length() ? formatTileValue(raw.c_str(), dec, c["unit"], nullptr).c_str() : "–");
+        break;
+      }
+      for (size_t i = 0; i < t.lines.size(); i++) {
+        ChartLine &l = t.lines[i];
+        if (!l.leg) continue;
+        String raw = Values::get(l.state, "");
+        String txt = chartLineName(t, i) + "  " +
+                     (raw.length() ? formatTileValue(raw.c_str(), dec, l.unit.c_str(), nullptr) : String("–"));
+        lv_label_set_text(l.leg, txt.c_str());
+      }
       break;
     }
     default:
@@ -499,7 +579,8 @@ void refreshTile(Tile &t) {
 
 void onValue(const String &id, const String &val) {
   for (auto &t : tiles)
-    if (t.state == id || t.target == id || t.fb == id || t.ct == id || t.mode == id || t.power == id) {
+    if (t.state == id || t.target == id || t.fb == id || t.ct == id || t.mode == id || t.power == id ||
+        (t.type == T_CHART && chartHasState(t, id))) {
       refreshTile(t);
       if (t.type == T_THERMO) thermoPopupRefresh(&t - &tiles[0]);
     }
@@ -910,14 +991,54 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
       break;
     }
     case T_CHART: {
+      // Linien: die erste aus state/unit/name/lineColor, weitere aus "lines" (bis 5 insgesamt)
+      static const uint32_t PALETTE[CHART_LINES] = {0, 0x4fc3f7, 0xffb74d, 0xe57373, 0xba68c8};
+      {
+        ChartLine l;
+        l.state = t.state;
+        l.name = c["name"] | "";
+        l.unit = c["unit"] | "";
+        l.color = parseColor(c["lineColor"] | "", th.accent);
+        t.lines.push_back(l);
+      }
+      for (JsonObject e : c["lines"].as<JsonArray>()) {
+        if (t.lines.size() >= CHART_LINES) break;
+        const char *st = e["state"] | "";
+        if (!*st) continue;
+        ChartLine l;
+        l.state = st;
+        l.name = e["name"] | "";
+        l.unit = e["unit"] | (c["unit"] | "");
+        l.color = parseColor(e["color"] | "", PALETTE[t.lines.size()]);
+        l.right = !strcmp(e["axis"] | "", "r");
+        t.lines.push_back(l);
+      }
+      bool multi = t.lines.size() > 1;
       t.label = mkLabel(o, labelFont(c, &font_text_16), label);
       lv_obj_set_style_text_opa(t.label, 190, 0);
       lv_obj_align(t.label, LV_ALIGN_TOP_LEFT, 0, 2);
       t.value = mkLabel(o, valueFont(c, "", true, &font_text_20), "–");
       lv_obj_align(t.value, LV_ALIGN_TOP_RIGHT, 0, 0);
+      int legH = 0;
+      if (multi) {
+        // Legende unter dem Diagramm; Name und Wert stehen dort, oben rechts bleibt frei
+        lv_obj_add_flag(t.value, LV_OBJ_FLAG_HIDDEN);
+        int perRow = max(1, (w - 20) / 120), rows = (t.lines.size() + perRow - 1) / perRow;
+        perRow = (t.lines.size() + rows - 1) / rows;   // gleichmäßig verteilen
+        legH = rows * 20 + 4;
+        lv_obj_t *leg = lv_obj_create(o);
+        lv_obj_remove_style_all(leg);
+        lv_obj_set_size(leg, w - 20, rows * 20);
+        lv_obj_align(leg, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+        lv_obj_remove_flag(leg, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_remove_flag(leg, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_flex_flow(leg, LV_FLEX_FLOW_ROW_WRAP);
+        int iw = (w - 20) / perRow;
+        for (auto &l : t.lines) chartLegendItem(leg, l.color, &l.leg, iw - 4);
+      }
       t.ctrl = lv_chart_create(o);
-      lv_obj_set_size(t.ctrl, w - 20, h - 20 - 30);
-      lv_obj_align(t.ctrl, LV_ALIGN_BOTTOM_MID, 0, 0);
+      lv_obj_set_size(t.ctrl, w - 20, max(20, h - 20 - 30 - legH));
+      lv_obj_align(t.ctrl, LV_ALIGN_TOP_MID, 0, 30);
       lv_chart_set_type(t.ctrl, LV_CHART_TYPE_LINE);
       lv_chart_set_point_count(t.ctrl, CHART_PTS);
       lv_chart_set_div_line_count(t.ctrl, 3, 0);
@@ -930,8 +1051,11 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
       lv_obj_set_style_width(t.ctrl, 0, LV_PART_INDICATOR);
       lv_obj_set_style_height(t.ctrl, 0, LV_PART_INDICATOR);
       lv_obj_remove_flag(t.ctrl, LV_OBJ_FLAG_CLICKABLE);
-      t.ser = lv_chart_add_series(t.ctrl, lv_color_hex(th.accent), LV_CHART_AXIS_PRIMARY_Y);
-      lv_chart_set_all_values(t.ctrl, t.ser, LV_CHART_POINT_NONE);
+      for (auto &l : t.lines) {
+        l.ser = lv_chart_add_series(t.ctrl, lv_color_hex(l.color), l.right ? LV_CHART_AXIS_SECONDARY_Y : LV_CHART_AXIS_PRIMARY_Y);
+        lv_chart_set_all_values(t.ctrl, l.ser, LV_CHART_POINT_NONE);
+      }
+      t.ser = t.lines[0].ser;
       break;
     }
     case T_CLOCK: {

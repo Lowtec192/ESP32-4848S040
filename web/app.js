@@ -370,10 +370,17 @@ function tileHtml(t, G) {
       break;
     }
     case 'chart': {
-      const raw = v[t.state], ch = h - 20 - 30;
-      const pts = Array.from({ length: 24 }, (_, i) => `${i / 23 * (w - 20)},${ch / 2 + Math.sin(i / 3) * ch / 5}`).join(' ');
-      inner = `<div class="th-top" style="font-size:${lbPx}px;font-weight:400"><span style="opacity:.75">${esc(t.label || '')}</span><span class="ist" style="font-size:${vpx(20)}px;font-weight:600">${raw == null ? '–' : esc(fmt(raw, t.decimals ?? 1, t.unit))}</span></div>
-        <svg class="chart" width="${w - 20}" height="${ch}" style="opacity:.55"><polyline points="${pts}" fill="none" stroke="var(--acc,#7ac143)" stroke-width="2" stroke-dasharray="4 4"/></svg>`;
+      const L = chartLines(t), multi = L.length > 1, dec = t.decimals ?? 1;
+      const perRow = Math.max(1, Math.floor((w - 20) / 120)), rows = Math.ceil(L.length / perRow), per = Math.ceil(L.length / rows);
+      const legH = multi ? rows * 20 + 4 : 0, ch = Math.max(20, h - 20 - 30 - legH);
+      const lines = L.map((l, k) => {
+        const pts = Array.from({ length: 24 }, (_, i) => `${i / 23 * (w - 20)},${ch / 2 + Math.sin(i / 3 + k * 1.3) * ch / (4 + k)}`).join(' ');
+        return `<polyline points="${pts}" fill="none" stroke="${l.color}" stroke-width="2" stroke-dasharray="4 4"/>`;
+      }).join('');
+      const raw = v[t.state];
+      inner = `<div class="th-top" style="font-size:${lbPx}px;font-weight:400"><span style="opacity:.75">${esc(t.label || '')}</span>${multi ? '' : `<span class="ist" style="font-size:${vpx(20)}px;font-weight:600">${raw == null ? '–' : esc(fmt(raw, dec, t.unit))}</span>`}</div>
+        <svg class="chart" width="${w - 20}" height="${ch}" style="opacity:.55;top:40px;bottom:auto">${lines}</svg>` +
+        (multi ? `<div class="chleg">${L.map((l, k) => `<span style="width:${100 / per}%"><i style="background:${l.color}"></i>${esc(l.name || 'Linie ' + (k + 1))} ${v[l.state] == null ? '–' : esc(fmt(v[l.state], dec, l.unit))}</span>`).join('')}</div>` : '');
       break;
     }
     case 'thermostat': {
@@ -555,10 +562,11 @@ function renderProps() {
     case 'color': h += field('state', 'Farbe (#RRGGBB, optional)', { ph: 'ID, z. B. …color' }) + field('ct', 'Farbtemperatur (optional)', { ph: 'ID, z. B. …colortemp' }) +
       `<div class="row2">${field('ctMin', 'min. K', { num: 1, ph: '2000' })}${field('ctMax', 'max. K', { num: 1, ph: '6500' })}</div>` +
       field('ctMired', 'Farbtemperatur in Mired statt Kelvin', { type: 'check' }); break;
-    case 'chart': h += field('state', 'Datenpunkt', { ph: ID }) + field('hours', 'Zeitraum', { options: { 1: '1 Stunde', 3: '3 Stunden', 6: '6 Stunden', 12: '12 Stunden', 24: '24 Stunden', 168: '7 Tage (SD-Karte empfohlen)', 720: '30 Tage (SD-Karte empfohlen)' } }) +
-      `<div class="row2">${field('unit', 'Einheit', { ph: '°C' })}${field('decimals', 'Nachkomma', { num: 1, ph: '1' })}</div>
-       <div class="row2">${field('min', 'Achse min', { num: 1, ph: 'auto' })}${field('max', 'Achse max', { num: 1, ph: 'auto' })}</div>
-       <div class="hint">Das Panel zeichnet die Werte selbst auf. Mit SD-Karte zusätzlich alle 5 Minuten über 30 Tage, auch über Neustarts hinweg. Am Panel öffnet Antippen ein großes Diagramm; zwei Finger auseinander/zusammen ändern den Zeitraum.</div>`; break;
+    case 'chart': h += chartLinesHtml(t, ID) + field('hours', 'Zeitraum', { options: { 1: '1 Stunde', 3: '3 Stunden', 6: '6 Stunden', 12: '12 Stunden', 24: '24 Stunden', 168: '7 Tage (SD-Karte empfohlen)', 720: '30 Tage (SD-Karte empfohlen)' } }) +
+      `<div class="row2">${field('decimals', 'Nachkomma', { num: 1, ph: '1' })}<span></span></div>
+       <div class="row2">${field('min', chartRight(t) ? 'Linke Skala min' : 'Achse min', { num: 1, ph: 'auto' })}${field('max', chartRight(t) ? 'Linke Skala max' : 'Achse max', { num: 1, ph: 'auto' })}</div>` +
+      (chartRight(t) ? `<div class="row2">${field('min2', 'Rechte Skala min', { num: 1, ph: 'auto' })}${field('max2', 'Rechte Skala max', { num: 1, ph: 'auto' })}</div>` : '') +
+      `<div class="hint">Das Panel zeichnet die Werte selbst auf. Mit SD-Karte zusätzlich alle 5 Minuten über 30 Tage, auch über Neustarts hinweg. Am Panel öffnet Antippen ein großes Diagramm; zwei Finger auseinander/zusammen ändern den Zeitraum.</div>`; break;
     case 'thermostat': h += field('state', 'Ist-Temperatur', { ph: ID }) + field('target', 'Soll-Temperatur', { ph: ID }) +
       `<div class="row2">${field('step', 'Schritt', { num: 1, ph: '0.5' })}${field('decimals', 'Nachkomma', { num: 1, ph: '1' })}</div>
        <div class="row2">${field('min', 'Minimum', { num: 1, ph: '5' })}${field('max', 'Maximum', { num: 1, ph: '30' })}</div>` + field('unit', 'Einheit', { ph: '°C' }) +
@@ -593,6 +601,7 @@ function renderProps() {
     inp.oninput = k === 'mode' || k === 'power' ? null : upd; inp.onchange = upd;
   });
   box.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => openPicker(t, b.dataset.pick, b.closest('label').firstChild.textContent.trim()));
+  if (t.type === 'chart') bindChartLines(box, t);
   box.querySelectorAll('[data-preset]').forEach(a => a.onclick = () => { t.modes = MODE_PRESETS[a.dataset.preset]; renderProps(); renderPreview(); setDirty(); });
   const q = s => box.querySelector(s);
   if (q('#tIcon')) q('#tIcon').onclick = () => pickIcon(n => { t.icon = n; renderProps(); renderPreview(); setDirty(); });
@@ -605,6 +614,72 @@ function renderProps() {
     for (let r = 0; r < G.rows; r++) for (let c = 0; c < G.cols; c++)
       if (fits(p.tiles, -1, c, r, t.w, t.h)) { p.tiles.push({ ...t, col: c, row: r }); S.tile = p.tiles.length - 1; renderPreview(); renderProps(); setDirty(); return; }
     alert('Kein freier Platz für eine Kopie auf dieser Seite.');
+  };
+}
+
+// ---- Verlauf: bis zu 5 Linien (die erste ist state/unit, weitere in t.lines) ----
+const LINE_COLORS = ['', '#4fc3f7', '#ffb74d', '#e57373', '#ba68c8'];
+const MAX_LINES = 5;
+function accentColor() { return (S.layout.theme && S.layout.theme.accent) || '#7ac143'; }
+function chartLines(t) {
+  // alle Linien einheitlich: {state, name, unit, color, axis}
+  const L = [{ state: t.state || '', name: t.name || '', unit: t.unit || '', color: t.lineColor || accentColor(), axis: '' }];
+  (t.lines || []).forEach((l, i) => L.push({ state: l.state || '', name: l.name || '', unit: l.unit ?? t.unit ?? '', color: l.color || LINE_COLORS[i + 1] || '#cccccc', axis: l.axis || '' }));
+  return L;
+}
+function chartRight(t) { return (t.lines || []).some(l => l.axis === 'r'); }
+function chartLinesHtml(t, ID) {
+  const extra = t.lines || [];
+  const col1 = t.lineColor || accentColor();
+  let h = `<h4 class="sub">Linien <span class="muted small">(${1 + extra.length} von ${MAX_LINES})</span></h4>
+    <div class="lineed"><div class="lhead"><span class="ldot" style="background:${col1}"></span><b>Linie 1</b><span class="muted small">linke Skala</span></div>
+    ${field('state', 'Datenpunkt', { ph: ID })}
+    <div class="row2">${field('name', 'Name', { ph: extra.length ? 'z. B. Innen' : 'wie Beschriftung' })}${field('unit', 'Einheit', { ph: '°C' })}</div>
+    <label>Farbe<div class="row"><input type="color" id="lc1" value="${col1}"><button class="small ghost" id="lc1x">Akzentfarbe</button></div></label></div>`;
+  extra.forEach((l, i) => {
+    const col = l.color || LINE_COLORS[i + 1];
+    h += `<div class="lineed" data-li="${i}"><div class="lhead"><span class="ldot" style="background:${col}"></span><b>Linie ${i + 2}</b>
+      <button type="button" class="small ghost danger" data-ldel>Entfernen</button></div>
+      <label>Datenpunkt<span class="idrow"><input data-lk="state" value="${esc(l.state || '')}" placeholder="${esc(ID)}"><button type="button" class="small ghost" data-lpick title="Datenpunkt aus ioBroker auswählen">Auswählen</button></span></label>
+      <div class="row2"><label>Name<input data-lk="name" value="${esc(l.name || '')}" placeholder="z. B. Außen"></label><label>Einheit<input data-lk="unit" value="${esc(l.unit ?? '')}" placeholder="${esc(t.unit || 'wie Linie 1')}"></label></div>
+      <div class="row2"><label>Farbe<input type="color" data-lk="color" value="${col}"></label>
+      <label>Skala<select data-lk="axis"><option value="">links</option><option value="r" ${l.axis === 'r' ? 'selected' : ''}>rechts (eigene Skala)</option></select></label></div></div>`;
+  });
+  if (1 + extra.length < MAX_LINES) h += `<button type="button" class="small ghost" id="lAdd">+ Linie hinzufügen</button>`;
+  if (extra.length) h += `<div class="hint">Gleiche Einheiten teilen sich eine Skala. Werte mit ganz anderem Bereich (z. B. % neben °C) auf die rechte Skala legen.</div>`;
+  return h;
+}
+function bindChartLines(box, t) {
+  const done = (full) => { if (full) renderProps(); renderPreview(); setDirty(); };
+  const c1 = box.querySelector('#lc1');
+  if (c1) {
+    c1.oninput = e => { t.lineColor = e.target.value; box.querySelector('.lineed .ldot').style.background = e.target.value; done(); };
+    box.querySelector('#lc1x').onclick = () => { delete t.lineColor; done(true); };
+  }
+  box.querySelectorAll('.lineed[data-li]').forEach(el => {
+    const i = +el.dataset.li, l = t.lines[i];
+    el.querySelectorAll('[data-lk]').forEach(inp => {
+      const k = inp.dataset.lk;
+      const upd = () => {
+        const v = inp.value;
+        if (v === '' && k !== 'unit') delete l[k]; else l[k] = v;
+        if (k === 'unit' && v === '') delete l.unit;
+        if (k === 'color') el.querySelector('.ldot').style.background = v;
+        done(k === 'axis');
+      };
+      inp.oninput = k === 'axis' ? null : upd; inp.onchange = upd;
+    });
+    el.querySelector('[data-ldel]').onclick = () => { t.lines.splice(i, 1); if (!t.lines.length) { delete t.lines; delete t.min2; delete t.max2; } done(true); };
+    el.querySelector('[data-lpick]').onclick = () => openPicker(t, 'state', `Linie ${i + 2}`, l);
+  });
+  const add = box.querySelector('#lAdd');
+  if (add) add.onclick = () => {
+    t.lines = t.lines || [];
+    if (1 + t.lines.length >= MAX_LINES) return;
+    t.lines.push({ state: '' });
+    done(true);
+    const last = box.querySelectorAll('.lineed[data-li] [data-lk="state"]');
+    if (last.length) last[last.length - 1].focus();
   };
 }
 
@@ -629,12 +704,12 @@ function fitOf(d, ex) {
   if (ex.type && d.type && d.type !== 'mixed' && d.type !== ex.type) return { ok: false, why: `${TYPE_DE[d.type] || d.type}, erwartet ${TYPE_DE[ex.type]}` };
   return { ok: true };
 }
-function openPicker(tile, key, label) {
-  P.tile = tile; P.key = key; P.ex = expectFor(tile.type, key); P.sel = -1; P.list = [];
+function openPicker(tile, key, label, line) {
+  P.tile = tile; P.key = key; P.line = line || null; P.ex = expectFor(tile.type, key); P.sel = -1; P.list = [];
   const exTxt = [P.ex.type ? TYPE_DE[P.ex.type] : 'beliebiger Typ', P.ex.write ? 'beschreibbar' : ''].filter(Boolean).join(', ');
   $('#dpSub').innerHTML = `Kachel „${esc(tile.label || TYPES[tile.type] || tile.type)}“ · Feld <b>${esc(label)}</b> · erwartet: ${esc(exTxt)}`;
   // Vorschlag für die Suche: aktuelle ID, sonst die Beschriftung der Kachel
-  $('#dpQ').value = tile[key] || (tile.label || '').toLowerCase();
+  $('#dpQ').value = (P.line ? P.line.state : tile[key]) || (P.line ? P.line.name || '' : tile.label || '').toLowerCase();
   $('#dpFit').classList.toggle('on', P.fit);
   $('#dpPick').classList.remove('hidden');
   $('#dpQ').focus(); $('#dpQ').select();
@@ -657,7 +732,7 @@ function pickerResult(m) {
   const fillSel = (el, vals, first) => { const cur = el.value; el.innerHTML = `<option value="">${first}</option>` + (vals || []).map(v => `<option ${v === cur ? 'selected' : ''}>${esc(v)}</option>`).join(''); };
   if (m.rooms) fillSel($('#dpRoom'), m.rooms, 'Alle Räume');
   if (m.adapters) fillSel($('#dpAdapter'), m.adapters, 'Alle Adapter');
-  const cur = P.tile[P.key];
+  const cur = P.line ? P.line.state : P.tile[P.key];
   P.sel = P.list.findIndex(d => d.id === cur);
   if (P.sel < 0 && P.list.length === 1) P.sel = 0;
   pickerDraw();
@@ -691,6 +766,15 @@ function fmtVal(d) {
 function pickerApply() {
   const d = P.list[P.sel]; if (!d) return;
   const t = P.tile;
+  if (P.line) {   // weitere Linie im Verlauf
+    const l = P.line;
+    l.state = d.id;
+    if (d.unit && l.unit === undefined && d.unit !== (t.unit || '')) l.unit = d.unit;
+    if (!l.name && (d.name || d.chan)) l.name = d.name || d.chan;
+    $('#dpPick').classList.add('hidden');
+    renderProps(); renderPreview(); setDirty();
+    return;
+  }
   t[P.key] = d.id;
   if (['state', 'target'].includes(P.key)) {
     if (d.unit && !t.unit && ['value', 'slider', 'thermostat', 'chart'].includes(t.type)) t.unit = d.unit;

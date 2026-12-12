@@ -9,7 +9,7 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/ioBroker.esp32-4848s040](https
 ## Funktionen
 
 - Kachel-Seiten im Raster (2–6 Spalten/Zeilen), Wechsel per Wischen in der richtigen Richtung
-- Kacheltypen: **Wert**, **Schalter**, **Taster** (mit Rückmeldung), **Szene** (mehrere Datenpunkte auf einmal), **Schieberegler/Dimmer**, **Rollladen** (Auf/Stopp/Ab, Position), **Farbe/Farbtemperatur** (Farbwahl-Fenster), **Thermostat** (Ist/Soll mit − / +, optional Ein/Aus und Betriebsart im Fenster), **Verlauf** (Diagramm 1–24 h, im Panel aufgezeichnet), **Uhr**, **Text**
+- Kacheltypen: **Wert**, **Schalter**, **Taster** (mit Rückmeldung), **Szene** (mehrere Datenpunkte auf einmal), **Schieberegler/Dimmer**, **Rollladen** (Auf/Stopp/Ab, Position), **Farbe/Farbtemperatur** (Farbwahl-Fenster), **Thermostat** (Ist/Soll mit − / +, optional Ein/Aus und Betriebsart im Fenster), **Verlauf** (Diagramm mit bis zu 5 Linien, im Panel aufgezeichnet), **Uhr**, **Text**
 - Je Kachel: Schriftgröße für Beschriftung und Wert, Hintergrundfarbe, Rückfrage vor dem Auslösen, zweite Aktion bei langem Drücken
 - Helles oder dunkles Design, Akzentfarbe, Hintergrundbild mit halbtransparenten Kacheln
 - 126 Material-Design-Icons plus eigene Icons (PNG/SVG hochladen), Schrift Source Sans 3 mit Umlauten
@@ -21,7 +21,7 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/ioBroker.esp32-4848s040](https
 - **Update von der SD-Karte** ohne Internet, Hinweis im Schnellmenü
 - **wifi.txt** im Hauptordner der Karte richtet das WLAN ohne Einrichtungsmodus ein
 - **Diashow** als Bildschirmschoner (JPEG aus `/wandpanel/diashow`, optional mit Uhr und Wert), Bilder werden beim Hochladen im Browser auf 480×480 verkleinert
-- Verlaufsdiagramme bis 30 Tage, mit SD-Karte zusätzlich fein (alle 5 Minuten, 30 Tage) und über Neustarts hinweg; Antippen öffnet ein großes Diagramm mit Zeitraum-Wahl, Min/Max/Ø und Wert je Punkt, zwei Finger auseinander/zusammen zoomen
+- Verlaufsdiagramme bis 30 Tage mit bis zu 5 Linien je Kachel (Legende mit aktuellen Werten, optional eine eigene rechte Skala), mit SD-Karte zusätzlich fein (alle 5 Minuten, 30 Tage) und über Neustarts hinweg; Antippen öffnet ein großes Diagramm mit Zeitraum-Wahl, Min/Max/Ø und Wert je Punkt, zwei Finger auseinander/zusammen zoomen
 - **Datenpunkt-Auswahl** im Designer: durchsucht den ioBroker-Objektbaum über den Adapter (ab Adapter 0.2.0)
 - **Patsch-Geste**: flache Hand aufs Display löst eine einstellbare Aktion aus und wird an ioBroker gemeldet; Touch-Test im Web-UI zeigt live, was der Touch-Chip meldet
 - **Matrix-Regen** („digitaler Regen“) über den ganzen Bildschirm in voller Farbe, mit halbbreiten Katakana wie im Film, Leuchten am Tropfenkopf und optionalem Text, der sich beim Durchregnen aufbaut; läuft synchron mit Bedienteil, Statusdisplays und ioBroker-Adapter (UDP, [docs/matrix-sync.md](docs/matrix-sync.md)). Start im Schnellmenü, in der Übersicht des Web-UI oder als Bildschirmschoner (nur hier oder auf allen Geräten); eine Berührung beendet ihn am Panel
@@ -208,7 +208,7 @@ Werte werden immer als Text übertragen. Den Typ (Zahl/Bool) wandelt der Adapter
 | `shutter` | `state` (Position), `target` (Sollposition), `up`/`down`/`stop` + `upValue`/`downValue`/`stopValue`, `invert` |
 | `color` | `state` (`#RRGGBB`), `ct` (Farbtemperatur), `ctMin`, `ctMax`, `ctMired` |
 | `thermostat` | `state` (Ist), `target` (Soll), `step`, `min`, `max`, `decimals`, `unit`, optional `power` (Ein/Aus) mit `powerOn`/`powerOff`, `mode` (Betriebsart) mit `modes` („OFF=Aus;HEAT=Heizen;AUTO=Auto“); Antippen öffnet ein Fenster mit allen Bedienelementen |
-| `chart` | `state`, `hours` (1/3/6/12/24/168/720), `unit`, `decimals`, `min`, `max` |
+| `chart` | `state`, `hours` (1/3/6/12/24/168/720), `unit`, `decimals`, `min`, `max`; Linie 1: `name`, `lineColor`; weitere Linien in `lines` (bis 4): `[{"state","name","unit","color":"#4fc3f7","axis":"r"}]`, `axis` `r` = rechte Skala mit `min2`/`max2` |
 | `clock` | `bg` |
 | `text` | `text`, `bg` |
 

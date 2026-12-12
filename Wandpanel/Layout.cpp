@@ -97,6 +97,10 @@ static bool validate(JsonDocument &d, String &err) {
       w = constrain(w, 1, cols - c);
       h = constrain(h, 1, rows - r);
       t["col"] = c; t["row"] = r; t["w"] = w; t["h"] = h;
+      if (t["lines"].is<JsonArray>()) {   // Verlauf: höchstens 4 weitere Linien
+        JsonArray l = t["lines"];
+        while (l.size() > 4) l.remove(4);
+      }
     }
   }
   return true;
@@ -163,15 +167,26 @@ std::vector<String> ids() {
   std::set<String> s;
   for (JsonObject p : layoutDoc["pages"].as<JsonArray>())
     for (JsonObject t : p["tiles"].as<JsonArray>())
+    {
       for (const char *k : {"state", "target", "fb", "ct", "mode", "power"}) {
         const char *v = t[k];
         if (v && *v && strncmp(v, "relay:", 6) != 0) s.insert(String(v));
       }
-  for (JsonObject t : layoutDoc["quick"]["tiles"].as<JsonArray>())
+      for (JsonObject l : t["lines"].as<JsonArray>()) {   // weitere Linien im Verlauf
+        const char *v = l["state"];
+        if (v && *v) s.insert(String(v));
+      }
+    }
+  for (JsonObject t : layoutDoc["quick"]["tiles"].as<JsonArray>()) {
     for (const char *k : {"state", "target", "fb", "ct", "mode", "power"}) {
       const char *v = t[k];
       if (v && *v && strncmp(v, "relay:", 6) != 0) s.insert(String(v));
     }
+    for (JsonObject l : t["lines"].as<JsonArray>()) {
+      const char *v = l["state"];
+      if (v && *v) s.insert(String(v));
+    }
+  }
   const char *sv = layoutDoc["saver"]["state"];
   if (sv && *sv) s.insert(String(sv));
   return std::vector<String>(s.begin(), s.end());
