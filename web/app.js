@@ -342,12 +342,13 @@ function tileHtml(t, G) {
       const raw = v[t.state], on = t.onValue ? raw === t.onValue : isTrue(raw);
       if (on) cls += ' on';
       const st = raw == null ? '–' : t.map ? fmt(raw, -1, '', t.map) : on ? 'An' : 'Aus';
-      inner = `<div class="ic">${ico(t.icon)}</div><div class="st" style="font-size:${vpx(16)}px">${esc(st)}</div>${label}`;
+      inner = `<div class="ic">${ico(t.iconOff && !on ? t.iconOff : t.icon)}</div><div class="st" style="font-size:${vpx(16)}px">${esc(st)}</div>${label}`;
       break;
     }
     case 'button': case 'scene': {
-      if (t.fb) { const raw = v[t.fb]; if (t.fbValue ? raw === t.fbValue : isTrue(raw)) cls += ' on'; }
-      inner = `<div class="ic">${ico(t.icon)}</div>${label}`;
+      let on = false;
+      if (t.fb) { const raw = v[t.fb]; on = t.fbValue ? raw === t.fbValue : isTrue(raw); if (on) cls += ' on'; }
+      inner = `<div class="ic">${ico(t.iconOff && t.fb && !on ? t.iconOff : t.icon)}</div>${label}`;
       break;
     }
     case 'slider': {
@@ -546,7 +547,10 @@ function renderProps() {
   const ID = 'ioBroker-ID, z. B. 0_userdata.0.licht';
   let h = `<h3>Kachel</h3>${field('type', 'Typ', { options: TYPES })}`;
   if (t.type !== 'text') h += field('label', t.type === 'clock' ? 'Beschriftung (nicht angezeigt)' : 'Beschriftung');
-  if (!['clock', 'text', 'chart'].includes(t.type)) h += `<label>Icon</label><div class="icsel">${ico(t.icon)}<button class="small ghost" id="tIcon">${esc(t.icon || 'wählen')}</button><button class="small ghost" id="tIconX">kein</button></div>`;
+  const twoIcons = t.type === 'switch' || t.type === 'button' || t.type === 'scene';
+  if (!['clock', 'text', 'chart'].includes(t.type)) h += `<label>${twoIcons && t.iconOff ? 'Icon bei „an“' : 'Icon'}</label><div class="icsel">${ico(t.icon)}<button class="small ghost" id="tIcon">${esc(t.icon || 'wählen')}</button><button class="small ghost" id="tIconX">kein</button></div>`;
+  if (twoIcons) h += `<label>Icon bei „aus“ <span class="muted small">(optional)</span></label><div class="icsel">${t.iconOff ? ico(t.iconOff) : ''}<button class="small ghost" id="tIconOff">${esc(t.iconOff || 'wählen')}</button>${t.iconOff ? '<button class="small ghost" id="tIconOffX">entfernen</button>' : ''}</div>` +
+    (t.type !== 'switch' ? '<div class="hint">Nur mit Rückmeldung (Datenpunkt unten), sonst gibt es keinen Zustand.</div>' : '');
   switch (t.type) {
     case 'value': h += field('state', 'Datenpunkt', { ph: ID }) + `<div class="row2">${field('unit', 'Einheit', { ph: '°C, %, W' })}${field('decimals', 'Nachkomma', { num: 1, ph: 'wie geliefert' })}</div>` +
       field('map', 'Textzuordnung', { ph: 'true=Offen;false=Zu', hint: 'Optional: Werte durch Texte ersetzen, Paare mit ; trennen' }); break;
@@ -610,6 +614,8 @@ function renderProps() {
   const q = s => box.querySelector(s);
   if (q('#tIcon')) q('#tIcon').onclick = () => pickIcon(n => { t.icon = n; renderProps(); renderPreview(); setDirty(); });
   if (q('#tIconX')) q('#tIconX').onclick = () => { delete t.icon; renderProps(); renderPreview(); setDirty(); };
+  if (q('#tIconOff')) q('#tIconOff').onclick = () => pickIcon(n => { t.iconOff = n; renderProps(); renderPreview(); setDirty(); });
+  if (q('#tIconOffX')) q('#tIconOffX').onclick = () => { delete t.iconOff; renderProps(); renderPreview(); setDirty(); };
   if (q('#tColor')) { q('#tColor').oninput = e => { t.color = e.target.value; renderPreview(); setDirty(); }; q('#tColorX').onclick = () => { delete t.color; renderProps(); renderPreview(); setDirty(); }; }
   q('#tDel').onclick = () => { p.tiles.splice(S.tile, 1); S.tile = -1; renderPreview(); renderProps(); setDirty(); };
   q('#tDesel').onclick = () => { S.tile = -1; renderPreview(); renderProps(); };

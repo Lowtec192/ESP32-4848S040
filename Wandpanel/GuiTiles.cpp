@@ -140,6 +140,13 @@ static const lv_font_t *valueFont(JsonObject c, const String &txt, bool numeric,
 static void setChecked(Tile &t, bool on) {
   if (on) lv_obj_add_state(t.obj, LV_STATE_CHECKED); else lv_obj_remove_state(t.obj, LV_STATE_CHECKED);
   setIconColor(t.icon, on ? th.onText : th.text);
+  if (t.iconOff) {   // eigenes Icon je Zustand: „an“ = icon, „aus“ = iconOff
+    setIconColor(t.iconOff, th.text);
+    if (t.icon) {
+      if (on) lv_obj_remove_flag(t.icon, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(t.icon, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (on) lv_obj_add_flag(t.iconOff, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(t.iconOff, LV_OBJ_FLAG_HIDDEN);
+  }
 }
 
 // ---------------- Verlaufsdiagramme ----------------
@@ -855,6 +862,18 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
   if (std) {
     t.icon = mkIcon(o, icon, !(t.type == T_VALUE && !big));
     lv_obj_align(t.icon, LV_ALIGN_TOP_LEFT, 0, 0);
+    // zweites Icon für den Zustand „aus“ (nur wo es einen Zustand gibt)
+    const char *iconOff = c["iconOff"] | "";
+    bool hasState = t.type == T_SWITCH || ((t.type == T_BUTTON || t.type == T_SCENE) && t.fb.length());
+    if (*iconOff && hasState) {
+      t.iconOff = mkIcon(o, iconOff, true);
+      lv_obj_align(t.iconOff, LV_ALIGN_TOP_LEFT, 0, 0);
+      lv_obj_add_flag(t.icon, LV_OBJ_FLAG_HIDDEN);   // bis ein Wert da ist: „aus“
+      if (!icon || !*icon) {                          // ohne Icon für „an“: dort nichts zeigen
+        lv_obj_delete(t.icon);
+        t.icon = nullptr;
+      }
+    }
     t.label = mkLabel(o, labelFont(c, &font_text_16), label);
     lv_obj_set_width(t.label, w - 20);
     lv_label_set_long_mode(t.label, LV_LABEL_LONG_MODE_DOTS);

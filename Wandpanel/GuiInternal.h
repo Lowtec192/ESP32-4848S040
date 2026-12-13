@@ -42,6 +42,7 @@ struct Tile {
   TileType type;
   JsonObject cfg;
   lv_obj_t *obj = nullptr, *icon = nullptr, *label = nullptr, *value = nullptr, *sub = nullptr;
+  lv_obj_t *iconOff = nullptr;         // eigenes Icon für „aus“ (Schalter, Taster mit Rückmeldung)
   lv_obj_t *ctrl = nullptr;            // Regler, Balken, Diagramm oder Farbfeld
   lv_chart_series_t *ser = nullptr;
   String state, target, fb, ct;

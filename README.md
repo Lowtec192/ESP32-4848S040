@@ -201,9 +201,9 @@ Werte werden immer als Text übertragen. Den Typ (Zahl/Bool) wandelt der Adapter
 | Typ | Felder |
 |---|---|
 | `value` | `state`, `unit`, `decimals`, `map` („true=Offen;false=Zu“) |
-| `switch` | `state`, `onValue`, `offValue`, `map` |
-| `button` | `state`, `value`, `fb`, `fbValue` |
-| `scene` | `actions` (je Zeile `ID=Wert`, `page=2`), `fb`, `fbValue` |
+| `switch` | `state`, `onValue`, `offValue`, `map`, `iconOff` (eigenes Icon bei „aus“, `icon` gilt dann für „an“) |
+| `button` | `state`, `value`, `fb`, `fbValue`, `iconOff` (mit `fb`: Icon bei „aus“) |
+| `scene` | `actions` (je Zeile `ID=Wert`, `page=2`), `fb`, `fbValue`, `iconOff` (mit `fb`: Icon bei „aus“) |
 | `slider` | `state`, `min`, `max`, `step`, `unit`, `decimals` |
 | `shutter` | `state` (Position), `target` (Sollposition), `up`/`down`/`stop` + `upValue`/`downValue`/`stopValue`, `invert` |
 | `color` | `state` (`#RRGGBB`), `ct` (Farbtemperatur), `ctMin`, `ctMax`, `ctMired` |
