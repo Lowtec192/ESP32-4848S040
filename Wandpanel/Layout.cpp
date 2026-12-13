@@ -52,7 +52,7 @@ static const char DEFAULT_LAYOUT[] PROGMEM = R"JSON({
 ]})JSON";
 
 static const char *TYPES[] = {"value", "switch", "button", "thermostat", "clock", "text",
-                              "slider", "shutter", "color", "chart", "scene"};
+                              "slider", "shutter", "color", "wheel", "chart", "scene"};
 
 static bool knownType(const char *t) {
   if (!t) return false;
