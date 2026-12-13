@@ -141,18 +141,19 @@ static const lv_font_t *valueFont(JsonObject c, const String &txt, bool numeric,
 // Farbton rundherum (Rot oben, im Uhrzeigersinn), Sättigung nach außen, Mitte weiß.
 // Das Bild wird je Durchmesser einmal im PSRAM erzeugt (ARGB8888, Rand geglättet).
 struct WheelImg { int d; uint32_t *px; lv_image_dsc_t dsc; };
-static WheelImg wheels[4];
+static WheelImg wheels[8];
 
-static const lv_image_dsc_t *wheelImage(int d) {
+const lv_image_dsc_t *wheelImage(int d) {
   for (auto &w : wheels)
     if (w.px && w.d == d) return &w.dsc;
   WheelImg *slot = nullptr;
   for (auto &w : wheels)
     if (!w.px) { slot = &w; break; }
-  if (!slot) {   // alle belegt: ältesten ersetzen
-    slot = &wheels[0];
-    heap_caps_free(slot->px);
-    slot->px = nullptr;
+  if (!slot) {   // alle belegt (sehr viele Größen): nächstgrößten nehmen, Bilder sind evtl. noch in Gebrauch
+    WheelImg *best = &wheels[0];
+    for (auto &w : wheels)
+      if (abs(w.d - d) < abs(best->d - d)) best = &w;
+    return &best->dsc;
   }
   uint32_t *px = (uint32_t *)heap_caps_malloc((size_t)d * d * 4, MALLOC_CAP_SPIRAM);
   if (!px) return nullptr;
@@ -188,18 +189,67 @@ static void wheelBriLabel(Tile &t, double v) {
   lv_label_set_text_fmt(t.value, "%d %%", constrain(pct, 0, 100));
 }
 
-// Markierung auf Farbton/Sättigung setzen
-static void wheelMark(Tile &t, float h, float s) {
-  if (!t.ctrl || !t.sub) return;
+// Markierung (mark) auf dem Kreis (img) zu Farbton/Sättigung setzen
+void wheelPlace(lv_obj_t *img, lv_obj_t *mark, float h, float s) {
+  if (!img || !mark) return;
   // Werte aus den gesetzten Stilen (gelten schon vor dem ersten Layout-Durchlauf)
-  int d = lv_obj_get_style_width(t.ctrl, LV_PART_MAIN);
+  int d = lv_obj_get_style_width(img, LV_PART_MAIN);
   float R = d / 2.0f - 1, rad = h / 57.29578f;
-  int mx = lv_obj_get_style_x(t.ctrl, LV_PART_MAIN) + d / 2 + (int)lroundf(sinf(rad) * s * R);
-  int my = lv_obj_get_style_y(t.ctrl, LV_PART_MAIN) + d / 2 - (int)lroundf(cosf(rad) * s * R);
-  int ms = lv_obj_get_style_width(t.sub, LV_PART_MAIN);
-  lv_obj_set_pos(t.sub, mx - ms / 2, my - ms / 2);
-  lv_obj_set_style_bg_color(t.sub, lv_color_hex(hsv2rgb(h >= 360 ? 0 : h, s, 1)), 0);
+  int mx = lv_obj_get_style_x(img, LV_PART_MAIN) + d / 2 + (int)lroundf(sinf(rad) * s * R);
+  int my = lv_obj_get_style_y(img, LV_PART_MAIN) + d / 2 - (int)lroundf(cosf(rad) * s * R);
+  int ms = lv_obj_get_style_width(mark, LV_PART_MAIN);
+  lv_obj_set_pos(mark, mx - ms / 2, my - ms / 2);
+  lv_obj_set_style_bg_color(mark, lv_color_hex(hsv2rgb(h >= 360 ? 0 : h, s, 1)), 0);
 }
+
+// Berührpunkt auf dem Kreis -> Farbton/Sättigung
+void wheelHit(lv_obj_t *img, float &h, float &s) {
+  lv_point_t p;
+  lv_indev_get_point(lv_indev_active(), &p);
+  lv_area_t a;
+  lv_obj_get_coords(img, &a);
+  int d = lv_area_get_width(&a);
+  float R = d / 2.0f - 1, dx = p.x - (a.x1 + d / 2.0f), dy = p.y - (a.y1 + d / 2.0f);
+  float r = sqrtf(dx * dx + dy * dy);
+  h = atan2f(dx, -dy) * 57.29578f;
+  if (h < 0) h += 360;
+  s = r >= R ? 1 : r / R;
+}
+
+// Farbe senden: beim Ziehen höchstens alle 300 ms, mit force immer
+void wheelSend(const String &id, float h, float s, bool force) {
+  static uint32_t lastSend = 0;
+  if (!force && millis() - lastSend < 300) return;
+  lastSend = millis();
+  char hex[8];
+  snprintf(hex, sizeof(hex), "#%06lx", (unsigned long)hsv2rgb(h >= 360 ? 0 : h, s, 1));
+  emitSet(id, hex);
+}
+
+// Markierung erzeugen (weißer Ring mit Schatten, Füllung = gewählte Farbe)
+lv_obj_t *wheelMarker(lv_obj_t *parent, int size) {
+  lv_obj_t *m = lv_obj_create(parent);
+  lv_obj_remove_style_all(m);
+  lv_obj_set_size(m, size, size);
+  lv_obj_set_style_radius(m, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_opa(m, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(m, lv_color_hex(0xffffff), 0);
+  lv_obj_set_style_border_width(m, 3, 0);
+  lv_obj_set_style_border_color(m, lv_color_hex(0xffffff), 0);
+  lv_obj_set_style_shadow_width(m, 8, 0);
+  lv_obj_set_style_shadow_opa(m, 140, 0);
+  lv_obj_remove_flag(m, LV_OBJ_FLAG_CLICKABLE);
+  return m;
+}
+
+bool wheelIsOn(Tile &t) {
+  if (!t.power.length()) return true;
+  String raw = Values::get(t.power, "");
+  const char *onV = t.cfg["powerOn"] | "";
+  return *onV ? raw == onV : Values::isTrue(raw);
+}
+
+static void wheelMark(Tile &t, float h, float s) { wheelPlace(t.ctrl, t.sub, h, s); }
 
 static void wheelShow(Tile &t, uint32_t rgb) {
   float h, s;
@@ -633,6 +683,15 @@ void refreshTile(Tile &t) {
       break;
     }
     case T_WHEEL: {
+      if (t.power.length()) {   // aus: Kreis blass, Ein/Aus-Knopf zeigt den Zustand
+        bool on = wheelIsOn(t);
+        lv_obj_set_style_opa(t.ctrl, on ? LV_OPA_COVER : 90, 0);
+        lv_obj_set_style_opa(t.sub, on ? LV_OPA_COVER : 90, 0);
+        if (t.icon) {
+          lv_obj_set_style_bg_color(t.icon, lv_color_hex(on ? th.accent : th.btn), 0);
+          lv_obj_set_style_text_color(lv_obj_get_child(t.icon, 0), lv_color_hex(on ? th.onText : th.text), 0);
+        }
+      }
       if (t.dragging) break;
       String col = Values::get(t.state, "");
       const char *hx = col.c_str();
@@ -747,6 +806,7 @@ static void primaryAction(size_t i) {
     case T_BUTTON: emitSet(t.state, String(c["value"] | "true")); break;
     case T_SCENE: runActions(c["actions"]); break;
     case T_COLOR: openColorPicker(i); return;
+    case T_WHEEL: openWheelPicker(i); return;
     case T_SHUTTER: if (t.target.length()) openPositionPicker(i); return;
     case T_THERMO: openThermoPicker(i); return;
     case T_CHART: openChartPicker(i); return;
@@ -817,29 +877,28 @@ static void wheelEvent(lv_event_t *e) {
   if (i >= tiles.size()) return;
   Tile &t = tiles[i];
   lv_event_code_t code = lv_event_get_code(e);
-  lv_point_t p;
-  lv_indev_get_point(lv_indev_active(), &p);
-  lv_area_t a;
-  lv_obj_get_coords(t.ctrl, &a);
-  int d = lv_area_get_width(&a);
-  float R = d / 2.0f - 1, dx = p.x - (a.x1 + d / 2.0f), dy = p.y - (a.y1 + d / 2.0f);
-  float r = sqrtf(dx * dx + dy * dy), h = atan2f(dx, -dy) * 57.29578f;
-  if (h < 0) h += 360;
-  float s = r >= R ? 1 : r / R;
+  float h, sat;
+  wheelHit(t.ctrl, h, sat);
   if (code == LV_EVENT_PRESSED) t.dragging = true;
-  wheelMark(t, h, s);
-  static uint32_t lastSend = 0;
+  wheelMark(t, h, sat);
   bool end = code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST;
-  if (end || millis() - lastSend > 300) {
-    lastSend = millis();
-    char hex[8];
-    snprintf(hex, sizeof(hex), "#%06lx", (unsigned long)hsv2rgb(h >= 360 ? 0 : h, s, 1));
-    emitSet(t.state, hex);
-  }
+  wheelSend(t.state, h, sat, end);
   if (end) {
     t.dragging = false;
     feedback();
   }
+}
+
+// Ein/Aus (Datenpunkt "power", Werte powerOn/powerOff wie beim Thermostat)
+void wheelPower(Tile &t, bool on) {
+  feedback();
+  emitSet(t.power, on ? String(t.cfg["powerOn"] | "true") : String(t.cfg["powerOff"] | "false"));
+}
+
+static void wheelPowerBtn(lv_event_t *e) {
+  size_t i = (size_t)lv_event_get_user_data(e);
+  if (i >= tiles.size()) return;
+  wheelPower(tiles[i], !wheelIsOn(tiles[i]));
 }
 
 static void wheelBriEvent(lv_event_t *e) {
@@ -975,7 +1034,8 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
   const char *label = c["label"] | "";
   if (c["color"].is<const char *>()) lv_obj_set_style_bg_color(o, lv_color_hex(parseColor(c["color"], th.tile)), 0);
 
-  bool primary = t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE || t.type == T_COLOR ||
+  bool wheelPopup = t.type == T_WHEEL && ((c["popup"] | false) || t.w < 2 || t.h < 2);
+  bool primary = wheelPopup || t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE || t.type == T_COLOR ||
                  (t.type == T_SHUTTER && t.target.length()) || t.type == T_THERMO || t.type == T_CHART;
   bool longAct = c["longAction"].is<const char *>() && strlen(c["longAction"]);
   if (primary || longAct) {
@@ -984,7 +1044,7 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
     lv_obj_add_event_cb(o, tileEvent, LV_EVENT_LONG_PRESSED, (void *)idx);
   }
   if (t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE || t.type == T_COLOR || t.type == T_THERMO ||
-      t.type == T_CHART)
+      t.type == T_CHART || wheelPopup)
     lv_obj_add_style(o, &stTilePr, LV_STATE_PRESSED);
 
   // Standard-Aufbau: Icon oben links, Beschriftung unten links
@@ -1069,14 +1129,17 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
       break;
     }
     case T_WHEEL: {
-      // Beschriftung oben links, Helligkeit (optional, Datenpunkt "target") als senkrechter Regler rechts
+      // Kleine Kacheln (oder "popup") zeigen den Kreis nur an, Antippen öffnet ein Fenster mit großem Kreis.
+      // Große Kacheln: direkt auf dem Kreis wählen, Helligkeit ("target") rechts, Ein/Aus ("power") oben rechts.
+      bool popup = (c["popup"] | false) || t.w < 2 || t.h < 2;
+      bool bri = t.target.length() > 0 && !popup;
+      bool pwr = t.power.length() > 0 && !popup;
       t.label = mkLabel(o, labelFont(c, &font_text_16), label);
       lv_obj_set_style_text_opa(t.label, 190, 0);
       lv_obj_align(t.label, LV_ALIGN_TOP_LEFT, 0, 0);
-      bool bri = t.target.length() > 0;
-      int cw = w - 20, ch = h - 20, top = *label ? 24 : 0;
+      int cw = w - 20, ch = h - 20, top = (*label || pwr) ? (pwr ? 36 : 24) : 0;
       int d = min(cw - (bri ? 44 : 0), ch - top);
-      if (d < 40) d = 40;
+      if (d < 30) d = 30;
       d &= ~1;
       t.ctrl = lv_image_create(o);
       const lv_image_dsc_t *img = wheelImage(d);
@@ -1085,30 +1148,27 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
       int wx = bri ? (cw - 44 - d) / 2 : (cw - d) / 2;
       int wy = top + (ch - top - d) / 2;
       lv_obj_set_pos(t.ctrl, wx, wy);
-      lv_obj_add_flag(t.ctrl, LV_OBJ_FLAG_CLICKABLE);
-      lv_obj_add_flag(t.ctrl, LV_OBJ_FLAG_PRESS_LOCK);
-      lv_obj_remove_flag(t.ctrl, LV_OBJ_FLAG_GESTURE_BUBBLE);
-      noScrollChain(t.ctrl);
-      lv_obj_set_ext_click_area(t.ctrl, 8);
-      for (lv_event_code_t ev : {LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST})
-        lv_obj_add_event_cb(t.ctrl, wheelEvent, ev, (void *)idx);
-      // Markierung der aktuellen Farbe
-      int ms = d >= 120 ? 22 : 16;
-      t.sub = lv_obj_create(o);
-      lv_obj_remove_style_all(t.sub);
-      lv_obj_set_size(t.sub, ms, ms);
-      lv_obj_set_style_radius(t.sub, LV_RADIUS_CIRCLE, 0);
-      lv_obj_set_style_bg_opa(t.sub, LV_OPA_COVER, 0);
-      lv_obj_set_style_bg_color(t.sub, lv_color_hex(0xffffff), 0);
-      lv_obj_set_style_border_width(t.sub, 3, 0);
-      lv_obj_set_style_border_color(t.sub, lv_color_hex(0xffffff), 0);
-      lv_obj_set_style_shadow_width(t.sub, 8, 0);
-      lv_obj_set_style_shadow_opa(t.sub, 140, 0);
-      lv_obj_remove_flag(t.sub, LV_OBJ_FLAG_CLICKABLE);
+      if (!popup) {
+        lv_obj_add_flag(t.ctrl, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_flag(t.ctrl, LV_OBJ_FLAG_PRESS_LOCK);
+        noScrollChain(t.ctrl);
+        lv_obj_set_ext_click_area(t.ctrl, 8);
+        for (lv_event_code_t ev : {LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST})
+          lv_obj_add_event_cb(t.ctrl, wheelEvent, ev, (void *)idx);
+      } else {
+        lv_obj_remove_flag(t.ctrl, LV_OBJ_FLAG_CLICKABLE);
+      }
+      t.sub = wheelMarker(o, d >= 120 ? 22 : d >= 60 ? 16 : 12);
       wheelMark(t, 0, 0);
       t.value = mkLabel(o, &font_text_16, "");
       lv_obj_set_style_text_opa(t.value, 170, 0);
-      lv_obj_align(t.value, LV_ALIGN_TOP_RIGHT, 0, 0);
+      lv_obj_align(t.value, LV_ALIGN_TOP_RIGHT, pwr ? -50 : 0, pwr ? 6 : 0);
+      if (popup) lv_obj_add_flag(t.value, LV_OBJ_FLAG_HIDDEN);
+      if (pwr) {
+        t.icon = mkSmallBtn(o, "power", wheelPowerBtn, idx);   // t.icon = Ein/Aus-Knopf
+        lv_obj_set_size(t.icon, 44, 32);
+        lv_obj_align(t.icon, LV_ALIGN_TOP_RIGHT, 0, 0);
+      }
       if (bri) {
         t.extra = lv_slider_create(o);
         lv_slider_set_range(t.extra, c["min"] | 0, c["max"] | 100);
@@ -1124,7 +1184,6 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
         lv_obj_set_style_pad_all(t.extra, 5, LV_PART_KNOB);
         lv_obj_set_style_shadow_width(t.extra, 6, LV_PART_KNOB);
         lv_obj_set_style_shadow_opa(t.extra, 80, LV_PART_KNOB);
-        lv_obj_remove_flag(t.extra, LV_OBJ_FLAG_GESTURE_BUBBLE);
         noScrollChain(t.extra);
         for (lv_event_code_t ev : {LV_EVENT_PRESSED, LV_EVENT_VALUE_CHANGED, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST})
           lv_obj_add_event_cb(t.extra, wheelBriEvent, ev, (void *)idx);

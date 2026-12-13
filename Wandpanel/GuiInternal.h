@@ -67,6 +67,15 @@ uint32_t parseColor(const char *s, uint32_t def);
 String numToSend(double d);
 void emitSet(const String &id, const String &val);
 uint32_t hsv2rgb(float h, float s, float v);
+// Farbkreis (GuiTiles.cpp), auch für das Fenster
+const lv_image_dsc_t *wheelImage(int d);
+void wheelPlace(lv_obj_t *img, lv_obj_t *mark, float h, float s);
+void wheelHit(lv_obj_t *img, float &h, float &s);
+void wheelSend(const String &id, float h, float s, bool force);
+lv_obj_t *wheelMarker(lv_obj_t *parent, int size);
+bool wheelIsOn(Tile &t);
+void wheelPower(Tile &t, bool on);
+void openWheelPicker(size_t i);
 void rgb2hs(uint32_t rgb, float &h, float &s);
 void setSetHandler(std::function<void(const String &, const String &)> *h);
 void runActions(const char *actions);          // "id=wert" je Zeile oder mit ; getrennt, "page=2"

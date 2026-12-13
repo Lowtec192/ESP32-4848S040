@@ -17,11 +17,13 @@ bool popupOpen() { return overlay != nullptr; }
 
 static lv_obj_t *thBox = nullptr;   // Thermostat-Fenster (unten)
 static lv_obj_t *cpBox = nullptr;   // Diagramm-Fenster (unten)
+static lv_obj_t *wpBox = nullptr;   // Farbkreis-Fenster (unten)
 void closePopup() {
   if (overlay) lv_obj_delete(overlay);
   overlay = nullptr;
   thBox = nullptr;
   cpBox = nullptr;
+  wpBox = nullptr;
   pendingYes = nullptr;
 }
 
@@ -277,6 +279,166 @@ void openColorPicker(size_t i) {
       lv_slider_set_value(ctS, (int32_t)k, LV_ANIM_OFF);
     }
     lv_obj_align(ctS, LV_ALIGN_TOP_MID, 0, y + 18);
+  }
+  lv_obj_t *done = popupBtn(box, "Fertig", true, popupCloseCb);
+  lv_obj_set_width(done, 160);
+  lv_obj_align(done, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+}
+
+// ---------------- Farbkreis-Fenster ----------------
+// für kleine Farbkreis-Kacheln (oder mit "popup"): großer Kreis, Helligkeit, Vorlagen, Ein/Aus
+static lv_obj_t *wpWheel, *wpMark, *wpBri, *wpBriLbl, *wpSw, *wpSwatch;
+static size_t wpTile = (size_t)-1;
+
+static void wpShowColor(float h, float s) {
+  wheelPlace(wpWheel, wpMark, h, s);
+  lv_obj_set_style_bg_color(wpSwatch, lv_color_hex(hsv2rgb(h >= 360 ? 0 : h, s, 1)), 0);
+}
+
+static void wpWheelCb(lv_event_t *e) {
+  if (wpTile >= tiles.size()) return;
+  lv_event_code_t code = lv_event_get_code(e);
+  float h, s;
+  wheelHit(wpWheel, h, s);
+  wpShowColor(h, s);
+  bool end = code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST;
+  wheelSend(tiles[wpTile].state, h, s, end);
+  if (end) feedback();
+}
+
+static void wpBriText(int v) {
+  if (wpTile >= tiles.size()) return;
+  JsonObject c = tiles[wpTile].cfg;
+  double mn = c["min"] | 0.0, mx = c["max"] | 100.0;
+  int pct = mx > mn ? (int)lround((v - mn) * 100.0 / (mx - mn)) : 0;
+  lv_label_set_text_fmt(wpBriLbl, "%d %%", constrain(pct, 0, 100));
+}
+
+static void wpBriCb(lv_event_t *e) {
+  if (wpTile >= tiles.size()) return;
+  int v = lv_slider_get_value(wpBri);
+  wpBriText(v);
+  lv_event_code_t code = lv_event_get_code(e);
+  if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+    feedback();
+    emitSet(tiles[wpTile].target, String(v));
+  }
+}
+
+static void wpPowerCb(lv_event_t *) {
+  if (wpTile >= tiles.size()) return;
+  bool on = lv_obj_has_state(wpSw, LV_STATE_CHECKED);
+  wheelPower(tiles[wpTile], on);
+  lv_obj_set_style_opa(wpWheel, on ? LV_OPA_COVER : 110, 0);
+}
+
+static void wpPresetCb(lv_event_t *e) {
+  if (wpTile >= tiles.size()) return;
+  uint32_t rgb = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
+  float h, s;
+  rgb2hs(rgb, h, s);
+  wpShowColor(h, s);
+  feedback();
+  wheelSend(tiles[wpTile].state, h, s, true);
+}
+
+void openWheelPicker(size_t i) {
+  if (i >= tiles.size()) return;
+  Tile &t = tiles[i];
+  wpTile = i;
+  bool hasBri = t.target.length() > 0, hasPwr = t.power.length() > 0;
+  lv_obj_t *box = popupBox(440, 450);
+  wpBox = box;
+  lv_obj_t *title = mkLabel(box, &font_text_20, t.cfg["label"] | "Farbe");
+  lv_obj_set_width(title, hasPwr ? 220 : 330);
+  lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
+  lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 8);
+  wpSwatch = lv_obj_create(box);
+  lv_obj_remove_style_all(wpSwatch);
+  lv_obj_set_size(wpSwatch, 36, 36);
+  lv_obj_set_style_radius(wpSwatch, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_opa(wpSwatch, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(wpSwatch, 2, 0);
+  lv_obj_set_style_border_color(wpSwatch, lv_color_hex(th.text), 0);
+  lv_obj_set_style_border_opa(wpSwatch, 100, 0);
+  lv_obj_align(wpSwatch, LV_ALIGN_TOP_RIGHT, hasPwr ? -96 : 0, 2);
+  if (hasPwr) {
+    wpSw = lv_switch_create(box);
+    lv_obj_set_size(wpSw, 80, 40);
+    lv_obj_set_style_bg_color(wpSw, lv_color_hex(th.btn), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(wpSw, lv_color_hex(th.accent), LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_align(wpSw, LV_ALIGN_TOP_RIGHT, 0, 0);
+    if (wheelIsOn(t)) lv_obj_add_state(wpSw, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(wpSw, wpPowerCb, LV_EVENT_VALUE_CHANGED, nullptr);
+  }
+  // großer Kreis
+  const int D = 240, Y = 52;
+  wpWheel = lv_image_create(box);
+  const lv_image_dsc_t *img = wheelImage(D);
+  if (img) lv_image_set_src(wpWheel, img);
+  lv_obj_set_size(wpWheel, D, D);
+  int wx = hasBri ? (404 - 60 - D) / 2 : (404 - D) / 2;
+  lv_obj_set_pos(wpWheel, wx, Y);
+  lv_obj_add_flag(wpWheel, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_flag(wpWheel, LV_OBJ_FLAG_PRESS_LOCK);
+  lv_obj_set_ext_click_area(wpWheel, 10);
+  for (lv_event_code_t ev : {LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST})
+    lv_obj_add_event_cb(wpWheel, wpWheelCb, ev, nullptr);
+  wpMark = wheelMarker(box, 26);
+  if (hasPwr && !wheelIsOn(t)) lv_obj_set_style_opa(wpWheel, 110, 0);
+  String col = Values::get(t.state, "");
+  const char *hx = col.c_str();
+  if (*hx == '#') hx++;
+  float h = 0, s = 0;
+  if (strlen(hx) >= 6) rgb2hs(strtoul(hx, nullptr, 16), h, s);
+  wpShowColor(h, s);
+  // Helligkeit senkrecht rechts
+  if (hasBri) {
+    wpBri = lv_slider_create(box);
+    lv_slider_set_range(wpBri, t.cfg["min"] | 0, t.cfg["max"] | 100);
+    lv_obj_set_size(wpBri, 28, D - 30);
+    lv_obj_set_pos(wpBri, 404 - 46, Y + 26);
+    lv_obj_set_ext_click_area(wpBri, 14);
+    lv_obj_set_style_bg_color(wpBri, lv_color_hex(th.btn), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(wpBri, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(wpBri, lv_color_hex(0xffffff), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_grad_color(wpBri, lv_color_hex(0x404040), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_grad_dir(wpBri, LV_GRAD_DIR_VER, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(wpBri, lv_color_hex(0xffffff), LV_PART_KNOB);
+    lv_obj_set_style_pad_all(wpBri, 6, LV_PART_KNOB);
+    for (lv_event_code_t ev : {LV_EVENT_VALUE_CHANGED, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST})
+      lv_obj_add_event_cb(wpBri, wpBriCb, ev, nullptr);
+    wpBriLbl = mkLabel(box, &font_text_16, "");
+    lv_obj_set_style_text_opa(wpBriLbl, 170, 0);
+    lv_obj_set_width(wpBriLbl, 60);
+    lv_obj_set_style_text_align(wpBriLbl, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_pos(wpBriLbl, 404 - 62, Y);
+    double b;
+    if (Values::toNumber(Values::get(t.target, ""), b)) {
+      lv_slider_set_value(wpBri, (int32_t)lround(b), LV_ANIM_OFF);
+      wpBriText((int)lround(b));
+    } else {
+      lv_label_set_text(wpBriLbl, "–");
+    }
+  }
+  // Vorlagen
+  static const uint32_t PRE[] = {0xffd9a0, 0xffffff, 0xff3b30, 0xff9500, 0xffcc00, 0x34c759, 0x007aff, 0xaf52de};
+  lv_obj_t *row = lv_obj_create(box);
+  lv_obj_remove_style_all(row);
+  lv_obj_set_size(row, 404, 40);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_pos(row, 0, Y + D + 14);
+  for (uint32_t p : PRE) {
+    lv_obj_t *b = lv_button_create(row);
+    lv_obj_remove_style_all(b);
+    lv_obj_set_size(b, 38, 38);
+    lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(p), 0);
+    lv_obj_set_style_border_width(b, 1, 0);
+    lv_obj_set_style_border_color(b, lv_color_hex(0x808080), 0);
+    lv_obj_add_event_cb(b, wpPresetCb, LV_EVENT_CLICKED, (void *)(uintptr_t)p);
   }
   lv_obj_t *done = popupBtn(box, "Fertig", true, popupCloseCb);
   lv_obj_set_width(done, 160);

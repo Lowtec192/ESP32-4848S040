@@ -370,8 +370,9 @@ function tileHtml(t, G) {
     }
     case 'wheel': {
       const raw = v[t.state], hex = raw && /^#?[0-9a-f]{6}$/i.test(raw) ? (raw[0] === '#' ? raw : '#' + raw) : null;
-      const bri = !!t.target, top = t.label ? 24 : 0, cw = w - 20, ch = h - 20;
-      const d = Math.max(40, Math.min(cw - (bri ? 44 : 0), ch - top)), wx = 10 + (bri ? (cw - 44 - d) / 2 : (cw - d) / 2), wy = 10 + top + (ch - top - d) / 2;
+      const popup = !!t.popup || t.w < 2 || t.h < 2, bri = !!t.target && !popup, pwr = !!t.power && !popup;
+      const top = (t.label || pwr) ? (pwr ? 36 : 24) : 0, cw = w - 20, ch = h - 20;
+      const d = Math.max(30, Math.min(cw - (bri ? 44 : 0), ch - top)), wx = 10 + (bri ? (cw - 44 - d) / 2 : (cw - d) / 2), wy = 10 + top + (ch - top - d) / 2;
       let mk = '';
       if (hex) {   // Markierung wie auf dem Panel: Winkel = Farbton, Abstand = Sättigung
         const r = parseInt(hex.slice(1, 3), 16) / 255, g = parseInt(hex.slice(3, 5), 16) / 255, b = parseInt(hex.slice(5, 7), 16) / 255;
@@ -379,12 +380,15 @@ function tileHtml(t, G) {
         let hu = 0;
         if (dd) hu = mx === r ? 60 * (((g - b) / dd) % 6) : mx === g ? 60 * ((b - r) / dd + 2) : 60 * ((r - g) / dd + 4);
         if (hu < 0) hu += 360;
-        const sat = mx ? dd / mx : 0, R = d / 2 - 1, a = hu * Math.PI / 180, ms = d >= 120 ? 22 : 16;
+        const sat = mx ? dd / mx : 0, R = d / 2 - 1, a = hu * Math.PI / 180, ms = d >= 120 ? 22 : d >= 60 ? 16 : 12;
         mk = `<div class="whm" style="width:${ms}px;height:${ms}px;left:${wx + d / 2 + Math.sin(a) * sat * R - ms / 2}px;top:${wy + d / 2 - Math.cos(a) * sat * R - ms / 2}px;background:${hex}"></div>`;
       }
       const bv = toNum(v[t.target]);
-      inner = `${label.replace('class="lb"', 'class="lb" style="top:10px;bottom:auto"')}<div class="wh" style="left:${wx}px;top:${wy}px;width:${d}px;height:${d}px"></div>${mk}` +
-        (bri ? `<div class="whb" style="top:${wy + 5}px;height:${d - 10}px"><i style="height:${bv == null ? 50 : Math.max(0, Math.min(100, (bv - (t.min ?? 0)) / ((t.max ?? 100) - (t.min ?? 0)) * 100))}%"></i></div><div class="st" style="font-size:16px">${bv == null ? '' : Math.round(Math.max(0, Math.min(100, (bv - (t.min ?? 0)) / ((t.max ?? 100) - (t.min ?? 0)) * 100))) + ' %'}</div>` : '');
+      const pv = v[t.power], isOn = !t.power || (t.powerOn ? String(pv) === t.powerOn : isTrue(pv));
+      const dim = isOn ? '' : 'opacity:.35;';
+      inner = `${label.replace('class="lb"', 'class="lb" style="top:10px;bottom:auto"')}<div class="wh" style="${dim}left:${wx}px;top:${wy}px;width:${d}px;height:${d}px"></div>${mk.replace('class="whm" style="', `class="whm" style="${dim}`)}` +
+        (pwr ? `<div class="whp${isOn ? ' on' : ''}">${ico('power')}</div>` : '') +
+        (bri ? `<div class="whb" style="top:${wy + 5}px;height:${d - 10}px"><i style="height:${bv == null ? 50 : Math.max(0, Math.min(100, (bv - (t.min ?? 0)) / ((t.max ?? 100) - (t.min ?? 0)) * 100))}%"></i></div><div class="st" style="font-size:16px;${pwr ? 'right:60px;top:16px' : ''}">${bv == null ? '' : Math.round(Math.max(0, Math.min(100, (bv - (t.min ?? 0)) / ((t.max ?? 100) - (t.min ?? 0)) * 100))) + ' %'}</div>` : '');
       break;
     }
     case 'color': {
@@ -589,6 +593,10 @@ function renderProps() {
     case 'wheel': h += field('state', 'Farbe (#RRGGBB)', { ph: 'ID, z. B. …color' }) + field('target', 'Helligkeit (optional)', { ph: 'ID, z. B. …brightness' }) +
       `<div class="row2">${field('min', 'Helligkeit min', { num: 1, ph: '0' })}${field('max', 'Helligkeit max', { num: 1, ph: '100' })}</div>` +
       '<div class="hint">Bereich des Datenpunkts, z. B. WLED 0–255. Angezeigt wird immer in Prozent.</div>' +
+      field('power', 'Ein/Aus (optional)', { ph: 'ID, z. B. wled.0.….on' }) +
+      (t.power ? `<div class="row2">${field('powerOn', 'Wert „ein“', { ph: 'true' })}${field('powerOff', 'Wert „aus“', { ph: 'false' })}</div>` : '') +
+      field('popup', 'Immer als Fenster öffnen (Antippen statt direkt auf der Kachel)', { type: 'check' }) +
+      '<div class="hint">Kleine Kacheln (1×1, 2×1, 1×2) öffnen beim Antippen immer ein Fenster mit großem Kreis, Helligkeit, Ein/Aus und Farbvorlagen.</div>' +
       '<div class="hint">Farbton rundherum, Sättigung nach außen (Mitte weiß). Am besten 2×2 oder größer; mit Helligkeit erscheint rechts ein Regler.</div>'; break;
     case 'color': h += field('state', 'Farbe (#RRGGBB, optional)', { ph: 'ID, z. B. …color' }) + field('ct', 'Farbtemperatur (optional)', { ph: 'ID, z. B. …colortemp' }) +
       `<div class="row2">${field('ctMin', 'min. K', { num: 1, ph: '2000' })}${field('ctMax', 'max. K', { num: 1, ph: '6500' })}</div>` +
@@ -725,7 +733,7 @@ function expectFor(type, key) {
     'slider.state': { type: 'number', write: true }, 'thermostat.target': { type: 'number', write: true },
     'shutter.target': { type: 'number', write: true }, 'color.ct': { type: 'number', write: true },
     'thermostat.state': { type: 'number' }, 'shutter.state': { type: 'number' }, 'chart.state': { type: 'number' },
-    'color.state': { type: 'string', write: true }, 'wheel.state': { type: 'string', write: true }, 'wheel.target': { type: 'number', write: true }, 'thermostat.mode': W, 'button.state': W,
+    'color.state': { type: 'string', write: true }, 'wheel.state': { type: 'string', write: true }, 'wheel.target': { type: 'number', write: true }, 'wheel.power': { type: 'boolean', write: true }, 'thermostat.mode': W, 'button.state': W,
     'shutter.up': W, 'shutter.down': W, 'shutter.stop': W,
   };
   return m[type + '.' + key] || {};
