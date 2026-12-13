@@ -26,7 +26,7 @@ struct Theme {
 extern Theme th;
 
 enum TileType : uint8_t { T_VALUE, T_SWITCH, T_BUTTON, T_THERMO, T_CLOCK, T_TEXT,
-                          T_SLIDER, T_SHUTTER, T_COLOR, T_CHART, T_SCENE };
+                          T_SLIDER, T_SHUTTER, T_COLOR, T_CHART, T_SCENE, T_WHEEL };
 
 // Eine Linie im Verlaufsdiagramm (bis zu 5 je Kachel)
 struct ChartLine {
@@ -66,6 +66,8 @@ const char *iconGlyph(const char *name);
 uint32_t parseColor(const char *s, uint32_t def);
 String numToSend(double d);
 void emitSet(const String &id, const String &val);
+uint32_t hsv2rgb(float h, float s, float v);
+void rgb2hs(uint32_t rgb, float &h, float &s);
 void setSetHandler(std::function<void(const String &, const String &)> *h);
 void runActions(const char *actions);          // "id=wert" je Zeile oder mit ; getrennt, "page=2"
 void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int top);

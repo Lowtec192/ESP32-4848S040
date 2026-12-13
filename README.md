@@ -9,7 +9,7 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/ioBroker.esp32-4848s040](https
 ## Funktionen
 
 - Kachel-Seiten im Raster (2–6 Spalten/Zeilen), Wechsel per Wischen in der richtigen Richtung
-- Kacheltypen: **Wert**, **Schalter**, **Taster** (mit Rückmeldung), **Szene** (mehrere Datenpunkte auf einmal), **Schieberegler/Dimmer**, **Rollladen** (Auf/Stopp/Ab, Position), **Farbe/Farbtemperatur** (Farbwahl-Fenster), **Thermostat** (Ist/Soll mit − / +, optional Ein/Aus und Betriebsart im Fenster), **Verlauf** (Diagramm mit bis zu 5 Linien, im Panel aufgezeichnet), **Uhr**, **Text**
+- Kacheltypen: **Wert**, **Schalter**, **Taster** (mit Rückmeldung), **Szene** (mehrere Datenpunkte auf einmal), **Schieberegler/Dimmer**, **Rollladen** (Auf/Stopp/Ab, Position), **Farbe/Farbtemperatur** (Farbwahl-Fenster), **Thermostat** (Ist/Soll mit − / +, optional Ein/Aus und Betriebsart im Fenster), **Verlauf** (Diagramm mit bis zu 5 Linien, im Panel aufgezeichnet), **Farbkreis** (Farbe direkt auf der Kachel wählen, optional mit Helligkeitsregler), **Uhr**, **Text**
 - Je Kachel: Schriftgröße für Beschriftung und Wert, Hintergrundfarbe, Rückfrage vor dem Auslösen, zweite Aktion bei langem Drücken
 - Helles oder dunkles Design, Akzentfarbe, Hintergrundbild mit halbtransparenten Kacheln
 - 126 Material-Design-Icons plus eigene Icons (PNG/SVG hochladen), Schrift Source Sans 3 mit Umlauten
@@ -202,6 +202,7 @@ Werte werden immer als Text übertragen. Den Typ (Zahl/Bool) wandelt der Adapter
 |---|---|
 | `value` | `state`, `unit`, `decimals`, `map` („true=Offen;false=Zu“) |
 | `switch` | `state`, `onValue`, `offValue`, `map`, `iconOff` (eigenes Icon bei „aus“, `icon` gilt dann für „an“) |
+| `wheel` | Farbkreis: `state` (#RRGGBB), optional `target` (Helligkeit) mit `min`/`max` (Vorgabe 0–100) |
 | `button` | `state`, `value`, `fb`, `fbValue`, `iconOff` (mit `fb`: Icon bei „aus“) |
 | `scene` | `actions` (je Zeile `ID=Wert`, `page=2`), `fb`, `fbValue`, `iconOff` (mit `fb`: Icon bei „aus“) |
 | `slider` | `state`, `min`, `max`, `step`, `unit`, `decimals` |

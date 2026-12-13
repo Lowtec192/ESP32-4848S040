@@ -214,7 +214,7 @@ $('#toastBtn').onclick = async () => { const t = $('#toastText').value.trim(); i
 
 // ---------------- Designer ----------------
 const TYPES = { value: 'Wert', switch: 'Schalter', button: 'Taster', scene: 'Szene', slider: 'Schieberegler', shutter: 'Rollladen',
-  color: 'Farbe / Farbtemperatur', thermostat: 'Thermostat', chart: 'Verlauf', clock: 'Uhr', text: 'Text' };
+  color: 'Farbe / Farbtemperatur', wheel: 'Farbkreis', thermostat: 'Thermostat', chart: 'Verlauf', clock: 'Uhr', text: 'Text' };
 const PV = { W: 480, H: 480, HDR: 48, GAP: 8, TOP: 6 };
 const LBL_PX = { s: 16, m: 20, l: 28 }, VAL_PX = { s: 20, m: 28, l: 48, xl: 96 };
 const SIZE_LBL = { '': 'Standard', s: 'klein', m: 'mittel', l: 'groß' }, SIZE_VAL = { '': 'Standard', s: 'klein', m: 'mittel', l: 'groß', xl: 'sehr groß' };
@@ -366,6 +366,25 @@ function tileHtml(t, G) {
       const bh = t.h >= 2 ? 56 : 40;
       inner = smallTop(txt, t.icon || 'blinds') + `<div class="shb" style="height:${h - 20}px"><i style="height:${open == null ? 0 : 100 - open}%"></i></div>
         <div class="shbtns" style="height:${bh}px"><div>${ico('chevron-up')}</div>${t.stop ? `<div>${ico('stop')}</div>` : ''}<div>${ico('chevron-down')}</div></div>`;
+      break;
+    }
+    case 'wheel': {
+      const raw = v[t.state], hex = raw && /^#?[0-9a-f]{6}$/i.test(raw) ? (raw[0] === '#' ? raw : '#' + raw) : null;
+      const bri = !!t.target, top = t.label ? 24 : 0, cw = w - 20, ch = h - 20;
+      const d = Math.max(40, Math.min(cw - (bri ? 44 : 0), ch - top)), wx = 10 + (bri ? (cw - 44 - d) / 2 : (cw - d) / 2), wy = 10 + top + (ch - top - d) / 2;
+      let mk = '';
+      if (hex) {   // Markierung wie auf dem Panel: Winkel = Farbton, Abstand = Sättigung
+        const r = parseInt(hex.slice(1, 3), 16) / 255, g = parseInt(hex.slice(3, 5), 16) / 255, b = parseInt(hex.slice(5, 7), 16) / 255;
+        const mx = Math.max(r, g, b), mn = Math.min(r, g, b), dd = mx - mn;
+        let hu = 0;
+        if (dd) hu = mx === r ? 60 * (((g - b) / dd) % 6) : mx === g ? 60 * ((b - r) / dd + 2) : 60 * ((r - g) / dd + 4);
+        if (hu < 0) hu += 360;
+        const sat = mx ? dd / mx : 0, R = d / 2 - 1, a = hu * Math.PI / 180, ms = d >= 120 ? 22 : 16;
+        mk = `<div class="whm" style="width:${ms}px;height:${ms}px;left:${wx + d / 2 + Math.sin(a) * sat * R - ms / 2}px;top:${wy + d / 2 - Math.cos(a) * sat * R - ms / 2}px;background:${hex}"></div>`;
+      }
+      const bv = toNum(v[t.target]);
+      inner = `${label.replace('class="lb"', 'class="lb" style="top:10px;bottom:auto"')}<div class="wh" style="left:${wx}px;top:${wy}px;width:${d}px;height:${d}px"></div>${mk}` +
+        (bri ? `<div class="whb" style="top:${wy + 5}px;height:${d - 10}px"><i style="height:${bv == null ? 50 : Math.max(0, Math.min(100, (bv - (t.min ?? 0)) / ((t.max ?? 100) - (t.min ?? 0)) * 100))}%"></i></div><div class="st" style="font-size:16px">${bv == null ? '' : Math.round(bv) + ' %'}</div>` : '');
       break;
     }
     case 'color': {
@@ -548,7 +567,7 @@ function renderProps() {
   let h = `<h3>Kachel</h3>${field('type', 'Typ', { options: TYPES })}`;
   if (t.type !== 'text') h += field('label', t.type === 'clock' ? 'Beschriftung (nicht angezeigt)' : 'Beschriftung');
   const twoIcons = t.type === 'switch' || t.type === 'button' || t.type === 'scene';
-  if (!['clock', 'text', 'chart'].includes(t.type)) h += `<label>${twoIcons && t.iconOff ? 'Icon bei „an“' : 'Icon'}</label><div class="icsel">${ico(t.icon)}<button class="small ghost" id="tIcon">${esc(t.icon || 'wählen')}</button><button class="small ghost" id="tIconX">kein</button></div>`;
+  if (!['clock', 'text', 'chart', 'wheel'].includes(t.type)) h += `<label>${twoIcons && t.iconOff ? 'Icon bei „an“' : 'Icon'}</label><div class="icsel">${ico(t.icon)}<button class="small ghost" id="tIcon">${esc(t.icon || 'wählen')}</button><button class="small ghost" id="tIconX">kein</button></div>`;
   if (twoIcons) h += `<label>Icon bei „aus“ <span class="muted small">(optional)</span></label><div class="icsel">${t.iconOff ? ico(t.iconOff) : ''}<button class="small ghost" id="tIconOff">${esc(t.iconOff || 'wählen')}</button>${t.iconOff ? '<button class="small ghost" id="tIconOffX">entfernen</button>' : ''}</div>` +
     (t.type !== 'switch' ? '<div class="hint">Nur mit Rückmeldung (Datenpunkt unten), sonst gibt es keinen Zustand.</div>' : '');
   switch (t.type) {
@@ -567,6 +586,9 @@ function renderProps() {
       field('up', 'Auf (optional)', { ph: 'ID für Auf' }) + field('down', 'Ab (optional)', { ph: 'ID für Ab' }) + field('stop', 'Stopp (optional)', { ph: 'ID für Stopp' }) +
       `<div class="row2">${field('upValue', 'Wert Auf', { ph: 'true' })}${field('downValue', 'Wert Ab', { ph: 'true' })}</div>` + field('stopValue', 'Wert Stopp', { ph: 'true' }) +
       field('invert', 'Datenpunkt zählt „geschlossen“ (100 = zu)', { type: 'check' }); break;
+    case 'wheel': h += field('state', 'Farbe (#RRGGBB)', { ph: 'ID, z. B. …color' }) + field('target', 'Helligkeit (optional)', { ph: 'ID, z. B. …brightness' }) +
+      `<div class="row2">${field('min', 'Helligkeit min', { num: 1, ph: '0' })}${field('max', 'Helligkeit max', { num: 1, ph: '100' })}</div>` +
+      '<div class="hint">Farbton rundherum, Sättigung nach außen (Mitte weiß). Am besten 2×2 oder größer; mit Helligkeit erscheint rechts ein Regler.</div>'; break;
     case 'color': h += field('state', 'Farbe (#RRGGBB, optional)', { ph: 'ID, z. B. …color' }) + field('ct', 'Farbtemperatur (optional)', { ph: 'ID, z. B. …colortemp' }) +
       `<div class="row2">${field('ctMin', 'min. K', { num: 1, ph: '2000' })}${field('ctMax', 'max. K', { num: 1, ph: '6500' })}</div>` +
       field('ctMired', 'Farbtemperatur in Mired statt Kelvin', { type: 'check' }); break;
@@ -702,7 +724,7 @@ function expectFor(type, key) {
     'slider.state': { type: 'number', write: true }, 'thermostat.target': { type: 'number', write: true },
     'shutter.target': { type: 'number', write: true }, 'color.ct': { type: 'number', write: true },
     'thermostat.state': { type: 'number' }, 'shutter.state': { type: 'number' }, 'chart.state': { type: 'number' },
-    'color.state': { type: 'string', write: true }, 'thermostat.mode': W, 'button.state': W,
+    'color.state': { type: 'string', write: true }, 'wheel.state': { type: 'string', write: true }, 'wheel.target': { type: 'number', write: true }, 'thermostat.mode': W, 'button.state': W,
     'shutter.up': W, 'shutter.down': W, 'shutter.stop': W,
   };
   return m[type + '.' + key] || {};

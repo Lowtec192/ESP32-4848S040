@@ -117,7 +117,7 @@ static lv_image_dsc_t rainbowDsc;
 static uint16_t *rainbowPx = nullptr;
 static const int RB_W = 360, RB_H = 22;
 
-static uint32_t hsv2rgb(float h, float s, float v) {
+uint32_t hsv2rgb(float h, float s, float v) {
   float c = v * s, x = c * (1 - fabsf(fmodf(h / 60.0f, 2) - 1)), m = v - c, r, g, b;
   if (h < 60) { r = c; g = x; b = 0; } else if (h < 120) { r = x; g = c; b = 0; }
   else if (h < 180) { r = 0; g = c; b = x; } else if (h < 240) { r = 0; g = x; b = c; }
@@ -125,7 +125,7 @@ static uint32_t hsv2rgb(float h, float s, float v) {
   return ((uint32_t)lroundf((r + m) * 255) << 16) | ((uint32_t)lroundf((g + m) * 255) << 8) | (uint32_t)lroundf((b + m) * 255);
 }
 
-static void rgb2hs(uint32_t rgb, float &h, float &s) {
+void rgb2hs(uint32_t rgb, float &h, float &s) {
   float r = ((rgb >> 16) & 255) / 255.0f, g = ((rgb >> 8) & 255) / 255.0f, b = (rgb & 255) / 255.0f;
   float mx = max(r, max(g, b)), mn = min(r, min(g, b)), d = mx - mn;
   h = 0;
