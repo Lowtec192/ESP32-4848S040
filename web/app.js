@@ -384,7 +384,7 @@ function tileHtml(t, G) {
       }
       const bv = toNum(v[t.target]);
       inner = `${label.replace('class="lb"', 'class="lb" style="top:10px;bottom:auto"')}<div class="wh" style="left:${wx}px;top:${wy}px;width:${d}px;height:${d}px"></div>${mk}` +
-        (bri ? `<div class="whb" style="top:${wy + 5}px;height:${d - 10}px"><i style="height:${bv == null ? 50 : Math.max(0, Math.min(100, (bv - (t.min ?? 0)) / ((t.max ?? 100) - (t.min ?? 0)) * 100))}%"></i></div><div class="st" style="font-size:16px">${bv == null ? '' : Math.round(bv) + ' %'}</div>` : '');
+        (bri ? `<div class="whb" style="top:${wy + 5}px;height:${d - 10}px"><i style="height:${bv == null ? 50 : Math.max(0, Math.min(100, (bv - (t.min ?? 0)) / ((t.max ?? 100) - (t.min ?? 0)) * 100))}%"></i></div><div class="st" style="font-size:16px">${bv == null ? '' : Math.round(Math.max(0, Math.min(100, (bv - (t.min ?? 0)) / ((t.max ?? 100) - (t.min ?? 0)) * 100))) + ' %'}</div>` : '');
       break;
     }
     case 'color': {
@@ -588,6 +588,7 @@ function renderProps() {
       field('invert', 'Datenpunkt zählt „geschlossen“ (100 = zu)', { type: 'check' }); break;
     case 'wheel': h += field('state', 'Farbe (#RRGGBB)', { ph: 'ID, z. B. …color' }) + field('target', 'Helligkeit (optional)', { ph: 'ID, z. B. …brightness' }) +
       `<div class="row2">${field('min', 'Helligkeit min', { num: 1, ph: '0' })}${field('max', 'Helligkeit max', { num: 1, ph: '100' })}</div>` +
+      '<div class="hint">Bereich des Datenpunkts, z. B. WLED 0–255. Angezeigt wird immer in Prozent.</div>' +
       '<div class="hint">Farbton rundherum, Sättigung nach außen (Mitte weiß). Am besten 2×2 oder größer; mit Helligkeit erscheint rechts ein Regler.</div>'; break;
     case 'color': h += field('state', 'Farbe (#RRGGBB, optional)', { ph: 'ID, z. B. …color' }) + field('ct', 'Farbtemperatur (optional)', { ph: 'ID, z. B. …colortemp' }) +
       `<div class="row2">${field('ctMin', 'min. K', { num: 1, ph: '2000' })}${field('ctMax', 'max. K', { num: 1, ph: '6500' })}</div>` +

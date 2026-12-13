@@ -181,6 +181,13 @@ static const lv_image_dsc_t *wheelImage(int d) {
   return &slot->dsc;
 }
 
+// Helligkeit als Prozent anzeigen, egal welcher Bereich (z. B. WLED 0..255)
+static void wheelBriLabel(Tile &t, double v) {
+  double mn = t.cfg["min"] | 0.0, mx = t.cfg["max"] | 100.0;
+  int pct = mx > mn ? (int)lround((v - mn) * 100.0 / (mx - mn)) : 0;
+  lv_label_set_text_fmt(t.value, "%d %%", constrain(pct, 0, 100));
+}
+
 // Markierung auf Farbton/Sättigung setzen
 static void wheelMark(Tile &t, float h, float s) {
   if (!t.ctrl || !t.sub) return;
@@ -634,7 +641,7 @@ void refreshTile(Tile &t) {
       double b;
       if (t.extra && Values::toNumber(Values::get(t.target, ""), b)) {
         lv_slider_set_value(t.extra, (int32_t)lround(b), LV_ANIM_OFF);
-        lv_label_set_text_fmt(t.value, "%d %%", (int)lround(b));
+        wheelBriLabel(t, b);
       }
       break;
     }
@@ -841,7 +848,7 @@ static void wheelBriEvent(lv_event_t *e) {
   Tile &t = tiles[i];
   lv_event_code_t code = lv_event_get_code(e);
   int v = lv_slider_get_value(t.extra);
-  lv_label_set_text_fmt(t.value, "%d %%", v);
+  wheelBriLabel(t, v);
   if (code == LV_EVENT_PRESSED) t.dragging = true;
   if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
     t.dragging = false;
