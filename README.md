@@ -30,6 +30,7 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/ioBroker.esp32-4848s040](https
 - Beleuchtung mit gleichmäßiger Kennlinie, weichem Überblenden und Abgleich des nutzbaren Bereichs (PWM-Frequenz, Unter-/Obergrenze) unter **Einstellungen → Anzeige**
 - Optionale PIN (bis 8 Ziffern) für WLAN-Wechsel und Update am Panel; ein neues WLAN wird erst getestet und bei Fehlschlag nach 20 s auf das alte zurückgestellt
 - Web-Oberfläche im USB-Gate-Design: Übersicht, Seiten-Designer mit Live-Vorschau, Einstellungen, System
+- **Zufälliges Hintergrundbild am Panel** von [picsum.photos](https://picsum.photos) (Designer → Hintergrundbild): das Panel lädt das Bild selbst, wechselt alle 15 min bis täglich oder nur auf Knopfdruck, Unschärfe, schwarz-weiß und Abdunkeln einstellbar; das letzte Bild bleibt über einen Neustart erhalten. Gefällt eins, speichert „Auf SD-Karte speichern“ es in den Diashow-Ordner
 - Optional zufälliges Hintergrundbild für die Web-Oberfläche von [picsum.photos](https://picsum.photos) (Einstellungen → Oberfläche): neues Bild bei jedem Aufruf, stündlich oder täglich, Unschärfe, schwarz-weiß, Transparenz, „Anderes Bild“ und „dieses Bild dauerhaft verwenden“. Das Bild lädt der Browser, das Panel selbst braucht dafür kein Internet
 - WLAN-Einrichtung über einen eigenen Access Point mit QR-Code auf dem Display
 - Firmware-Update per Datei oder online aus den GitHub-Releases (tägliche Prüfung, TLS mit Zertifikatsprüfung, SHA-256-Kontrolle)
@@ -144,6 +145,8 @@ Ist ein Passwort gesetzt, gilt Basic-Auth oder der Header `X-API-Key`.
 | POST | `/api/page` | `{"page":0}` |
 | POST | `/api/display` | `{"wake":true}`, `{"toast":"Text","ms":3000}`, `{"brightness":60}`, Abgleich: `{"blTest":35,"blFreq":500}` (Tastgrad in % für 5 s) |
 | POST | `/api/relay` | `{"relay":1,"on":true}` |
+| GET/POST | `/api/picsum` | Hintergrund von picsum.photos: Status (Bild-ID, Fotograf, geladen, nächstes, Fehler); POST `{"next":true}` neues Bild, `{"save":true}` auf die SD-Karte (`/wandpanel/diashow/picsum-<id>.jpg`) |
+| GET | `/api/picsum.jpg`, `/api/picsum/img` | aktuelles picsum-Bild als JPEG bzw. RGB565 |
 | GET | `/api/screen.bmp` | Bildschirmfoto (blockiert das Panel ca. 1 s) |
 | GET | `/api/screen.diff?s=<id>[&full=1]` | Live-Ansicht: nur seit dem letzten Abruf dieser Ansicht geänderte 32×32-Blöcke, binär (`WPD1`, u16 Breite, u16 Höhe, u8 Blockgröße, u16 Anzahl, je Block u8 bx, u8 by, RGB565 LE) |
 | GET/POST | `/api/bg` | Hintergrundbild (480×480 RGB565, multipart), `POST /api/bg/delete` |

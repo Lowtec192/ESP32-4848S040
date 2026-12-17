@@ -3,6 +3,7 @@
 #include "config.h"
 #include "Board.h"
 #include "Settings.h"
+#include "Picsum.h"
 #include "Layout.h"
 #include "Values.h"
 #include "Slides.h"
@@ -82,7 +83,7 @@ static void loadTheme() {
     th.bg = 0x15171c; th.header = 0x1d2027; th.tile = 0x262a33; th.tilePr = 0x343a46;
     th.text = 0xe8eaed; th.btn = 0x3a404d; th.onText = 0x14200a;
   }
-  th.bgImage = (t["bgImage"] | false) && Assets::background();
+  th.bgImage = ((t["bgImage"] | false) || Picsum::image()) && Assets::background();   // picsum an = Hintergrund an
   // eigene Hintergründe einzelner Seiten zählen ebenfalls (Kacheln dann halbtransparent)
   for (JsonObject p : Layout::doc()["pages"].as<JsonArray>()) {
     const char *b = p["bg"] | "";
@@ -103,7 +104,7 @@ static void updateBackground() {
   const lv_image_dsc_t *img = nullptr;
   if (!strcmp(b, "-")) img = nullptr;
   else if (*b) img = Assets::pageBackground(b);
-  if (!img && strcmp(b, "-") && (Layout::doc()["theme"]["bgImage"] | false)) img = Assets::background();
+  if (!img && strcmp(b, "-") && ((Layout::doc()["theme"]["bgImage"] | false) || Picsum::image())) img = Assets::background();
   if (img) {
     lv_image_set_src(bgObj, img);
     lv_obj_remove_flag(bgObj, LV_OBJ_FLAG_HIDDEN);
@@ -685,6 +686,12 @@ void saverInfo(String &time, String &date, String &val, uint32_t &accent) {
 void closeOverlays() {
   closePopup();
   menuClose(false);
+}
+
+// neues picsum-Bild: nur den Hintergrund tauschen, ohne Neuaufbau
+void backgroundChanged() {
+  updateBackground();
+  if (bgObj) lv_obj_invalidate(bgObj);
 }
 
 void reloadAssets() {

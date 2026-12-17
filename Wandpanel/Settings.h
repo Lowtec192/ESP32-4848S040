@@ -60,6 +60,12 @@ struct Settings {
   bool uiGray = false;            // schwarz-weiß
   uint8_t uiTrans = 30;           // Transparenz 0..100 %: wie stark Bild und Karten durchscheinen
   String uiPin;                   // festes Bild (picsum-Seed), leer = wechselt
+  // Panel-Hintergrund von picsum.photos (lädt das Panel selbst, siehe Picsum.cpp)
+  bool pxOn = false;
+  uint16_t pxChange = 60;         // neues Bild nach Minuten, 0 = nur auf Knopfdruck
+  uint8_t pxBlur = 0;             // Unschärfe 0..10
+  bool pxGray = false;            // schwarz-weiß
+  uint8_t pxDark = 30;            // abdunkeln 0..80 %
   // SD-Karte
   bool autoBackup = true;         // nach Änderungen automatisch auf die Karte sichern
 

@@ -11,7 +11,8 @@ namespace Gui {
   void loop();                        // LVGL + Bildschirmschoner + Uhr
 
   void rebuild();                     // nach Layout-Änderung neu aufbauen
-  void reloadAssets();                // nach Upload von Hintergrund/Icons
+  void reloadAssets();
+  void backgroundChanged();           // neues Bild von picsum.photos                // nach Upload von Hintergrund/Icons
   void showSetup(const String &apSsid, const String &ip);   // WLAN-Einrichtung mit QR-Code
   void showMain();
   void showPage(int page, bool anim = true);

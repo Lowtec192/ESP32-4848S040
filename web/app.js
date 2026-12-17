@@ -40,7 +40,7 @@ function showTab(t) {
   $$('nav a').forEach(a => a.classList.toggle('active', a.dataset.tab === t));
   $$('.tab').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + t));
   if (t === 'settings') loadSettings();
-  if (t === 'designer') renderDesigner();
+  if (t === 'designer') { renderDesigner(); pxPoll(); }
   if (t === 'files') loadFiles();
   if (t === 'system') loadSystemExtras();
   if (t === 'overview') { mxPoll(true); LIVE.full = true; liveSchedule(50); }
@@ -321,8 +321,10 @@ function renderDesigner() {
   $('#gBg').checked = !!th.bgImage;
   $('#gOpa').value = th.tileOpa ?? 100; $('#vOpa').textContent = $('#gOpa').value + ' %';
   $('#vDark').textContent = $('#bgDark').value + ' %';
-  $('#bgBox').style.backgroundImage = S.bgUrl ? `url(${S.bgUrl})` : '';
-  $('#bgBox').textContent = S.bgUrl ? '' : 'kein Bild';
+  const gb = genBg(true);
+  $('#bgBox').style.backgroundImage = gb ? `url(${gb})` : '';
+  $('#bgBox').textContent = gb ? '' : 'kein Bild';
+  pxFill();
   $('#svMode').value = sv.mode || 'dim';
   $('#svState').value = sv.state || ''; $('#svLabel').value = sv.label || ''; $('#svUnit').value = sv.unit || ''; $('#svDec').value = sv.decimals ?? '';
   $('#svInterval').value = String(sv.interval || 20); $('#svOverlay').value = sv.overlay || 'clock'; $('#svShuffle').checked = !!sv.shuffle;
@@ -528,8 +530,8 @@ function renderPreview() {
   if (!S.layout || S.tab !== 'designer') return;
   const pv = $('#pv'), G = geo(), p = curPage(), th = theme(), acc = th.accent || '#7ac143', light = th.mode === 'light';
   const pb = !isQuick() && p.bg, pbUrl = pb && pb !== '-' ? (S.bgUrls || {})[pb] : null;
-  const bgUrl = pb === '-' ? null : pbUrl || (th.bgImage ? S.bgUrl : null);
-  const anyBg = (th.bgImage && S.bgUrl) || S.layout.pages.some(x => x.bg && x.bg !== '-' && (S.bgUrls || {})[x.bg]);
+  const bgUrl = pb === '-' ? null : pbUrl || genBg();
+  const anyBg = genBg() || S.layout.pages.some(x => x.bg && x.bg !== '-' && (S.bgUrls || {})[x.bg]);
   const useBg = !!bgUrl, opa = anyBg ? (th.tileOpa ?? 100) / 100 : 1;
   pv.classList.toggle('light', light);
   pv.style.setProperty('--acc', acc);
@@ -950,6 +952,70 @@ function rgb565ToUrl(buf) {
   for (let i = 0; i < u.length; i++) { const p = u[i]; d.data[i * 4] = (p >> 11) * 255 / 31; d.data[i * 4 + 1] = ((p >> 5) & 63) * 255 / 63; d.data[i * 4 + 2] = (p & 31) * 255 / 31; d.data[i * 4 + 3] = 255; }
   x.putImageData(d, 0, 0); return c.toDataURL('image/jpeg', .85);
 }
+// allgemeiner Hintergrund: Bild von picsum.photos (wenn an und geladen), sonst das eigene, wenn „verwenden“
+function genBg(any) {
+  if (S.settings && S.settings.pxOn && S.pxUrl) return S.pxUrl;
+  return (any || theme().bgImage) ? S.bgUrl : null;
+}
+// ---- picsum.photos am Panel ----
+let pxTimer = null, pxShown = null;
+function pxFill() {
+  const s = S.settings || {};
+  $('#pxOn').checked = !!s.pxOn; $('#pxChange').value = s.pxChange ?? 60; $('#pxGray').checked = !!s.pxGray;
+  $('#pxBlur').value = [0, 2, 6].includes(s.pxBlur) ? s.pxBlur : s.pxBlur > 3 ? 6 : s.pxBlur ? 2 : 0;
+  $('#pxDark').value = s.pxDark ?? 30; $('#vPxDark').textContent = $('#pxDark').value + ' %';
+  $('#pxBox').classList.toggle('hidden', !s.pxOn);
+}
+function pxTime(t) { return new Date(t * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); }
+async function pxPoll() {
+  clearTimeout(pxTimer);
+  if (S.tab !== 'designer' || !S.settings || !S.settings.pxOn) return;
+  let st;
+  try { st = await api('/api/picsum'); } catch (e) { $('#pxInfo').textContent = 'Status nicht abrufbar'; pxTimer = setTimeout(pxPoll, 10000); return; }
+  const parts = [];
+  if (st.busy) parts.push('<span class="muted">lädt …</span>');
+  if (st.id !== undefined) parts.push(`Foto <a href="https://picsum.photos/id/${st.id}/info" target="_blank" rel="noopener">#${st.id}</a>${st.author ? ' von ' + esc(st.author) : ''}`);
+  if (st.loaded) parts.push('geladen ' + pxTime(st.loaded));
+  if (st.next) parts.push('nächstes ' + pxTime(st.next));
+  if (st.error) parts.push('<span class="err">' + esc(st.error) + '</span>');
+  else if (!st.online) parts.push('<span class="err">kein WLAN</span>');
+  if (st.id === undefined && !st.busy && !st.error) parts.push('<span class="muted">noch kein Bild</span>');
+  $('#pxInfo').innerHTML = parts.join(' · ');
+  $('#pxSave').disabled = st.id === undefined || !st.sd;
+  $('#pxSave').title = st.sd ? '' : 'keine SD-Karte erkannt';
+  const key = st.id === undefined ? null : `${st.id}/${st.loaded}/${S.settings.pxDark}/${S.settings.pxBlur}/${S.settings.pxGray}`;
+  if (key && key !== pxShown && !st.busy) {
+    try {
+      const r = await fetch('/api/picsum/img', { cache: 'no-store' });
+      if (r.ok) { S.pxUrl = rgb565ToUrl(await r.arrayBuffer()); pxShown = key; renderDesigner(); }
+    } catch (e) {}
+  }
+  pxTimer = setTimeout(pxPoll, st.busy || !key || key !== pxShown ? 1500 : 15000);
+}
+let pxSaveT = null;
+function pxStore(o, delay = 200) {
+  Object.assign(S.settings, o);
+  clearTimeout(pxSaveT);
+  pxSaveT = setTimeout(async () => {
+    try { await api('/api/settings', { json: o }); } catch (e) { $('#pxInfo').innerHTML = '<span class="err">nicht gespeichert: ' + esc(e.message) + '</span>'; }
+    setTimeout(pxPoll, 600);
+  }, delay);
+}
+$('#pxOn').onchange = e => { pxStore({ pxOn: e.target.checked }, 0); if (!e.target.checked) { S.pxUrl = null; pxShown = null; } renderDesigner(); };
+$('#pxChange').onchange = e => pxStore({ pxChange: +e.target.value });
+$('#pxBlur').onchange = e => pxStore({ pxBlur: +e.target.value });
+$('#pxGray').onchange = e => pxStore({ pxGray: e.target.checked });
+$('#pxDark').oninput = e => $('#vPxDark').textContent = e.target.value + ' %';
+$('#pxDark').onchange = e => pxStore({ pxDark: +e.target.value });
+$('#pxNext').onclick = async () => {
+  try { await api('/api/picsum', { json: { next: true } }); $('#pxInfo').innerHTML = '<span class="muted">lädt …</span>'; setTimeout(pxPoll, 1500); }
+  catch (e) { alert(e.message); }
+};
+$('#pxSave').onclick = async () => {
+  try { const r = await api('/api/picsum', { json: { save: true } }); $('#pxInfo').innerHTML = '<span class="ok">gespeichert: ' + esc(r.file) + '</span>'; setTimeout(pxPoll, 4000); }
+  catch (e) { alert('Speichern fehlgeschlagen: ' + e.message); }
+};
+
 async function loadBg() {
   try { const r = await fetch('/api/bg'); S.bgUrl = r.ok ? rgb565ToUrl(await r.arrayBuffer()) : null; } catch (e) { S.bgUrl = null; }
 }
@@ -1557,7 +1623,7 @@ $('#evRefresh').onclick = loadEvents;
 // ---------------- Start ----------------
 (async function init() {
   showTab(location.hash.slice(1) || 'overview');
-  try { S.settings = await api('/api/settings'); $('#userBox').classList.toggle('hidden', !S.settings.webPassSet); $('#userName').textContent = S.settings.webUser; uiFill(); bgApply(); } catch (e) {}
+  try { S.settings = await api('/api/settings'); $('#userBox').classList.toggle('hidden', !S.settings.webPassSet); $('#userName').textContent = S.settings.webUser; uiFill(); bgApply(); pxPoll(); } catch (e) {}
   await pollStatus();
   try { await loadLayout(); } catch (e) {}
   wsConnect();

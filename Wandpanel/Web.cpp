@@ -1,4 +1,5 @@
 #include "Web.h"
+#include "Picsum.h"
 #include "config.h"
 #include "Settings.h"
 #include "Layout.h"
@@ -130,6 +131,7 @@ static void apiSettingsPost() {
   bool oldRelays = settings.relays;
   bool net = settings.fromJson(d.as<JsonObjectConst>());
   settings.save();
+  Picsum::settingsChanged();
   Board::panelResync();
   Events::add("Einstellungen geändert (Web)");
   Backup::scheduleAuto();
@@ -409,6 +411,55 @@ static void apiIconList() {
       if (n.endsWith(".a8")) a.add(n.substring(0, n.length() - 3));
     }
   sendJson(d);
+}
+
+// ---------------- Hintergrund von picsum.photos (lädt das Panel) ----------------
+static void apiPicsumGet() {
+  if (!auth()) return;
+  JsonDocument d;
+  Picsum::statusJson(d.to<JsonObject>());
+  sendJson(d);
+}
+
+static void apiPicsumPost() {   // {"next":true} neues Bild, {"save":true} auf die SD-Karte (Diashow-Ordner)
+  if (!auth()) return;
+  JsonDocument d;
+  if (!bodyJson(d)) return;
+  JsonDocument r;
+  if (d["next"] | false) {
+    if (!settings.pxOn) return sendErr("picsum.photos ist ausgeschaltet");
+    Picsum::next();
+    Events::add("picsum: neues Bild angefordert");
+  }
+  if (d["save"] | false) {
+    String file, err;
+    if (!Picsum::saveToSd(file, err)) return sendErr(err);
+    r["file"] = file;
+    Events::add("picsum: Bild gespeichert (%s)", file.c_str());
+  }
+  r["ok"] = true;
+  sendJson(r);
+}
+
+static void apiPicsumImg() {   // aktuelles Bild als RGB565 (wie /api/bg), für die Vorschau im Designer
+  if (!auth()) return;
+  const lv_image_dsc_t *img = Picsum::image();
+  if (!img) return sendErr("kein Bild", 404);
+  server.sendHeader("Cache-Control", "no-store");
+  server.setContentLength(img->data_size);
+  server.send(200, "application/octet-stream", "");
+  server.client().write(img->data, img->data_size);
+}
+
+static void apiPicsumJpg() {   // Originalbild
+  if (!auth()) return;
+  const uint8_t *p;
+  size_t n;
+  if (!Picsum::currentJpeg(p, n)) return sendErr("kein Bild", 404);
+  server.sendHeader("Cache-Control", "no-store");
+  server.setContentLength(n);
+  server.send(200, "image/jpeg", "");
+  server.client().write(p, n);
 }
 
 // ---------------- weitere Hintergrundbilder (je Seite) ----------------
@@ -860,6 +911,10 @@ void begin() {
   server.on("/api/events", HTTP_GET, apiEvents);
   server.on("/api/touch", HTTP_GET, apiTouch);
   server.on("/api/screen.diff", HTTP_GET, apiScreenDiff);
+  server.on("/api/picsum", HTTP_GET, apiPicsumGet);
+  server.on("/api/picsum", HTTP_POST, apiPicsumPost);
+  server.on("/api/picsum/img", HTTP_GET, apiPicsumImg);
+  server.on("/api/picsum.jpg", HTTP_GET, apiPicsumJpg);
   server.on("/api/matrix", HTTP_GET, apiMatrixGet);
   server.on("/api/matrix", HTTP_POST, apiMatrixPost);
   server.onNotFound(notFound);

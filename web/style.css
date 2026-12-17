@@ -255,3 +255,8 @@ body.hasbg::before{content:"";position:fixed;inset:0;z-index:-1;background:linea
 body.hasbg .card,body.hasbg aside,body.hasbg .savebar{background:rgba(var(--cardrgb),var(--cardA,.83));backdrop-filter:blur(8px)}
 body.hasbg header{background:rgba(56,62,66,calc(var(--cardA,.83) + .04));backdrop-filter:blur(8px)}
 body.hasbg .sys{background:rgba(56,62,66,calc(var(--cardA,.83) + .04))}
+
+.pxbox{border-left:3px solid var(--green);padding:2px 0 2px 10px;margin:4px 0 10px}
+.pxbox .btncol{margin-top:6px}
+footer.credit{text-align:center;font-size:12px;color:var(--muted);padding:18px 0 4px}
+body.hasbg footer.credit{color:#d8dce0;text-shadow:0 1px 3px #000}

@@ -10,6 +10,7 @@
 #include "Layout.h"
 #include "Values.h"
 #include "Gui.h"
+#include "Picsum.h"
 #include "Net.h"
 #include "Web.h"
 #include "Link.h"
@@ -107,6 +108,7 @@ void setup() {
   Net::begin();
   Web::begin();
   Link::begin();
+  Picsum::begin();
   Gui::offerRestore();   // neues Panel + Sicherung auf der Karte: Übernehmen anbieten
   Serial.printf("[boot] fertig, freier Stack loop: %u Bytes\n", uxTaskGetStackHighWaterMark(nullptr));
   Serial.printf("[mem] Heap frei %lu, PSRAM frei %lu\n", (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getFreePsram());
@@ -122,6 +124,7 @@ void loop() {
   Backup::loop();
   Board::loop();
   Matrix::loop();
+  Picsum::loop();
   Gui::loop();
   if (millis() - lastStatus > 1000) {
     lastStatus = millis();

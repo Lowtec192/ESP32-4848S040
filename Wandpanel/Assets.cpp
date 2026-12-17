@@ -6,6 +6,7 @@
 #include "config.h"
 #include <FFat.h>
 #include <map>
+#include "Picsum.h"
 
 namespace Gui {
 namespace Assets {
@@ -27,6 +28,7 @@ static uint8_t *loadFile(const char *path, size_t expect) {
 }
 
 const lv_image_dsc_t *background() {
+  if (const lv_image_dsc_t *p = Picsum::image()) return p;   // picsum.photos an und Bild da
   if (!bgTried) {
     bgTried = true;
     bgData = loadFile(BG_FILE, SCREEN_W * SCREEN_H * 2);
