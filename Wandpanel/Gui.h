@@ -32,6 +32,7 @@ namespace Gui {
   void progress(const String &title, int pct);   // Vollbild-Fortschritt (Update), pct < 0 = ausblenden
 
   void closeOverlays();
+  void remoteTouch(int x, int y, bool down);   // Bedienung aus der Weboberfläche (logische Koordinaten)
   // Texte des Uhren-Schoners (für die Uhr aus Matrix-Zeichen)
   void saverInfo(String &time, String &date, String &val, uint32_t &accent);               // Fenster und Schnellmenü schließen (vor Vollbild-Anzeigen)
   void offerRestore();                // Sicherung von der SD-Karte anbieten (nur bei frischem Panel)

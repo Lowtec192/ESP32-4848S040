@@ -43,7 +43,7 @@ function showTab(t) {
   if (t === 'designer') renderDesigner();
   if (t === 'files') loadFiles();
   if (t === 'system') loadSystemExtras();
-  if (t === 'overview') mxPoll(true);
+  if (t === 'overview') { mxPoll(true); LIVE.full = true; liveSchedule(50); }
   history.replaceState(null, '', '#' + t);
 }
 $$('nav a').forEach(a => a.onclick = () => showTab(a.dataset.tab));
@@ -160,6 +160,81 @@ async function refreshShot() {
   } catch (e) { $('#devHint').textContent = 'Fehler'; }
 }
 $('#dev').onclick = refreshShot;
+
+// ---------------- Panel live (Übersicht) ----------------
+// holt nur geänderte 32x32-Blöcke (/api/screen.diff) und schickt Finger als {"t":"tp"} über den WebSocket
+const LIVE = { sid: 1 + Math.floor(Math.random() * 2e9), busy: false, timer: null, down: false, lastMove: 0, frames: 0, bytes: 0, t0: Date.now(), full: true };
+function liveSchedule(ms) { clearTimeout(LIVE.timer); LIVE.timer = setTimeout(livePoll, ms); }
+async function livePoll() {
+  if (LIVE.busy) return;
+  if (S.tab !== 'overview' || document.hidden || !$('#liveOn').checked) { LIVE.full = true; return liveSchedule(800); }
+  LIVE.busy = true;
+  let wait = 350;
+  try {
+    const r = await fetch(`/api/screen.diff?s=${LIVE.sid}${LIVE.full ? '&full=1' : ''}`, { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const buf = await r.arrayBuffer(), dv = new DataView(buf);
+    if (buf.byteLength < 11 || dv.getUint8(0) !== 0x57) throw new Error('Antwort unbekannt');
+    LIVE.full = false;
+    const blk = dv.getUint8(8), n = dv.getUint16(9, true);
+    const ctx = $('#liveCv').getContext('2d'), img = ctx.createImageData(blk, blk), px = img.data;
+    let o = 11;
+    for (let k = 0; k < n; k++) {
+      const bx = dv.getUint8(o), by = dv.getUint8(o + 1); o += 2;
+      for (let i = 0; i < blk * blk; i++, o += 2) {
+        const v = dv.getUint16(o, true), j = i * 4;
+        px[j] = ((v >> 11) & 31) * 255 / 31; px[j + 1] = ((v >> 5) & 63) * 255 / 63; px[j + 2] = (v & 31) * 255 / 31; px[j + 3] = 255;
+      }
+      ctx.putImageData(img, bx * blk, by * blk);
+    }
+    LIVE.frames++; LIVE.bytes += buf.byteLength;
+    if (buf.byteLength > 150000) wait = 900;   // viel Bewegung (z. B. Matrix-Regen): seltener holen
+    if (LIVE.down) wait = 120;
+    const dt = (Date.now() - LIVE.t0) / 1000;
+    if (dt > 3) {
+      $('#liveState').textContent = `· live · ${(LIVE.frames / dt).toFixed(1).replace('.', ',')} Abrufe/s · ${Math.round(LIVE.bytes / dt / 1024)} kB/s`;
+      LIVE.frames = 0; LIVE.bytes = 0; LIVE.t0 = Date.now();
+    }
+  } catch (e) {
+    $('#liveState').textContent = '· keine Verbindung';
+    LIVE.full = true; wait = 2000;
+  } finally {
+    LIVE.busy = false;
+    liveSchedule(wait);
+  }
+}
+function livePos(e) {
+  const r = $('#liveCv').getBoundingClientRect();
+  return { x: Math.round((e.clientX - r.left) / r.width * 480), y: Math.round((e.clientY - r.top) / r.height * 480) };
+}
+function liveTouch(e, d) {
+  const p = livePos(e);
+  wsSend({ t: 'tp', x: Math.max(0, Math.min(479, p.x)), y: Math.max(0, Math.min(479, p.y)), d: d ? 1 : 0 });
+}
+{
+  const cv = $('#liveCv');
+  cv.addEventListener('pointerdown', e => {
+    e.preventDefault(); cv.setPointerCapture(e.pointerId);
+    LIVE.down = true; liveTouch(e, true); liveSchedule(100);
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!LIVE.down || Date.now() - LIVE.lastMove < 40) return;
+    LIVE.lastMove = Date.now(); liveTouch(e, true);
+  });
+  const up = e => { if (!LIVE.down) return; LIVE.down = false; liveTouch(e, false); liveSchedule(150); };
+  cv.addEventListener('pointerup', up);
+  cv.addEventListener('pointercancel', up);
+  cv.addEventListener('contextmenu', e => e.preventDefault());
+  $('#liveOn').onchange = () => { LIVE.full = true; liveSchedule(50); };
+  $('#liveWake').onclick = () => { wsSend({ t: 'wake' }); liveSchedule(200); };
+  $('#liveSave').onclick = () => {
+    const a = document.createElement('a');
+    a.download = `wandpanel-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`;
+    a.href = $('#liveCv').toDataURL('image/png'); a.click();
+  };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) liveSchedule(50); });
+  liveSchedule(300);
+}
 
 // ---------------- WebSocket ----------------
 async function wsConnect() {

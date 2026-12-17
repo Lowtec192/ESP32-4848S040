@@ -45,7 +45,19 @@
 
   <!-- Übersicht -->
   <section id="tab-overview" class="tab">
-    <div class="grid2">
+    <div class="ovtop">
+    <div class="card live">
+      <h3>Panel <span class="muted small" id="liveState"></span></h3>
+      <div class="livewrap"><canvas id="liveCv" width="480" height="480"></canvas></div>
+      <div class="liverow">
+        <label class="chk small"><input type="checkbox" id="liveOn" checked> live</label>
+        <button id="liveWake" class="small ghost">Aufwecken</button>
+        <button id="liveSave" class="small ghost">Bild speichern</button>
+      </div>
+      <p class="muted small">Bedienen wie am Panel: klicken = antippen, ziehen = wischen oder Regler bewegen, lange drücken = langes Drücken.</p>
+    </div>
+    <div>
+    <div class="grid2 ovright">
       <div class="card">
         <h3>Status</h3>
         <table class="kv" id="statusTbl"></table>
@@ -57,6 +69,8 @@
         <h3 style="margin-top:18px">Nachricht anzeigen</h3>
         <div class="row"><input id="toastText" placeholder="Text für das Panel"><button id="toastBtn">Senden</button></div>
       </div>
+    </div>
+    </div>
     </div>
     <div class="card">
       <h3>Matrix-Regen <span class="muted small" id="mxState"></span></h3>

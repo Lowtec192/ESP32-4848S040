@@ -234,3 +234,12 @@ a.btn:hover{filter:brightness(1.06)}
 .tile .whb i{display:block;width:100%;background:linear-gradient(#fff,#404040)}
 .tile .whp{position:absolute;right:10px;top:10px;width:44px;height:32px;border-radius:6px;background:rgba(127,127,127,.3);display:flex;align-items:center;justify-content:center}
 .tile .whp.on{background:var(--acc,#7ac143);color:#111}
+
+/* Übersicht: Panel live links, Status und Seiten rechts */
+.ovtop{display:grid;grid-template-columns:auto 1fr;gap:0 16px;align-items:start}
+.ovtop .ovright{grid-template-columns:1fr}
+@media (max-width:1100px){.ovtop{grid-template-columns:1fr}}
+.card.live{width:max-content;max-width:100%}
+.livewrap{padding:11px;margin:4px 0 12px}
+#liveCv{display:block;width:480px;max-width:100%;height:auto;aspect-ratio:1;border-radius:6px;box-shadow:0 0 0 10px #2a2e33,0 0 0 11px #555;background:#000;touch-action:none;cursor:pointer;user-select:none}
+.liverow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}

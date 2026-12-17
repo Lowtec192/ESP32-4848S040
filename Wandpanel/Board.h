@@ -37,4 +37,5 @@ namespace Board {
   // Bildschirminhalt als 16-Bit-BMP (so gedreht wie angezeigt)
   size_t screenshotSize();
   void screenshotWrite(Print &out);
+  void screenBlock(int bx, int by, int blk, uint16_t *out);   // Bildausschnitt für die Live-Ansicht
 }

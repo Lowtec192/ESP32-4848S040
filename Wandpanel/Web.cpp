@@ -249,6 +249,65 @@ static void apiScreen() {
   Board::screenshotWrite(c);
 }
 
+// Live-Ansicht: nur geänderte 32x32-Blöcke senden. Je Ansicht (sid) merkt sich das Panel die Prüfsummen
+// der zuletzt gesendeten Blöcke (2 Ansichten gleichzeitig). Antwort binär:
+// "WPD1", u16 Breite, u16 Höhe, u8 Blockgröße, u16 Anzahl, je Block: u8 bx, u8 by, blk*blk RGB565 (LE)
+static const int LV_BLK = 32, LV_NX = SCREEN_W / LV_BLK, LV_NY = SCREEN_H / LV_BLK;
+struct LiveView { uint32_t sid = 0, used = 0; uint32_t hash[LV_NX * LV_NY]; };
+static LiveView liveViews[2];
+
+static uint32_t blkHash(const uint16_t *p, int n) {
+  const uint32_t *w = (const uint32_t *)p;
+  uint32_t h = 2166136261u;
+  for (int i = 0; i < n / 2; i++) h = (h ^ w[i]) * 16777619u;
+  return h;
+}
+
+static void apiScreenDiff() {
+  if (!auth()) return;
+  uint32_t sid = strtoul(server.arg("s").c_str(), nullptr, 10);
+  bool full = server.hasArg("full");
+  LiveView *v = nullptr;
+  for (auto &l : liveViews)
+    if (l.sid == sid && sid) v = &l;
+  if (!v) {   // neue Ansicht: ältesten Platz nehmen, alles senden
+    v = liveViews[0].used <= liveViews[1].used ? &liveViews[0] : &liveViews[1];
+    v->sid = sid;
+    full = true;
+  }
+  v->used = millis();
+  static uint16_t *buf = nullptr;   // alle Blöcke dieses Abrufs (PSRAM, 460 kB)
+  if (!buf) buf = (uint16_t *)heap_caps_malloc(SCREEN_W * SCREEN_H * 2, MALLOC_CAP_SPIRAM);
+  if (!buf) return sendErr("kein Speicher");
+  uint8_t list[LV_NX * LV_NY][2];
+  int n = 0;
+  for (int by = 0; by < LV_NY; by++)
+    for (int bx = 0; bx < LV_NX; bx++) {
+      uint16_t *b = buf + n * LV_BLK * LV_BLK;
+      Board::screenBlock(bx, by, LV_BLK, b);
+      uint32_t h = blkHash(b, LV_BLK * LV_BLK);
+      int i = by * LV_NX + bx;
+      if (!full && v->hash[i] == h) continue;
+      v->hash[i] = h;
+      list[n][0] = bx;
+      list[n][1] = by;
+      n++;
+    }
+  size_t blkBytes = LV_BLK * LV_BLK * 2;
+  WiFiClient c = server.client();
+  c.setNoDelay(false);
+  server.setContentLength(11 + (size_t)n * (2 + blkBytes));
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/octet-stream", "");
+  uint8_t hdr[11] = {'W', 'P', 'D', '1', (uint8_t)(SCREEN_W & 255), (uint8_t)(SCREEN_W >> 8), (uint8_t)(SCREEN_H & 255),
+                     (uint8_t)(SCREEN_H >> 8), (uint8_t)LV_BLK, (uint8_t)(n & 255), (uint8_t)(n >> 8)};
+  c.write(hdr, sizeof(hdr));
+  for (int k = 0; k < n; k++) {
+    c.write(list[k], 2);
+    c.write((const uint8_t *)(buf + k * LV_BLK * LV_BLK), blkBytes);
+  }
+}
+
 static void apiScan() {
   if (!auth()) return;
   int n = WiFi.scanNetworks(false, false);
@@ -800,6 +859,7 @@ void begin() {
   server.on("/api/update/sd", HTTP_POST, apiSdUpdatePost);
   server.on("/api/events", HTTP_GET, apiEvents);
   server.on("/api/touch", HTTP_GET, apiTouch);
+  server.on("/api/screen.diff", HTTP_GET, apiScreenDiff);
   server.on("/api/matrix", HTTP_GET, apiMatrixGet);
   server.on("/api/matrix", HTTP_POST, apiMatrixPost);
   server.onNotFound(notFound);

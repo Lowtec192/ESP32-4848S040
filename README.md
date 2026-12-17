@@ -34,6 +34,7 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/ioBroker.esp32-4848s040](https
 - Firmware-Update per Datei oder online aus den GitHub-Releases (tägliche Prüfung, TLS mit Zertifikatsprüfung, SHA-256-Kontrolle)
 - Relais der Relais-Variante als Datenpunkte `relay:1` bis `relay:3`
 - Bildschirmfoto über `/api/screen.bmp`
+- **Panel live in der Übersicht**: das Web-UI zeigt den aktuellen Bildschirm (nur geänderte Bildteile werden übertragen) und lässt sich dort mit der Maus oder per Touch bedienen wie am Panel selbst
 
 ## Build
 
@@ -143,6 +144,7 @@ Ist ein Passwort gesetzt, gilt Basic-Auth oder der Header `X-API-Key`.
 | POST | `/api/display` | `{"wake":true}`, `{"toast":"Text","ms":3000}`, `{"brightness":60}`, Abgleich: `{"blTest":35,"blFreq":500}` (Tastgrad in % für 5 s) |
 | POST | `/api/relay` | `{"relay":1,"on":true}` |
 | GET | `/api/screen.bmp` | Bildschirmfoto (blockiert das Panel ca. 1 s) |
+| GET | `/api/screen.diff?s=<id>[&full=1]` | Live-Ansicht: nur seit dem letzten Abruf dieser Ansicht geänderte 32×32-Blöcke, binär (`WPD1`, u16 Breite, u16 Höhe, u8 Blockgröße, u16 Anzahl, je Block u8 bx, u8 by, RGB565 LE) |
 | GET/POST | `/api/bg` | Hintergrundbild (480×480 RGB565, multipart), `POST /api/bg/delete` |
 | GET | `/api/bgs` | Seitenbilder; `GET/POST /api/bgs/<name>` (480×480 RGB565), `POST /api/bgs/<name>/delete` |
 | GET | `/api/files?fs=sd\|int&path=/` | Dateiliste; `GET /api/files/get?fs&path[&dl=1]`, `POST /api/files/upload?fs&path` (multipart), `POST /api/files/op` (`{"op":"delete\|mkdir\|rename","fs","path","to"}`) |
@@ -182,6 +184,7 @@ Das Panel antwortet mit `info` einschließlich der Liste aller verwendeten IDs:
 | Panel → Adapter | `{"t":"st","page":0,"sleep":0,"brightness":80,"backlight":80,"sd":true,"update":"","relays":[…]}` | Zustand, bei jeder Änderung (ab 0.6.1) |
 | Panel → Adapter | `{"t":"page","page":1}` | Seite gewechselt |
 | Adapter → Panel | `{"t":"page","page":1}`, `{"t":"wake"}`, `{"t":"toast","text":"…","ms":3000}` | Steuerung |
+| Web-UI → Panel | `{"t":"tp","x":240,"y":300,"d":1}` (`d`:0 = loslassen) | Finger aus der Live-Ansicht, logische Koordinaten 0–479 |
 | Panel → Adapter | `{"t":"palm"}` | flache Hand erkannt (ab 0.7.0) |
 | Panel → Adapter | `{"t":"objq","to":3,"req":1,"q":"wohnzimmer soll","type":"number","write":true,"room":"","adapter":""}` | Datenpunkt-Suche aus dem Designer, vom Web-UI weitergereicht (ab 0.7.0) |
 | Adapter → Panel | `{"t":"objr","to":3,"req":1,"list":[…],"rooms":[…],"adapters":[…],"more":false}` | Antwort, geht ungeparst an Web-UI-Client `to`; `t` und `to` müssen zuerst stehen, höchstens ~12 kB |

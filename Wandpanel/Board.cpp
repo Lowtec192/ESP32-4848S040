@@ -351,4 +351,25 @@ void screenshotWrite(Print &out) {
   free(line);
 }
 
+// Block (bx, by) in logischen Koordinaten lesen (Größe blk x blk, Drehung berücksichtigt)
+void screenBlock(int bx, int by, int blk, uint16_t *out) {
+  uint16_t *fb = gfx->getFramebuffer();
+  if (!fb) return;
+  int x0 = bx * blk, y0 = by * blk;
+  if (rot == 0) {
+    for (int y = 0; y < blk; y++) memcpy(out + y * blk, fb + (y0 + y) * SCREEN_W + x0, blk * 2);
+    return;
+  }
+  for (int y = 0; y < blk; y++)
+    for (int x = 0; x < blk; x++) {
+      int lx = x0 + x, ly = y0 + y, px, py;
+      switch (rot) {
+        case 1: px = SCREEN_W - 1 - ly; py = lx; break;
+        case 2: px = SCREEN_W - 1 - lx; py = SCREEN_H - 1 - ly; break;
+        default: px = ly; py = SCREEN_H - 1 - lx; break;
+      }
+      out[y * blk + x] = fb[py * SCREEN_W + px];
+    }
+}
+
 }  // namespace Board

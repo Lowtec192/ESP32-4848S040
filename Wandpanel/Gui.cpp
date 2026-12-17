@@ -560,9 +560,44 @@ static void gestures(bool down) {
   }
 }
 
+// Bedienung aus der Weboberfläche (Übersicht → Panel): kleine Warteschlange, je Lesezyklus ein Ereignis,
+// damit auch ein kurzes Antippen (runter + hoch zwischen zwei Lesungen) als Klick ankommt.
+struct RemoteEv { int16_t x, y; bool down; };
+static RemoteEv remQ[8];
+static uint8_t remHead = 0, remCount = 0;
+static RemoteEv remCur = {0, 0, false};
+static bool remActive = false;
+static uint32_t remLast = 0;
+
+void remoteTouch(int x, int y, bool down) {
+  RemoteEv e = {(int16_t)constrain(x, 0, SCREEN_W - 1), (int16_t)constrain(y, 0, SCREEN_H - 1), down};
+  remLast = millis();
+  if (remCount) {   // aufeinanderfolgende Bewegungen zusammenfassen
+    RemoteEv &last = remQ[(remHead + remCount - 1) % 8];
+    if (last.down && down) { last = e; return; }
+  }
+  if (remCount == 8) { remHead = (remHead + 1) % 8; remCount--; }   // voll: ältestes verwerfen
+  remQ[(remHead + remCount) % 8] = e;
+  remCount++;
+}
+
 static void touchCb(lv_indev_t *, lv_indev_data_t *data) {
   int16_t x, y;
   bool down = Board::touchRead(x, y);
+  bool remote = false;
+  if (!down && (remCount || remActive)) {   // echte Berührung hat Vorrang
+    if (remCount) {
+      remCur = remQ[remHead];
+      remHead = (remHead + 1) % 8;
+      remCount--;
+    }
+    if (!remCount && remCur.down && millis() - remLast > 5000) remCur.down = false;   // Browser weg: Finger lösen
+    remActive = remCur.down || remCount;
+    x = remCur.x;
+    y = remCur.y;
+    down = remCur.down;
+    remote = true;
+  }
   if (palmHold) {   // die Hand liegt noch: weder aufwecken noch bedienen
     if (!down) {
       palmHold = false;
@@ -584,7 +619,7 @@ static void touchCb(lv_indev_t *, lv_indev_data_t *data) {
     data->state = LV_INDEV_STATE_RELEASED;
     return;
   }
-  gestures(down);
+  if (!remote) gestures(down);   // Patschen/Zoomen nur mit echten Fingern
   data->point.x = x;
   data->point.y = y;
   data->state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;

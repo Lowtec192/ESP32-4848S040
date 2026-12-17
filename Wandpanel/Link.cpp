@@ -140,6 +140,8 @@ static void handle(uint8_t num, const char *payload, size_t len) {
   } else if (!strcmp(t, "page")) {
     Gui::showPage(d["page"] | 0);
     Gui::wake();
+  } else if (!strcmp(t, "tp") && roles[num] == R_UI) {   // {"t":"tp","x":120,"y":300,"d":1} Finger aus der Weboberfläche
+    Gui::remoteTouch(d["x"] | 0, d["y"] | 0, (d["d"] | 0) != 0);
   } else if (!strcmp(t, "wake")) {
     Gui::wake();
   } else if (!strcmp(t, "toast")) {
