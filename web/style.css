@@ -243,3 +243,15 @@ a.btn:hover{filter:brightness(1.06)}
 .livewrap{padding:11px;margin:4px 0 12px}
 #liveCv{display:block;width:480px;max-width:100%;height:auto;aspect-ratio:1;border-radius:6px;box-shadow:0 0 0 10px #2a2e33,0 0 0 11px #555;background:#000;touch-action:none;cursor:pointer;user-select:none}
 .liverow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+
+/* Hintergrundbild (picsum.photos): Bild abgedunkelt bzw. aufgehellt, Karten durchscheinend */
+:root{--bgrgb:242,243,244;--cardrgb:255,255,255}
+[data-theme=dark]{--bgrgb:27,30,33;--cardrgb:37,41,45}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bgrgb:27,30,33;--cardrgb:37,41,45}}
+html{background:var(--bg)}
+body.hasbg{background:transparent}
+body.hasbg::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-gradient(rgba(var(--bgrgb),var(--bgdim,.66)),rgba(var(--bgrgb),calc(var(--bgdim,.66) + .12))),var(--bgimg) center/cover no-repeat;animation:bgin .8s ease}
+@keyframes bgin{from{opacity:0}to{opacity:1}}
+body.hasbg .card,body.hasbg aside,body.hasbg .savebar{background:rgba(var(--cardrgb),var(--cardA,.83));backdrop-filter:blur(8px)}
+body.hasbg header{background:rgba(56,62,66,calc(var(--cardA,.83) + .04));backdrop-filter:blur(8px)}
+body.hasbg .sys{background:rgba(56,62,66,calc(var(--cardA,.83) + .04))}

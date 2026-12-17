@@ -64,6 +64,12 @@ void Settings::load() {
   mxColor = prefs.getString("mxcol", mxColor);
   mxText = prefs.getString("mxtxt", mxText);
   mxSize = prefs.getUChar("mxsize", mxSize);
+  uiBg = prefs.getBool("uibg", uiBg);
+  uiChange = prefs.getUShort("uichg", uiChange);
+  uiBlur = prefs.getUChar("uiblur", uiBlur);
+  uiGray = prefs.getBool("uigray", uiGray);
+  uiTrans = prefs.getUChar("uitr", uiTrans);
+  uiPin = prefs.getString("uipin", uiPin);
   prefs.end();
 }
 
@@ -113,6 +119,12 @@ void Settings::save() {
   prefs.putString("mxcol", mxColor);
   prefs.putString("mxtxt", mxText);
   prefs.putUChar("mxsize", mxSize);
+  prefs.putBool("uibg", uiBg);
+  prefs.putUShort("uichg", uiChange);
+  prefs.putUChar("uiblur", uiBlur);
+  prefs.putBool("uigray", uiGray);
+  prefs.putUChar("uitr", uiTrans);
+  prefs.putString("uipin", uiPin);
   prefs.end();
 }
 
@@ -158,6 +170,12 @@ void Settings::toJson(JsonObject o, bool withSecrets) const {
   o["mxColor"] = mxColor;
   o["mxText"] = mxText;
   o["mxSize"] = mxSize;
+  o["uiBg"] = uiBg;
+  o["uiChange"] = uiChange;
+  o["uiBlur"] = uiBlur;
+  o["uiGray"] = uiGray;
+  o["uiTrans"] = uiTrans;
+  o["uiPin"] = uiPin;
   // Passwörter werden nie ausgeliefert, nur ob eins gesetzt ist
   o["wifiPassSet"] = wifiPass.length() > 0;
   o["webPassSet"] = webPass.length() > 0;
@@ -248,6 +266,16 @@ bool Settings::fromJson(JsonObjectConst o) {
   takeNum(o, "mxSpeed", mxSpeed, 25, 400);
   takeNum(o, "mxDensity", mxDensity, 1, 100);
   takeNum(o, "mxSize", mxSize, 0, 2);
+  if (o["uiBg"].is<bool>()) uiBg = o["uiBg"];
+  if (o["uiGray"].is<bool>()) uiGray = o["uiGray"];
+  takeNum(o, "uiChange", uiChange, 0, 1440);
+  takeNum(o, "uiBlur", uiBlur, 0, 10);
+  takeNum(o, "uiTrans", uiTrans, 0, 100);
+  if (takeStr(o, "uiPin", s)) {   // nur a-z, 0-9, höchstens 32 Zeichen
+    bool ok = s.length() <= 32;
+    for (char c : s) ok = ok && isalnum((unsigned char)c);
+    if (ok) uiPin = s;
+  }
   if (takeStr(o, "mxColor", s) && s.length() == 7 && s[0] == '#') mxColor = s;
   if (o["mxText"].is<const char *>()) {
     s = o["mxText"].as<const char *>();

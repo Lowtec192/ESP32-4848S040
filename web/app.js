@@ -1145,6 +1145,7 @@ async function loadSettings() {
     $('#userName').textContent = s.webUser;
     ['brightness', 'dimBrightness', 'blMin', 'blMax'].forEach(k => $('#v_' + k).textContent = $('#s_' + k).value + ' %');
     palmVis();
+    uiFill(); bgApply();
   } catch (e) { $('#setMsg').textContent = 'Laden fehlgeschlagen: ' + e.message; }
 }
 ['brightness', 'dimBrightness'].forEach(k => $('#s_' + k).oninput = e => $('#v_' + k).textContent = e.target.value + ' %');
@@ -1222,6 +1223,79 @@ $('#logout').onclick = () => {
   const x = new XMLHttpRequest(); x.open('GET', '/api/status', true, 'abmelden', 'x' + Date.now());
   x.onloadend = () => location.reload(); x.send();
 };
+
+// ---------------- Oberfläche: Hintergrundbild von picsum.photos ----------------
+// Das Bild lädt der Browser direkt aus dem Internet, das Panel selbst lädt nichts.
+const BG = { salt: '', cur: '', url: '' };
+function bgTrans(t) {
+  t = Math.max(0, Math.min(100, +t || 0)) / 100;   // 0 = Bild kaum zu sehen, 100 = kräftig, Karten durchscheinend
+  const r = document.documentElement.style;
+  r.setProperty('--bgdim', (.88 - .78 * t).toFixed(3));
+  r.setProperty('--cardA', (.96 - .42 * t).toFixed(3));
+}
+function bgApply(c) {
+  c = c || S.settings;
+  const b = document.body;
+  if (!c || !c.uiBg) { b.classList.remove('hasbg'); BG.url = ''; return; }
+  bgTrans(c.uiTrans ?? 30);
+  const d = devicePixelRatio || 1, w = Math.min(2560, Math.round(innerWidth * d)), h = Math.min(1600, Math.round(innerHeight * d));
+  const local = Date.now() - new Date().getTimezoneOffset() * 60000;   // „täglich“ wechselt um Mitternacht Ortszeit
+  const seed = c.uiPin ? c.uiPin : c.uiChange > 0 && !BG.salt ? 'wp' + Math.floor(local / (c.uiChange * 60000)) : 'r' + (BG.salt || Math.random().toString(36).slice(2, 12));
+  BG.cur = seed;
+  const q = []; if (c.uiGray) q.push('grayscale'); if (c.uiBlur) q.push('blur=' + c.uiBlur);
+  const url = `https://picsum.photos/seed/${seed}/${w}/${h}` + (q.length ? '?' + q.join('&') : '');
+  if (url === BG.url) { b.classList.add('hasbg'); return; }
+  BG.url = url;
+  const img = new Image();
+  img.onload = () => { if (BG.url !== url) return; document.documentElement.style.setProperty('--bgimg', `url("${url}")`); b.classList.add('hasbg'); };
+  img.onerror = () => { if (BG.url === url) b.classList.remove('hasbg'); };   // kein Internet: normaler Hintergrund
+  img.src = url;
+}
+function uiFill() {
+  const s = S.settings || {};
+  $('#ui_bg').checked = !!s.uiBg; $('#ui_change').value = s.uiChange ?? 60; $('#ui_blur').value = s.uiBlur ?? 0;
+  $('#ui_gray').checked = !!s.uiGray; $('#ui_trans').value = s.uiTrans ?? 30; $('#ui_pin').checked = !!s.uiPin;
+  if (![...$('#ui_blur').options].some(o => o.value == s.uiBlur)) $('#ui_blur').value = s.uiBlur > 3 ? 6 : s.uiBlur ? 2 : 0;
+  $('#ui_transV').textContent = $('#ui_trans').value + ' %';
+  uiUpd();
+}
+function uiUpd() {
+  const on = $('#ui_bg').checked;
+  ['#ui_blur', '#ui_gray', '#ui_next', '#ui_trans', '#ui_pin'].forEach(k => $(k).disabled = !on);
+  $('#ui_change').disabled = !on || $('#ui_pin').checked;
+}
+let uiT = null, uiSeq = 0;
+function uiSave(delay = 300) {
+  clearTimeout(uiT);
+  $('#uiState').innerHTML = '<span class="muted">· speichert …</span>';
+  uiT = setTimeout(async () => {
+    const o = { uiBg: $('#ui_bg').checked, uiChange: +$('#ui_change').value, uiBlur: +$('#ui_blur').value, uiGray: $('#ui_gray').checked,
+      uiTrans: +$('#ui_trans').value, uiPin: $('#ui_pin').checked ? BG.cur : '' };
+    const my = ++uiSeq;
+    try {
+      await api('/api/settings', { json: o });
+      Object.assign(S.settings || (S.settings = {}), o);
+      if (my === uiSeq) { $('#uiState').innerHTML = '<span class="ok">· ✓ gespeichert</span>'; setTimeout(() => { if (my === uiSeq) $('#uiState').textContent = ''; }, 2500); }
+    } catch (e) { $('#uiState').innerHTML = '<span class="err">· nicht gespeichert: ' + esc(e.message) + '</span>'; }
+  }, delay);
+}
+function uiLocal() {   // sofort im eigenen Browser zeigen, unabhängig vom Speichern
+  const c = Object.assign({}, S.settings, { uiBg: $('#ui_bg').checked, uiChange: +$('#ui_change').value, uiBlur: +$('#ui_blur').value,
+    uiGray: $('#ui_gray').checked, uiTrans: +$('#ui_trans').value, uiPin: $('#ui_pin').checked ? BG.cur : '' });
+  bgApply(c);
+}
+['#ui_bg', '#ui_change', '#ui_blur', '#ui_gray', '#ui_pin'].forEach(k => $(k).addEventListener('change', () => { uiUpd(); uiLocal(); uiSave(); }));
+$('#ui_trans').oninput = e => { $('#ui_transV').textContent = e.target.value + ' %'; bgTrans(e.target.value); };
+$('#ui_trans').onchange = () => uiSave(150);
+$('#ui_next').onclick = () => {
+  BG.salt = Math.random().toString(36).slice(2, 12);
+  if ($('#ui_pin').checked) { $('#ui_pin').checked = false; uiUpd(); uiLocal(); uiSave(); }   // festes Bild wieder freigeben
+  else uiLocal();
+};
+let bgRs = 0;
+addEventListener('resize', () => { clearTimeout(bgRs); bgRs = setTimeout(() => bgApply(), 800); });
+// stündlich/täglich: beim nächsten Wechsel auch in einem offenen Fenster umschalten
+setInterval(() => { if (!BG.salt && !document.hidden) bgApply(); }, 60000);
 
 // ---------------- System ----------------
 $('#fwBtn').onclick = () => {
@@ -1483,7 +1557,7 @@ $('#evRefresh').onclick = loadEvents;
 // ---------------- Start ----------------
 (async function init() {
   showTab(location.hash.slice(1) || 'overview');
-  try { S.settings = await api('/api/settings'); $('#userBox').classList.toggle('hidden', !S.settings.webPassSet); $('#userName').textContent = S.settings.webUser; } catch (e) {}
+  try { S.settings = await api('/api/settings'); $('#userBox').classList.toggle('hidden', !S.settings.webPassSet); $('#userName').textContent = S.settings.webUser; uiFill(); bgApply(); } catch (e) {}
   await pollStatus();
   try { await loadLayout(); } catch (e) {}
   wsConnect();

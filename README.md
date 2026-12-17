@@ -30,6 +30,7 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/ioBroker.esp32-4848s040](https
 - Beleuchtung mit gleichmäßiger Kennlinie, weichem Überblenden und Abgleich des nutzbaren Bereichs (PWM-Frequenz, Unter-/Obergrenze) unter **Einstellungen → Anzeige**
 - Optionale PIN (bis 8 Ziffern) für WLAN-Wechsel und Update am Panel; ein neues WLAN wird erst getestet und bei Fehlschlag nach 20 s auf das alte zurückgestellt
 - Web-Oberfläche im USB-Gate-Design: Übersicht, Seiten-Designer mit Live-Vorschau, Einstellungen, System
+- Optional zufälliges Hintergrundbild für die Web-Oberfläche von [picsum.photos](https://picsum.photos) (Einstellungen → Oberfläche): neues Bild bei jedem Aufruf, stündlich oder täglich, Unschärfe, schwarz-weiß, Transparenz, „Anderes Bild“ und „dieses Bild dauerhaft verwenden“. Das Bild lädt der Browser, das Panel selbst braucht dafür kein Internet
 - WLAN-Einrichtung über einen eigenen Access Point mit QR-Code auf dem Display
 - Firmware-Update per Datei oder online aus den GitHub-Releases (tägliche Prüfung, TLS mit Zertifikatsprüfung, SHA-256-Kontrolle)
 - Relais der Relais-Variante als Datenpunkte `relay:1` bis `relay:3`
@@ -136,7 +137,7 @@ Ist ein Passwort gesetzt, gilt Basic-Auth oder der Header `X-API-Key`.
 | Methode | Pfad | Zweck |
 |---|---|---|
 | GET | `/api/status` | Zustand, Systemwerte |
-| GET/POST | `/api/settings` | Einstellungen |
+| GET/POST | `/api/settings` | Einstellungen (POST nimmt auch einzelne Felder, z. B. `{"uiBg":true,"uiChange":60,"uiBlur":0,"uiGray":false,"uiTrans":30,"uiPin":""}` für das Hintergrundbild der Web-Oberfläche) |
 | GET/POST | `/api/layout` | Seiten-Layout (JSON) |
 | POST | `/api/layout/reset` | Vorgabe-Layout |
 | GET/POST | `/api/values` | Werte lesen / setzen `{"id":"wert"}` |

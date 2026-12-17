@@ -53,6 +53,13 @@ struct Settings {
   int8_t buzzerPin = -1;          // Summer an freiem GPIO, -1 = keiner
   bool buzzerPassive = true;      // passiv (Ton per PWM) oder aktiv (an/aus)
   bool clickSound = false;        // Ton beim Tippen
+  // Web-Oberfläche: zufälliges Hintergrundbild von picsum.photos (lädt der Browser, nicht das Panel)
+  bool uiBg = false;
+  uint16_t uiChange = 60;         // neues Bild: 0 = bei jedem Aufruf, 60 = stündlich, 1440 = täglich
+  uint8_t uiBlur = 0;             // Unschärfe 0 = aus, 1..10 (picsum ?blur=)
+  bool uiGray = false;            // schwarz-weiß
+  uint8_t uiTrans = 30;           // Transparenz 0..100 %: wie stark Bild und Karten durchscheinen
+  String uiPin;                   // festes Bild (picsum-Seed), leer = wechselt
   // SD-Karte
   bool autoBackup = true;         // nach Änderungen automatisch auf die Karte sichern
 
