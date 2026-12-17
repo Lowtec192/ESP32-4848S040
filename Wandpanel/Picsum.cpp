@@ -1,7 +1,7 @@
 // Zufälliges Hintergrundbild von picsum.photos, vom Panel selbst geladen (siehe Picsum.h).
 // Ablauf im Task (Kern 0, niedrige Priorität):
 //   https://picsum.photos/480/480.jpg  → 302 auf fastly.picsum.photos/id/<id>/480/480.jpg?hmac=…
-//   JPEG in den PSRAM laden, mit TJpgDec (aus LVGL) in den hinteren Puffer dekodieren, abdunkeln,
+//   JPEG in den PSRAM laden, mit stb_image in den hinteren Puffer dekodieren (auch progressiv), abdunkeln,
 //   im internen Speicher sichern und fertig melden. loop() tauscht dann nur die Puffer.
 // Unschärfe und schwarz-weiß rechnet picsum; bei Änderung wird dasselbe Bild (gleiche ID) neu geholt.
 #include "Picsum.h"
@@ -16,15 +16,14 @@
 #include <FFat.h>
 #include <SD.h>
 #include <time.h>
-#if __has_include(<libs/tjpgd/tjpgd.h>)
-#include <libs/tjpgd/tjpgd.h>
-#else
-#include <src/libs/tjpgd/tjpgd.h>
-#endif
 #include <esp_heap_caps.h>
 
 extern const uint8_t ca_bundle_start[] asm("_binary_x509_crt_bundle_start");
 extern const uint8_t ca_bundle_end[] asm("_binary_x509_crt_bundle_end");
+
+// StbJpeg.cpp
+uint8_t *stbJpegDecode(const uint8_t *data, size_t len, int *w, int *h, const char **err);
+void stbJpegFree(uint8_t *p);
 
 namespace Picsum {
 
@@ -32,7 +31,6 @@ static const int N = SCREEN_W;   // 480 x 480
 static const char *JPG_FILE = "/picsum.jpg";
 static const char *META_FILE = "/picsum.json";
 static const size_t JPG_MAX = 400 * 1024;
-static const size_t POOL = 16 * 1024;
 
 struct Meta {
   int id = -1;
@@ -59,66 +57,38 @@ static uint8_t lastBlur = 0, lastDark = 0;
 static bool timeValid() { return time(nullptr) > 1700000000; }
 
 // ---------------- Dekodieren ----------------
-struct Dev {
-  const uint8_t *p;
-  size_t len, pos;
-  int S, offX, offY;
-  uint16_t *out;
-  uint16_t mul;   // Helligkeit * 256
-};
-
-static size_t inFn(JDEC *jd, uint8_t *b, size_t n) {
-  Dev *d = (Dev *)jd->device;
-  n = min(n, d->len - d->pos);
-  if (b) memcpy(b, d->p + d->pos, n);
-  d->pos += n;
-  return n;
-}
-
-// mittiger quadratischer Ausschnitt, auf 480 x 480 abgebildet (nächster Nachbar; picsum liefert ohnehin 480 x 480)
-static int outFn(JDEC *jd, void *bmp, JRECT *r) {
-  Dev *d = (Dev *)jd->device;
-  const uint8_t *px = (const uint8_t *)bmp;   // B, G, R
-  int w = r->right - r->left + 1;
-  for (int y = r->top; y <= r->bottom; y++) {
-    int sy = y - d->offY;
-    if (sy < 0 || sy >= d->S) continue;
-    int dy0 = sy * N / d->S, dy1 = max(dy0 + 1, (sy + 1) * N / d->S);
-    const uint8_t *p = px + (size_t)(y - r->top) * w * 3;
-    for (int x = r->left; x <= r->right; x++, p += 3) {
-      int sx = x - d->offX;
-      if (sx < 0 || sx >= d->S) continue;
-      int dx0 = sx * N / d->S, dx1 = max(dx0 + 1, (sx + 1) * N / d->S);
-      uint8_t b = (p[0] * d->mul) >> 8, g = (p[1] * d->mul) >> 8, rr = (p[2] * d->mul) >> 8;
-      uint16_t c = ((rr >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
-      for (int dy = dy0; dy < dy1 && dy < N; dy++)
-        for (int dx = dx0; dx < dx1 && dx < N; dx++) d->out[(size_t)dy * N + dx] = c;
-    }
-  }
-  return 1;
-}
+// stb_image (StbJpeg.cpp): auch progressive JPEGs. Mittiger quadratischer Ausschnitt auf 480 x 480,
+// beim Verkleinern Mittelwert über die Quellpixel, dabei abdunkeln und nach RGB565 wandeln.
 
 static bool decode(const uint8_t *jpg, size_t len, uint8_t *out) {
-  uint8_t *pool = (uint8_t *)heap_caps_malloc(POOL, MALLOC_CAP_SPIRAM);
-  if (!pool) { lastError = "zu wenig Speicher"; return false; }
-  Dev d = {jpg, len, 0, 0, 0, 0, (uint16_t *)out, (uint16_t)((100 - constrain((int)settings.pxDark, 0, 80)) * 256 / 100)};
-  JDEC jd;
   uint32_t t0 = millis();
-  JRESULT rc = jd_prepare(&jd, inFn, pool, POOL, &d);
-  bool ok = false;
-  if (rc != JDR_OK) lastError = "Bild nicht lesbar (nur Baseline-JPEG, Fehler " + String(rc) + ")";
-  else {
-    d.S = min(jd.width, jd.height);
-    d.offX = (jd.width - d.S) / 2;
-    d.offY = (jd.height - d.S) / 2;
-    if (d.S < N) memset(out, 0, (size_t)N * N * 2);
-    rc = jd_decomp(&jd, outFn, 0);
-    ok = rc == JDR_OK;
-    if (!ok) lastError = "Fehler beim Dekodieren (" + String(rc) + ")";
+  int W = 0, H = 0;
+  const char *why = nullptr;
+  uint8_t *rgb = ::stbJpegDecode(jpg, len, &W, &H, &why);
+  if (!rgb) {
+    lastError = String("Bild nicht lesbar (") + (why ? why : "unbekannt") + ")";
+    return false;
   }
-  heap_caps_free(pool);
+  uint32_t mul = (100 - constrain((int)settings.pxDark, 0, 80)) * 256 / 100;
+  int S = min(W, H), offX = (W - S) / 2, offY = (H - S) / 2;
+  uint16_t *o = (uint16_t *)out;
+  for (int y = 0; y < N; y++) {
+    int sy0 = offY + y * S / N, sy1 = max(sy0 + 1, offY + (y + 1) * S / N);
+    for (int x = 0; x < N; x++) {
+      int sx0 = offX + x * S / N, sx1 = max(sx0 + 1, offX + (x + 1) * S / N);
+      uint32_t r = 0, g = 0, b = 0, c = 0;
+      for (int sy = sy0; sy < sy1; sy++) {
+        const uint8_t *p = rgb + ((size_t)sy * W + sx0) * 3;
+        for (int sx = sx0; sx < sx1; sx++, p += 3) { r += p[0]; g += p[1]; b += p[2]; c++; }
+      }
+      r = r * mul / (c << 8); g = g * mul / (c << 8); b = b * mul / (c << 8);
+      o[(size_t)y * N + x] = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+    }
+    if ((y & 31) == 31) vTaskDelay(1);   // Kern 0 nicht ganz blockieren
+  }
+  ::stbJpegFree(rgb);
   lastDecodeMs = millis() - t0;
-  return ok;
+  return true;
 }
 
 // ---------------- Laden ----------------
@@ -370,7 +340,7 @@ void begin() {
   lastBlur = settings.pxBlur;
   lastGray = settings.pxGray;
   lastDark = settings.pxDark;
-  xTaskCreatePinnedToCore(taskFn, "picsum", 10240, nullptr, 1, &task, 0);
+  xTaskCreatePinnedToCore(taskFn, "picsum", 16384, nullptr, 1, &task, 0);
 }
 
 void loop() {
