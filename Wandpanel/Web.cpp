@@ -83,6 +83,7 @@ static void apiStatus() {
   d["boardName"] = BOARD_NAME;
   d["w"] = SCREEN_W;
   d["h"] = SCREEN_H;
+  d["colsMax"] = GRID_COLS_MAX;
   d["hasRelays"] = (bool)HAS_RELAYS;
   d["hasBuzzer"] = (bool)HAS_BUZZER;
   d["fwFile"] = FW_FILE;

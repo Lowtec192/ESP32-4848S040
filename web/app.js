@@ -80,10 +80,10 @@ const fsize = b => b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(b < 10
 
 // ---------------- Gerät ----------------
 // Auflösung und Ausstattung meldet die Firmware in /api/status (4848S040: 480 x 480, Panda Touch: 800 x 480)
-const SCR = { W: 480, H: 480, board: '' };
+const SCR = { W: 480, H: 480, cols: 6, board: '' };
 function boardApply(s) {
   if (!s.board || SCR.board === s.board) return;
-  SCR.board = s.board; SCR.W = s.w || 480; SCR.H = s.h || 480;
+  SCR.board = s.board; SCR.W = s.w || 480; SCR.H = s.h || 480; SCR.cols = s.colsMax || 6;
   PV.W = SCR.W; PV.H = SCR.H;
   const root = document.documentElement.style, wide = SCR.W !== SCR.H, noSd = s.sd && s.sd.slot === false;
   root.setProperty('--pw', SCR.W + 'px'); root.setProperty('--ph', SCR.H + 'px'); root.setProperty('--par', SCR.W + ' / ' + SCR.H);
@@ -347,8 +347,8 @@ function setDirty() { const d = JSON.stringify(S.layout) !== S.saved; $('#dirty'
 function renderDesigner() {
   if (!S.layout) return;
   if (S.page >= S.layout.pages.length || S.page < -1) S.page = 0;
-  const sel = (id, v) => { $(id).innerHTML = Array.from({ length: 5 }, (_, i) => `<option ${i + 2 === v ? 'selected' : ''}>${i + 2}</option>`).join(''); };
-  sel('#gCols', S.layout.grid.cols); sel('#gRows', S.layout.grid.rows);
+  const sel = (id, v, max) => { $(id).innerHTML = Array.from({ length: max - 1 }, (_, i) => `<option ${i + 2 === v ? 'selected' : ''}>${i + 2}</option>`).join(''); };
+  sel('#gCols', S.layout.grid.cols, SCR.cols); sel('#gRows', S.layout.grid.rows, 6);
   const th = theme(), sv = saver();
   $('#gAccent').value = th.accent || '#7ac143';
   $('#gMode').value = th.mode || 'dark';

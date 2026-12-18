@@ -8,6 +8,7 @@
 // ---------- Display (RGB-Parallel, nur DE, keine Initialisierung nötig) ----------
 #define SCREEN_W 800
 #define SCREEN_H 480
+#define GRID_COLS_MAX 8                        // Spalten im Seitenraster (Zeilen immer bis 6)
 #define PIN_BL       21
 #define PIN_LCD_RST  46
 #define PIN_LCD_DE   38

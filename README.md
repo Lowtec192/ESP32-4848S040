@@ -19,7 +19,7 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/ioBroker.esp32-4848s040](https
 
 ## Funktionen
 
-- Kachel-Seiten im Raster (2–6 Spalten/Zeilen), Wechsel per Wischen in der richtigen Richtung
+- Kachel-Seiten im Raster (2–6 Spalten/Zeilen, Panda Touch bis 8 Spalten), Wechsel per Wischen in der richtigen Richtung
 - Kacheltypen: **Wert**, **Schalter**, **Taster** (mit Rückmeldung), **Szene** (mehrere Datenpunkte auf einmal), **Schieberegler/Dimmer**, **Rollladen** (Auf/Stopp/Ab, Position), **Farbe/Farbtemperatur** (Farbwahl-Fenster), **Thermostat** (Ist/Soll mit − / +, optional Ein/Aus und Betriebsart im Fenster), **Verlauf** (Diagramm mit bis zu 5 Linien, im Panel aufgezeichnet), **Farbkreis** (Farbe direkt auf der Kachel wählen, optional mit Helligkeit und Ein/Aus; kleine Kacheln öffnen ein Fenster mit großem Kreis und Farbvorlagen), **Uhr**, **Text**
 - Je Kachel: Schriftgröße für Beschriftung und Wert, Hintergrundfarbe, Rückfrage vor dem Auslösen, zweite Aktion bei langem Drücken
 - Helles oder dunkles Design, Akzentfarbe, Hintergrundbild mit halbtransparenten Kacheln

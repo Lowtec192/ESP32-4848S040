@@ -65,7 +65,10 @@ static bool knownType(const char *t) {
 static bool validate(JsonDocument &d, String &err) {
   if (!d["pages"].is<JsonArray>()) { err = "pages fehlt"; return false; }
   int cols = d["grid"]["cols"] | 4, rows = d["grid"]["rows"] | 4;
-  if (cols < 2 || cols > 6 || rows < 2 || rows > 6) { err = "Raster muss 2..6 Spalten/Zeilen haben"; return false; }
+  if (cols < 2 || cols > GRID_COLS_MAX || rows < 2 || rows > 6) {
+    err = "Raster: 2 bis " + String(GRID_COLS_MAX) + " Spalten und 2 bis 6 Zeilen möglich";
+    return false;
+  }
   d["grid"]["cols"] = cols;
   d["grid"]["rows"] = rows;
   if (!d["theme"]["accent"].is<const char *>()) d["theme"]["accent"] = "#7ac143";
@@ -88,7 +91,7 @@ static bool validate(JsonDocument &d, String &err) {
     pi++;
     if (!p["tiles"].is<JsonArray>()) p["tiles"].to<JsonArray>();
     JsonArray tiles = p["tiles"];
-    if (tiles.size() > 36) { err = "Seite " + String(pi) + ": höchstens 36 Kacheln"; return false; }
+    if (tiles.size() > GRID_COLS_MAX * 6) { err = "Seite " + String(pi) + ": höchstens " + String(GRID_COLS_MAX * 6) + " Kacheln"; return false; }
     for (JsonObject t : tiles) {
       if (!knownType(t["type"])) { err = "Seite " + String(pi) + ": unbekannter Kacheltyp"; return false; }
       int c = t["col"] | 0, r = t["row"] | 0, w = t["w"] | 1, h = t["h"] | 1;

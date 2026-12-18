@@ -7,6 +7,7 @@
 // ---------- Display (ST7701S, RGB-Parallel, Initialisierung per SPI) ----------
 #define SCREEN_W 480
 #define SCREEN_H 480
+#define GRID_COLS_MAX 6                        // Spalten im Seitenraster (Zeilen immer bis 6)
 #define PIN_BL       38
 #define PIN_LCD_CS   39
 #define PIN_LCD_SCK  48
