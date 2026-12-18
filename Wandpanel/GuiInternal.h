@@ -55,6 +55,11 @@ struct Tile {
   bool narrow = false;                 // schmale Kachel (unter NARROW_W): vereinfachter Aufbau, kleinere Schrift
   double div = 1;                      // Regler: Ganzzahl = Wert * div
   bool dragging = false;
+  uint32_t txt = 0;                    // Schriftfarbe (Vorgabe, eigene oder passend zur Hintergrundfarbe)
+  uint32_t iconCol = 0, iconOffCol = 0;   // Icon, im Zustand „aus“ (Zustand „an“ ohne eigene Farbe: th.onText)
+  bool iconOwn = false;                // iconCol ist im Designer festgelegt
+  String lock;                         // Datenpunkt, der die Kachel sperrt
+  lv_obj_t *lockBox = nullptr;         // Abdeckung, solange gesperrt
 };
 
 extern std::vector<Tile> tiles;

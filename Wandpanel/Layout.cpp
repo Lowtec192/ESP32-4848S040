@@ -171,7 +171,7 @@ std::vector<String> ids() {
   for (JsonObject p : layoutDoc["pages"].as<JsonArray>())
     for (JsonObject t : p["tiles"].as<JsonArray>())
     {
-      for (const char *k : {"state", "target", "fb", "ct", "mode", "power"}) {
+      for (const char *k : {"state", "target", "fb", "ct", "mode", "power", "lock"}) {
         const char *v = t[k];
         if (v && *v && strncmp(v, "relay:", 6) != 0) s.insert(String(v));
       }
@@ -181,7 +181,7 @@ std::vector<String> ids() {
       }
     }
   for (JsonObject t : layoutDoc["quick"]["tiles"].as<JsonArray>()) {
-    for (const char *k : {"state", "target", "fb", "ct", "mode", "power"}) {
+    for (const char *k : {"state", "target", "fb", "ct", "mode", "power", "lock"}) {
       const char *v = t[k];
       if (v && *v && strncmp(v, "relay:", 6) != 0) s.insert(String(v));
     }

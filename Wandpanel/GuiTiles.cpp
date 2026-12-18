@@ -322,11 +322,77 @@ static void wheelShow(Tile &t, uint32_t rgb) {
   wheelMark(t, h, s);
 }
 
+// ---------------- Farben und Sperre ----------------
+static float luminance(uint32_t c) {
+  float l = 0;
+  static const float W[3] = {0.2126f, 0.7152f, 0.0722f};
+  for (int i = 0; i < 3; i++) {
+    float v = ((c >> (16 - 8 * i)) & 255) / 255.0f;
+    l += W[i] * (v <= 0.03928f ? v / 12.92f : powf((v + 0.055f) / 1.055f, 2.4f));
+  }
+  return l;
+}
+static float contrast(uint32_t a, uint32_t b) {
+  float x = luminance(a), y = luminance(b);
+  return (max(x, y) + 0.05f) / (min(x, y) + 0.05f);
+}
+
+// Farben einer Kachel festlegen. Wäre die normale Schrift auf der eigenen Hintergrundfarbe kaum lesbar,
+// wird sie dunkel bzw. hell (der Designer rechnet genauso, tileColors() in app.js).
+static void tileColors(Tile &t) {
+  JsonObject c = t.cfg;
+  t.txt = th.text;
+  const char *bg = c["color"] | "";
+  if (*bg && th.tileOpa >= 128) {
+    uint32_t b = parseColor(bg, th.tile);
+    if (contrast(th.text, b) < 2.6f) {
+      uint32_t alt = th.light ? 0xe8eaed : 0x14181d;
+      if (contrast(alt, b) > contrast(th.text, b)) t.txt = alt;
+    }
+  }
+  t.txt = parseColor(c["textColor"] | "", t.txt);
+  t.iconOwn = c["iconColor"].is<const char *>();
+  t.iconCol = parseColor(c["iconColor"] | "", t.txt);
+  t.iconOffCol = parseColor(c["iconOffColor"] | "", t.iconCol);
+}
+
+static bool locked(Tile &t) {
+  if (!t.lock.length()) return false;
+  String raw = Values::get(t.lock, "");
+  const char *v = t.cfg["lockValue"] | "";
+  return raw.length() && (*v ? raw == v : Values::isTrue(raw));
+}
+
+// gesperrt: Kachel verblasst, eine durchsichtige Abdeckung fängt alle Berührungen ab (Blättern geht weiter)
+static void refreshLock(Tile &t) {
+  bool on = locked(t);
+  if (on == (t.lockBox != nullptr)) return;
+  if (!on) {
+    lv_obj_delete(t.lockBox);
+    t.lockBox = nullptr;
+    return;
+  }
+  t.lockBox = lv_obj_create(t.obj);
+  lv_obj_remove_style_all(t.lockBox);
+  lv_obj_add_flag(t.lockBox, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_remove_flag(t.lockBox, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_size(t.lockBox, t.pxW, t.pxH);
+  lv_obj_set_pos(t.lockBox, -10, -10);   // über den Innenabstand der Kachel hinaus
+  lv_obj_set_style_radius(t.lockBox, 14, 0);
+  lv_obj_set_style_bg_color(t.lockBox, lv_color_hex(th.bg), 0);
+  lv_obj_set_style_bg_opa(t.lockBox, 165, 0);
+  lv_obj_t *ic = mkLabel(t.lockBox, &font_icon_24, iconGlyph("lock"));
+  lv_obj_set_style_text_color(ic, lv_color_hex(th.text), 0);
+  lv_obj_set_style_text_opa(ic, 200, 0);
+  lv_obj_align(ic, LV_ALIGN_BOTTOM_RIGHT, -8, -8);
+  lv_obj_add_event_cb(t.lockBox, [](lv_event_t *) { toast("Kachel ist gesperrt"); }, LV_EVENT_SHORT_CLICKED, nullptr);
+}
+
 static void setChecked(Tile &t, bool on) {
   if (on) lv_obj_add_state(t.obj, LV_STATE_CHECKED); else lv_obj_remove_state(t.obj, LV_STATE_CHECKED);
-  setIconColor(t.icon, on ? th.onText : th.text);
+  setIconColor(t.icon, on ? (t.iconOwn ? t.iconCol : th.onText) : t.iconOffCol);
   if (t.iconOff) {   // eigenes Icon je Zustand: „an“ = icon, „aus“ = iconOff
-    setIconColor(t.iconOff, th.text);
+    setIconColor(t.iconOff, t.iconOffCol);
     if (t.icon) {
       if (on) lv_obj_remove_flag(t.icon, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(t.icon, LV_OBJ_FLAG_HIDDEN);
     }
@@ -717,14 +783,14 @@ void refreshTile(Tile &t) {
         String b = off ? String("aus") : soll.length() ? formatTileValue(soll.c_str(), dec, unit, nullptr) : String("–");
         setShown(t.icon, setFit(t.value, a.c_str(), &font_text_20, t.pxW - 20 - 26, false));
         setFit(t.sub, b.c_str(), valueFont(c, b, true, &font_text_28), t.pxW - 20, fixedSize(c));
-        lv_obj_set_style_text_color(t.sub, lv_color_hex(off ? th.text : th.accent), 0);
+        lv_obj_set_style_text_color(t.sub, lv_color_hex(off ? t.txt : th.accent), 0);
         lv_obj_set_style_text_opa(t.sub, off ? 140 : 255, 0);
         break;
       }
       lv_label_set_text(t.value, ist.length() ? formatTileValue(ist.c_str(), dec, unit, nullptr).c_str() : "–");
       bool off = thermoIsOff(t);
       lv_label_set_text(t.sub, off ? "aus" : soll.length() ? formatTileValue(soll.c_str(), dec, unit, nullptr).c_str() : "–");
-      lv_obj_set_style_text_color(t.sub, lv_color_hex(off ? th.text : th.accent), 0);
+      lv_obj_set_style_text_color(t.sub, lv_color_hex(off ? t.txt : th.accent), 0);
       lv_obj_set_style_text_opa(t.sub, off ? 140 : 255, 0);
       if (t.extra) lv_label_set_text(t.extra, thermoModeLabel(t).c_str());
       break;
@@ -821,6 +887,8 @@ void onValue(const String &id, const String &val) {
       refreshTile(t);
       if (t.type == T_THERMO) thermoPopupRefresh(&t - &tiles[0]);
     }
+  for (auto &t : tiles)
+    if (t.lock == id) refreshLock(t);
   tilesTick();   // erster Wert sofort ins Diagramm
 }
 
@@ -882,6 +950,7 @@ bool thermoIsOff(Tile &t) {
 static void primaryAction(size_t i) {
   if (i >= tiles.size()) return;
   Tile &t = tiles[i];
+  if (t.lockBox) return;   // inzwischen gesperrt, z. B. während der Rückfrage
   JsonObject c = t.cfg;
   switch (t.type) {
     case T_SWITCH: {
@@ -935,6 +1004,7 @@ static void tileEvent(lv_event_t *e) {
 void thermoStep(size_t i, int dir) {
   if (i >= tiles.size()) return;
   Tile &t = tiles[i];
+  if (t.lockBox) { toast("Kachel ist gesperrt"); return; }   // Fenster war noch offen
   JsonObject c = t.cfg;
   double step = c["step"] | 0.5, mn = c["min"] | 5.0, mx = c["max"] | 30.0, cur;
   if (!Values::toNumber(Values::get(t.target, ""), cur)) cur = c["default"] | 20.0;
@@ -960,6 +1030,7 @@ static void sliderEvent(lv_event_t *e) {
   setTopValue(t, formatTileValue(s.c_str(), c["decimals"] | -1, c["unit"], nullptr).c_str(), 0);
   if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
     t.dragging = false;
+    if (t.lockBox) { refreshTile(t); return; }   // beim Ziehen gesperrt worden: alten Wert zeigen
     feedback();
     emitSet(t.state, s);
   }
@@ -1107,6 +1178,8 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
   t.ct = c["ct"] | "";
   t.mode = c["mode"] | "";
   t.power = c["power"] | "";
+  t.lock = c["lock"] | "";
+  tileColors(t);
   int col = c["col"] | 0, row = c["row"] | 0;
   t.w = c["w"] | 1;
   t.h = c["h"] | 1;
@@ -1134,6 +1207,7 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
     if (!*label) label = dst["title"] | "";
   }
   if (c["color"].is<const char *>()) lv_obj_set_style_bg_color(o, lv_color_hex(parseColor(c["color"], th.tile)), 0);
+  if (t.txt != th.text) lv_obj_set_style_text_color(o, lv_color_hex(t.txt), 0);
 
   bool wheelPopup = t.type == T_WHEEL && ((c["popup"] | false) || t.w < 2 || t.h < 2);
   bool primary = wheelPopup || t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE || t.type == T_COLOR ||
@@ -1355,9 +1429,15 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
       lv_label_set_long_mode(t.label, LV_LABEL_LONG_MODE_DOTS);
       lv_obj_set_style_text_opa(t.label, 190, 0);
       lv_obj_align(t.label, LV_ALIGN_TOP_LEFT, 30, 2);
-      t.value = mkLabel(o, valueFont(c, "", true, t.h >= 2 ? &font_text_28 : &font_text_20), "–");
+      t.value = mkLabel(o, valueFont(c, "", true, t.h >= 2 && w >= 150 ? &font_text_28 : &font_text_20), "–");
       lv_obj_align(t.value, LV_ALIGN_TOP_RIGHT, t.narrow ? -12 : -16, 0);
       if (t.narrow) lv_obj_add_flag(t.label, LV_OBJ_FLAG_HIDDEN);   // der Platz gehört den Tasten
+      else if (w < 150) {   // neben dem Wert ist kein Platz: darunter, bei nur einer Zeile weglassen
+        const lv_font_t *f = labelFont(c, &font_text_16);
+        lv_obj_set_size(t.label, w - 36, lv_font_get_line_height(f));
+        lv_obj_align(t.label, LV_ALIGN_TOP_LEFT, 0, 36);
+        setShown(t.label, t.h >= 2);
+      }
       // senkrechter Balken rechts: geschlossener Anteil
       t.ctrl = lv_bar_create(o);
       lv_bar_set_range(t.ctrl, 0, 100);
@@ -1484,8 +1564,10 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
     default:
       break;
   }
+  if (t.type != T_WHEEL) setIconColor(t.icon, t.iconCol);   // dort ist es der Ein/Aus-Knopf
   tiles.push_back(t);
   refreshTile(tiles.back());
+  refreshLock(tiles.back());
   if (t.type == T_CHART) refreshChart(tiles.back());
 }
 

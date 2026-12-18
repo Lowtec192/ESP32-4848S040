@@ -41,6 +41,8 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/ioBroker.esp32-4848s040](https
 - Eigenes Hintergrundbild je Seite
 - Beleuchtung mit gleichmäßiger Kennlinie, weichem Überblenden und Abgleich des nutzbaren Bereichs (PWM-Frequenz, Unter-/Obergrenze) unter **Einstellungen → Anzeige**
 - Optionale PIN (bis 8 Ziffern) für WLAN-Wechsel und Update am Panel; ein neues WLAN wird erst getestet und bei Fehlschlag nach 20 s auf das alte zurückgestellt
+- **Farben je Kachel** für Hintergrund, Schrift und Icon, das Icon bei „aus“ getrennt einstellbar
+- **Kacheln sperren** über einen Datenpunkt, z. B. im Urlaub oder wenn niemand da ist
 - Web-Oberfläche im USB-Gate-Design: Übersicht, Seiten-Designer mit Live-Vorschau, Einstellungen, System
 - **Zufälliges Hintergrundbild am Panel** von [picsum.photos](https://picsum.photos) (Designer → Hintergrundbild): das Panel lädt das Bild selbst, wechselt alle 15 min bis täglich oder nur auf Knopfdruck, Unschärfe, schwarz-weiß und Abdunkeln einstellbar; das letzte Bild bleibt über einen Neustart erhalten. Gefällt eins, speichert „In die Diashow“ es auf der Karte oder in ioBroker
 - Optional zufälliges Hintergrundbild für die Web-Oberfläche von [picsum.photos](https://picsum.photos) (Einstellungen → Oberfläche): neues Bild bei jedem Aufruf, stündlich oder täglich, Unschärfe, schwarz-weiß, Transparenz, „Anderes Bild“ und „dieses Bild dauerhaft verwenden“. Das Bild lädt der Browser, das Panel selbst braucht dafür kein Internet
@@ -269,7 +271,10 @@ Werte werden immer als Text übertragen. Den Typ (Zahl/Bool) wandelt der Adapter
 
 Seiten: `title`, `icon`, `bg` (Name eines Seitenbilds, `-` = keins, leer = allgemeines Hintergrundbild), `tiles`.
 
-Alle Kacheln: `col`, `row`, `w`, `h`, `label`, `icon` (eingebaut oder `u:name` für eigene), `color`, `labelSize` (s/m/l), `valueSize` (s/m/l/xl), `confirm`, `longAction` (wie `actions`).
+Alle Kacheln: `col`, `row`, `w`, `h`, `label`, `icon` (eingebaut oder `u:name` für eigene), `color` (Hintergrund), `textColor`, `iconColor` (bei Kacheln mit Zustand die Farbe bei „an“), `iconOffColor` (Farbe bei „aus“, ohne Angabe wie `iconColor`), `labelSize` (s/m/l), `valueSize` (s/m/l/xl), `confirm`, `longAction` (wie `actions`), `lock` und `lockValue`.
+
+- **Farben:** `#RRGGBB`. Ohne `textColor` wählt das Panel dunkle oder helle Schrift, wenn die normale auf `color` kaum lesbar wäre.
+- **Sperren:** Solange der Datenpunkt `lock` den Wert `lockValue` hat (ohne Angabe: `true`/`1`/`on`), ist die Kachel abgedunkelt, trägt ein Schloss und reagiert nicht. Ohne bekannten Wert ist sie frei. Das ist eine Bediensperre am Panel, kein Zugriffsschutz: Der Datenpunkt lässt sich über ioBroker und die Web-Oberfläche weiter setzen.
 
 Außerdem auf oberster Ebene: `theme` (`mode` dark/light, `accent`, `bgImage`, `tileOpa`) `saver` (`mode` dim/clock/slides/matrix/mxclock, `state`, `label`, `unit`, `decimals`, für die Diashow `interval` in s, `shuffle`, `source` auto/sd/iobroker, `overlay` clock/none, `bright` in % (Diashow und Matrix), für den Matrix-Regen `mxAll` = auf allen Geräten) und `quick` (`tiles`: bis zu 4 Kacheln des Schnellmenüs, `row` 0, `h` 1, `col` 0–3).
 

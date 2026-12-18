@@ -307,7 +307,7 @@ function iob(cmd, extra, timeout = 60000) {
 // ---------------- Übersicht ----------------
 function layoutIds() {
   const ids = new Set();
-  for (const p of S.layout?.pages || []) for (const t of p.tiles || []) for (const k of ['state', 'target', 'fb']) if (t[k]) ids.add(t[k]);
+  for (const p of S.layout?.pages || []) for (const t of p.tiles || []) for (const k of ['state', 'target', 'fb', 'lock']) if (t[k]) ids.add(t[k]);
   return ids;
 }
 function renderValues() {
@@ -366,12 +366,8 @@ function renderDesigner() {
   const th = theme(), sv = saver();
   $('#gAccent').value = th.accent || '#7ac143';
   $('#gMode').value = th.mode || 'dark';
-  $('#gBg').checked = !!th.bgImage;
   $('#gOpa').value = th.tileOpa ?? 100; $('#vOpa').textContent = $('#gOpa').value + ' %';
-  $('#vDark').textContent = $('#bgDark').value + ' %';
-  const gb = genBg(true);
-  $('#bgBox').style.backgroundImage = gb ? `url(${gb})` : '';
-  $('#bgBox').textContent = gb ? '' : 'kein Bild';
+  setBgDark($('#bgDark').value);
   pxFill();
   $('#svMode').value = sv.mode || 'dim';
   $('#svState').value = sv.state || ''; $('#svLabel').value = sv.label || ''; $('#svUnit').value = sv.unit || ''; $('#svDec').value = sv.decimals ?? '';
@@ -381,38 +377,72 @@ function renderDesigner() {
   saverVis();
   renderPageBgs();
   renderUserIcons();
-  renderPageList(); renderPreview(); renderProps(); setDirty();
+  fitPreview(); renderPageList(); renderPreview(); renderProps(); setDirty();
 }
 function renderPageList() {
-  $('#pageList').innerHTML = S.layout.pages.map((p, i) => `<li class="${i === S.page ? 'sel' : ''}" data-i="${i}">${ico(p.icon)}<span class="pn">${esc(p.title || 'Seite ' + (i + 1))}</span>
-    <button data-up="${i}" title="nach oben">▲</button><button data-dn="${i}" title="nach unten">▼</button></li>`).join('') +
-    `<li class="${isQuick() ? 'sel' : ''}" data-i="-1" style="margin-top:6px;border-top:1px dashed var(--line)">${ico('chevron-down')}<span class="pn">Schnellmenü</span></li>`;
-  $$('#pageList li').forEach(li => li.onclick = e => {
-    const i = +li.dataset.i;
-    if (e.target.dataset.up !== undefined) movePage(i, -1);
-    else if (e.target.dataset.dn !== undefined) movePage(i, 1);
-    else { S.page = i; S.tile = -1; renderDesigner(); }
+  $('#pageTabs').innerHTML = S.layout.pages.map((p, i) => `<a class="${i === S.page ? 'sel' : ''}" data-i="${i}" draggable="true" title="Ziehen ändert die Reihenfolge">${ico(p.icon)}<span>${esc(p.title || 'Seite ' + (i + 1))}</span></a>`).join('') +
+    `<a class="add" id="addPage" title="Neue Seite">+ Seite</a><a class="quick ${isQuick() ? 'sel' : ''}" data-i="-1">${ico('chevron-down')}<span>Schnellmenü</span></a>`;
+  $('#addPage').onclick = () => {
+    if (S.layout.pages.length >= 12) return alert('Höchstens 12 Seiten.');
+    S.layout.pages.push({ title: 'Neue Seite', icon: 'home', tiles: [] }); S.page = S.layout.pages.length - 1; S.tile = -1; insShow('props'); renderDesigner();
+  };
+  $$('#pageTabs [data-i]').forEach(a => {
+    const i = +a.dataset.i;
+    a.onclick = () => { S.page = i; S.tile = -1; renderDesigner(); };
+    if (i < 0) return;
+    a.ondragstart = e => { e.dataTransfer.setData('text/plain', String(i)); e.dataTransfer.effectAllowed = 'move'; S.dragPage = i; };
+    a.ondragover = e => { if (S.dragPage === undefined) return; e.preventDefault(); a.classList.add('over'); };
+    a.ondragleave = () => a.classList.remove('over');
+    a.ondragend = () => { delete S.dragPage; };
+    a.ondrop = e => { e.preventDefault(); const f = S.dragPage; delete S.dragPage; if (f !== undefined) movePageTo(f, i); };
   });
 }
-function movePage(i, d) {
-  const j = i + d, P = S.layout.pages; if (j < 0 || j >= P.length) return;
-  [P[i], P[j]] = [P[j], P[i]]; S.page = j;
-  remapGoto(n => n === i + 1 ? j + 1 : n === j + 1 ? i + 1 : n);
+function movePageTo(i, j) {
+  const P = S.layout.pages; if (i === j || j < 0 || j >= P.length) return;
+  const old = [...P], cur = P[S.page];
+  P.splice(j, 0, P.splice(i, 1)[0]);
+  remapGoto(n => P.indexOf(old[n - 1]) + 1);
+  S.page = isQuick() ? -1 : P.indexOf(cur);
   renderDesigner();
 }
+// ---- Bedienfeld rechts: Kachel bzw. Seite, Design, Bildschirmschoner, Mehr ----
+const INS = { props: '#props', design: '#insDesign', saver: '#insSaver', more: '#insMore' };
+function insShow(name) {
+  S.ins = name;
+  for (const [k, id] of Object.entries(INS)) $(id).classList.toggle('hidden', k !== name);
+  $$('#insTabs a').forEach(a => a.classList.toggle('active', a.dataset.ins === name));
+}
+$$('#insTabs a').forEach(a => a.onclick = () => insShow(a.dataset.ins));
+insShow('props');
+// Vorschau und Bedienfeld nebeneinander, solange es passt; die Vorschau darf dafür etwas schrumpfen
+function fitPreview() {
+  const C = $('#dwork').clientWidth; if (!C) return;
+  const INSW = 350, EDGE = 22, GAP = 16, room = C - INSW - GAP - EDGE, side = room >= PV.W * .7;
+  const z = Math.min(1, (side ? room : C - EDGE) / PV.W);
+  $('#dwork').classList.toggle('side', side);
+  $('#pvBox').style.width = PV.W * z + 'px'; $('#pvBox').style.height = PV.H * z + 'px';
+  $('#pv').style.transform = z < 1 ? `scale(${z})` : '';
+}
+addEventListener('resize', () => { if (S.tab === 'designer') fitPreview(); });
 // Kacheln „Seite öffnen“ zeigen nach dem Verschieben oder Löschen weiter auf dieselbe Seite (0 = gibt es nicht mehr)
 function remapGoto(fn) {
   for (const p of [...S.layout.pages, S.layout.quick || {}]) for (const t of p.tiles || [])
     if (t.type === 'goto' && t.page) { const n = fn(t.page); if (n) t.page = n; else delete t.page; }
 }
-$('#addPage').onclick = () => { S.layout.pages.push({ title: 'Neue Seite', icon: 'home', tiles: [] }); S.page = S.layout.pages.length - 1; S.tile = -1; renderDesigner(); };
 $('#gCols').onchange = e => { S.layout.grid.cols = +e.target.value; clampTiles(); renderDesigner(); };
 $('#gRows').onchange = e => { S.layout.grid.rows = +e.target.value; clampTiles(); renderDesigner(); };
 $('#gAccent').oninput = e => { theme().accent = e.target.value; renderPreview(); setDirty(); };
 $('#gMode').onchange = e => { theme().mode = e.target.value; renderPreview(); setDirty(); };
-$('#gBg').onchange = e => { if (e.target.checked) theme().bgImage = true; else delete theme().bgImage; renderPreview(); setDirty(); };
+// Hintergrund: „eigenes Bild“ steht im Layout, picsum.photos in den Einstellungen des Panels (wirkt sofort)
+$('#bgSrc').onchange = e => {
+  const v = e.target.value, px = !!S.settings?.pxOn;
+  if (v === 'own') theme().bgImage = true; else if (v === 'none') delete theme().bgImage;
+  if (px !== (v === 'px')) { pxStore({ pxOn: v === 'px' }, 0); if (px) { S.pxUrl = null; pxShown = null; } }
+  renderDesigner();
+};
 $('#gOpa').oninput = e => { theme().tileOpa = +e.target.value; $('#vOpa').textContent = e.target.value + ' %'; renderPreview(); setDirty(); };
-$('#bgDark').oninput = e => { $('#vDark').textContent = e.target.value + ' %'; };
+function setBgDark(v) { $('#bgDark').value = $('#pbgDark').value = v; $$('.vDark').forEach(x => x.textContent = v + ' %'); }
+$('#bgDark').oninput = $('#pbgDark').oninput = e => setBgDark(e.target.value);
 function saverVis() {
   const sv = saver(), m = sv.mode || 'dim';
   $('#svSlides').classList.toggle('hidden', m !== 'slides');
@@ -465,13 +495,30 @@ function fitPx(txt, want, maxW, fixed) {
   for (const px of [48, 28, 20, 16]) if (px < want && w(px) <= maxW) return [px, true];
   return [16, false];
 }
+// Farben wie tileColors() in GuiTiles.cpp: auf eigener Hintergrundfarbe kippt die Schrift, wenn sie sonst kaum lesbar wäre
+function contrast(a, b) {
+  const L = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((s, v, i) => s + v * [.2126, .7152, .0722][i], 0);
+  const x = L(a), y = L(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
+}
+function tileColors(t) {
+  const light = theme().mode === 'light', base = light ? '#22262b' : '#e8eaed', alt = light ? '#e8eaed' : '#14181d';
+  let txt = base;
+  if (t.color && (S.pvOpa ?? 1) >= .5 && contrast(base, t.color) < 2.6 && contrast(alt, t.color) > contrast(base, t.color)) txt = alt;
+  txt = t.textColor || txt;
+  const icon = t.iconColor || txt;
+  return { txt, icon, iconOff: t.iconOffColor || icon, own: !!t.iconColor };
+}
+function isLocked(t) {
+  const raw = t.lock ? S.values[t.lock] : null;
+  return raw != null && raw !== '' && (t.lockValue ? String(raw) === t.lockValue : isTrue(raw));
+}
 function tileHtml(t, G) {
   const w = G.w(t.w), h = G.h(t.h), big = t.w >= 2 || t.h >= 2, v = S.values, narrow = w < NARROW_W, fixed = !!t.valueSize;
   let inner = '', cls = 'tile ' + t.type;
   const lbPx = fsz(LBL_PX, t.labelSize, 16);
   const label = `<div class="lb" style="font-size:${lbPx}px">${esc(t.label || '')}</div>`;
   const vpx = def => fsz(VAL_PX, t.valueSize, def);
-  const smallTop = (txt, icon = t.icon) => `<div class="th-top" style="font-size:${lbPx}px;font-weight:400">${ico(icon)}<span style="opacity:.75;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${esc(t.label || '')}</span><span class="ist" style="font-size:${vpx(t.h >= 2 ? 28 : 20)}px;font-weight:600">${esc(txt)}</span></div>`;
+  const smallTop = (txt, icon = t.icon, lab = t.label) => `<div class="th-top" style="font-size:${lbPx}px;font-weight:400">${ico(icon)}<span style="opacity:.75;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${esc(lab || '')}</span><span class="ist" style="font-size:${vpx(t.h >= 2 && !(t.type === 'shutter' && w < 150) ? 28 : 20)}px;font-weight:600">${esc(txt)}</span></div>`;
   // schmale Kachel: Icon und Wert oben, Beschriftung darunter (Regler, Thermostat)
   const narrowTop = (txt, icon, pad, want, fx, withLabel) => {
     let [px, ok] = fitPx(txt, want, w - 20 - pad - 26, fx);
@@ -521,7 +568,7 @@ function tileHtml(t, G) {
       if (open != null && t.invert) open = 100 - open;
       const txt = open == null ? '–' : open >= 100 ? 'offen' : open <= 0 ? 'zu' : Math.round(open) + ' %';
       const bh = t.h >= 2 ? 56 : 40;
-      inner = (narrow ? narrowTop(txt, t.icon || 'blinds', 12, vpx(t.h >= 2 ? 28 : 20), fixed, false) : smallTop(txt, t.icon || 'blinds')) + `<div class="shb" style="height:${h - 20}px"><i style="height:${open == null ? 0 : 100 - open}%"></i></div>
+      inner = (narrow ? narrowTop(txt, t.icon || 'blinds', 12, vpx(t.h >= 2 ? 28 : 20), fixed, false) : smallTop(txt, t.icon || 'blinds', w < 150 ? '' : t.label) + (w < 150 && t.h >= 2 ? `<div class="lb" style="font-size:${lbPx}px;top:44px;bottom:auto;right:24px">${esc(t.label || '')}</div>` : '')) + `<div class="shb" style="height:${h - 20}px"><i style="height:${open == null ? 0 : 100 - open}%"></i></div>
         <div class="shbtns" style="height:${bh}px"><div>${ico('chevron-up')}</div>${t.stop ? `<div>${ico('stop')}</div>` : ''}<div>${ico('chevron-down')}</div></div>`;
       break;
     }
@@ -610,10 +657,12 @@ function tileHtml(t, G) {
       inner = `<div class="tx" style="font-size:${fsz(LBL_PX, t.labelSize, big ? 20 : 16)}px">${esc(t.text || '')}</div>`;
       break;
   }
+  const on = cls.includes(' on'), tc = tileColors(t), stateful = t.type === 'switch' || ((t.type === 'button' || t.type === 'scene') && t.fb);
+  const ic = on ? (tc.own ? `--ic:${tc.icon};` : '') : `--ic:${stateful ? tc.iconOff : tc.icon};`;
   let bg = '';
   if (t.color && !cls.includes(' on')) bg = `background:${t.color};`;
   else if ((t.type === 'clock' || t.type === 'text') && !t.bg) bg = 'background:transparent;box-shadow:none;';
-  return `<div class="${cls}" style="left:${G.x(t.col)}px;top:${G.y(t.row)}px;width:${w}px;height:${h}px;${bg}">${inner}<div class="rs"></div></div>`;
+  return `<div class="${cls}" style="left:${G.x(t.col)}px;top:${G.y(t.row)}px;width:${w}px;height:${h}px;${bg}${on ? '' : `color:${tc.txt};`}${ic}">${inner}${isLocked(t) ? `<div class="lk">${ico('lock')}</div>` : ''}<div class="rs"></div></div>`;
 }
 
 function hexRgba(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
@@ -624,6 +673,7 @@ function renderPreview() {
   const bgUrl = pb === '-' ? null : pbUrl || genBg();
   const anyBg = genBg() || S.layout.pages.some(x => x.bg && x.bg !== '-' && (S.bgUrls || {})[x.bg]);
   const useBg = !!bgUrl, opa = anyBg ? (th.tileOpa ?? 100) / 100 : 1;
+  S.pvOpa = opa;
   pv.classList.toggle('light', light);
   pv.style.setProperty('--acc', acc);
   pv.style.setProperty('--tile', hexRgba(light ? '#ffffff' : '#262a33', opa));
@@ -657,7 +707,7 @@ function addTile(col, row) {
   const p = curPage();
   p.tiles.push({ type: 'switch', col, row, w: 1, h: 1, label: 'Neu', icon: 'lightbulb', state: '' });
   S.tile = p.tiles.length - 1;
-  renderPreview(); renderProps(); setDirty();
+  insShow('props'); renderPreview(); renderProps(); setDirty();
 }
 
 // Ziehen und Größe ändern
@@ -673,6 +723,7 @@ function addTile(col, row) {
       wsSend({ t: 'set', id: t.target, val: String(+nv.toFixed(2)) });
       return;
     }
+    insShow('props');
     if (S.tile !== i) { S.tile = i; renderPreview(); renderProps(); }
     const rect = pv.getBoundingClientRect(), sc = rect.width / PV.W;
     drag = { i, mode: e.target.classList.contains('rs') ? 'size' : 'move', x0: e.clientX, y0: e.clientY, sc, t0: { ...t }, moved: false };
@@ -705,7 +756,8 @@ function field(key, label, opt = {}) {
   if (ID_KEYS.includes(key) && !opt.num) return `<label>${label}<span class="idrow"><input data-k="${key}" value="${esc(v)}" placeholder="${esc(opt.ph || '')}"><button type="button" class="small ghost" data-pick="${key}" title="Datenpunkt aus ioBroker auswählen">Auswählen</button></span></label>${hint}`;
   return `<label>${label}<input data-k="${key}" ${opt.num ? 'type="number" step="any"' : ''} value="${esc(v)}" placeholder="${esc(opt.ph || '')}"></label>${hint}`;
 }
-const ID_KEYS = ['state', 'target', 'fb', 'ct', 'mode', 'power', 'up', 'down', 'stop'];
+const ID_KEYS = ['state', 'target', 'fb', 'ct', 'mode', 'power', 'up', 'down', 'stop', 'lock'];
+const REDRAW_KEYS = ['mode', 'power', 'fb', 'lock'];   // weitere Felder hängen davon ab, ob etwas eingetragen ist
 const MODE_PRESETS = {
   'Alexa/Smart Home': 'OFF=Aus;HEAT=Heizen;AUTO=Auto;ECO=Eco',
   'Zigbee': 'off=Aus;heat=Heizen;auto=Auto',
@@ -714,34 +766,38 @@ const MODE_PRESETS = {
 const VALUE_SIZED = ['value', 'switch', 'thermostat', 'slider', 'shutter', 'chart', 'clock'];
 function renderProps() {
   const box = $('#props'), p = curPage();
-  if ((S.tile < 0 || !p.tiles[S.tile]) && isQuick()) {
-    S.tile = -1;
-    box.innerHTML = `<h3>Schnellmenü</h3><p class="muted small">Bis zu 4 Kacheln, die im Schnellmenü des Panels erscheinen (von der Kopfzeile herunterziehen oder antippen). Freies Feld anklicken für eine neue Kachel. Die Kacheln sind immer eine Zeile hoch.</p>`;
+  if (S.tile < 0 || !p.tiles[S.tile]) S.tile = -1;
+  $('#insTabs a[data-ins=props]').textContent = S.tile >= 0 ? 'Kachel' : isQuick() ? 'Schnellmenü' : 'Seite';
+  if (S.tile < 0 && isQuick()) {
+    box.innerHTML = `<div class="igrp"><h4>Schnellmenü</h4><p class="muted small">Bis zu 4 Kacheln, die im Schnellmenü des Panels erscheinen (von der Kopfzeile herunterziehen oder antippen). Freies Feld anklicken für eine neue Kachel. Die Kacheln sind immer eine Zeile hoch.</p></div>`;
     return;
   }
-  if (S.tile < 0 || !p.tiles[S.tile]) {
-    S.tile = -1;
-    box.innerHTML = `<h3>Seite</h3>
+  if (S.tile < 0) {
+    const n = S.layout.pages.length;
+    box.innerHTML = `<div class="igrp"><h4>Seite</h4>
       <label>Titel<input id="pTitle" value="${esc(p.title || '')}"></label>
       <label>Icon</label><div class="icsel">${ico(p.icon)}<button class="small ghost" id="pIcon">${esc(p.icon || 'wählen')}</button></div>
-      <label>Hintergrund<select id="pBg"><option value="">allgemeines Hintergrundbild</option><option value="-">kein Bild</option>${(S.bgs || []).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('')}</select></label>
-      <p class="muted small" style="margin-top:14px">${p.tiles.length} Kacheln. Kachel anklicken zum Bearbeiten.</p>
-      <button class="small ghost danger" id="pDel" ${S.layout.pages.length < 2 ? 'disabled' : ''}>Seite löschen</button>`;
+      <label>Hintergrund<select id="pBg"><option value="">wie im Reiter Design</option><option value="-">kein Bild</option>${(S.bgs || []).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('')}</select></label></div>
+      <div class="igrp"><h4>Reihenfolge</h4>
+      <div class="btnrow"><button class="small ghost" id="pLeft" ${S.page ? '' : 'disabled'}>← nach vorn</button><button class="small ghost" id="pRight" ${S.page < n - 1 ? '' : 'disabled'}>nach hinten →</button></div>
+      <div class="hint">Oder den Reiter oben an die gewünschte Stelle ziehen.</div>
+      <p class="muted small">${p.tiles.length === 1 ? '1 Kachel' : p.tiles.length + ' Kacheln'}. Kachel anklicken zum Bearbeiten.</p>
+      <button class="small ghost danger" id="pDel" ${n < 2 ? 'disabled' : ''}>Seite löschen</button></div>`;
     $('#pTitle').oninput = e => { p.title = e.target.value; renderPageList(); renderPreview(); setDirty(); };
     $('#pIcon').onclick = () => pickIcon(n => { p.icon = n; renderDesigner(); });
     $('#pBg').value = p.bg || '';
     $('#pBg').onchange = e => { if (e.target.value) p.bg = e.target.value; else delete p.bg; renderPreview(); setDirty(); };
+    $('#pLeft').onclick = () => movePageTo(S.page, S.page - 1);
+    $('#pRight').onclick = () => movePageTo(S.page, S.page + 1);
     $('#pDel').onclick = () => { if (confirm('Seite „' + (p.title || '') + '“ löschen?')) { const k = S.page + 1; S.layout.pages.splice(S.page, 1); remapGoto(n => n === k ? 0 : n > k ? n - 1 : n); S.page = Math.max(0, S.page - 1); renderDesigner(); } };
     return;
   }
   const t = p.tiles[S.tile];
   const ID = 'ioBroker-ID, z. B. 0_userdata.0.licht';
-  let h = `<h3>Kachel</h3>${field('type', 'Typ', { options: TYPES })}`;
-  if (t.type !== 'text') h += field('label', t.type === 'clock' ? 'Beschriftung (nicht angezeigt)' : 'Beschriftung', t.type === 'goto' ? { ph: S.layout.pages[t.page - 1]?.title || 'Titel der Seite' } : {});
+  let h = field('type', 'Typ', { options: TYPES });
+  if (t.type !== 'text' && t.type !== 'clock') h += field('label', 'Beschriftung', t.type === 'goto' ? { ph: S.layout.pages[t.page - 1]?.title || 'Titel der Seite' } : {});
   const twoIcons = t.type === 'switch' || t.type === 'button' || t.type === 'scene';
-  if (!['clock', 'text', 'chart', 'wheel'].includes(t.type)) h += `<label>${twoIcons && t.iconOff ? 'Icon bei „an“' : 'Icon'}</label><div class="icsel">${ico(t.icon)}<button class="small ghost" id="tIcon">${esc(t.icon || 'wählen')}</button><button class="small ghost" id="tIconX">kein</button></div>`;
-  if (twoIcons) h += `<label>Icon bei „aus“ <span class="muted small">(optional)</span></label><div class="icsel">${t.iconOff ? ico(t.iconOff) : ''}<button class="small ghost" id="tIconOff">${esc(t.iconOff || 'wählen')}</button>${t.iconOff ? '<button class="small ghost" id="tIconOffX">entfernen</button>' : ''}</div>` +
-    (t.type !== 'switch' ? '<div class="hint">Nur mit Rückmeldung (Datenpunkt unten), sonst gibt es keinen Zustand.</div>' : '');
+  const stateful = t.type === 'switch' || (twoIcons && t.fb);   // Zustand „an/aus“ bekannt
   switch (t.type) {
     case 'value': h += field('state', 'Datenpunkt', { ph: ID }) + `<div class="row2">${field('unit', 'Einheit', { ph: '°C, %, W' })}${field('decimals', 'Nachkomma', { num: 1, ph: 'wie geliefert' })}</div>` +
       field('map', 'Textzuordnung', { ph: 'true=Offen;false=Zu', hint: 'Optional: Werte durch Texte ersetzen, Paare mit ; trennen' }); break;
@@ -788,13 +844,29 @@ function renderProps() {
     case 'clock': h += field('bg', 'mit Hintergrund', { type: 'check' }); break;
     case 'text': h += field('text', 'Text', { area: 2 }) + field('bg', 'mit Hintergrund', { type: 'check' }); break;
   }
-  h += `<h3 style="margin-top:14px">Schrift</h3><div class="row2">${field('labelSize', t.type === 'clock' ? 'Datum' : 'Beschriftung', { options: SIZE_LBL })}${VALUE_SIZED.includes(t.type) ? field('valueSize', t.type === 'clock' ? 'Uhrzeit' : 'Wert', { options: SIZE_VAL }) : '<span></span>'}</div>`;
-  if (!['clock', 'text'].includes(t.type)) h += `<label>Hintergrundfarbe<div class="row"><input type="color" id="tColor" value="${t.color || '#262a33'}"><button class="small ghost" id="tColorX">Standard</button></div></label>`;
-  h += `<h3 style="margin-top:14px">Bedienung</h3>`;
-  if (['switch', 'button', 'scene'].includes(t.type)) h += field('confirm', 'Vor dem Auslösen nachfragen', { type: 'check' });
-  h += field('longAction', 'Langes Drücken', { area: 2, ph: 'page=1\noder ID=Wert', hint: 'Optional. Gleiches Format wie bei Szenen.' });
-  h += `<p class="muted small">Position Spalte ${t.col + 1}, Zeile ${t.row + 1} · Größe ${t.w}×${t.h}</p>
-    <div class="btnrow"><button class="small ghost" id="tDup">Duplizieren</button><button class="small ghost danger" id="tDel">Löschen</button><button class="small ghost" id="tDesel">Fertig</button></div>`;
+  // ---- Aussehen ----
+  let look = '';
+  const hasIcon = !['clock', 'text', 'chart', 'wheel'].includes(t.type);
+  const iconBtn = (id, v, none) => `<div class="icsel">${v ? ico(v) : ''}<button type="button" class="small ghost" id="${id}">${esc(v || 'wählen')}</button>${v ? `<button type="button" class="small ghost" id="${id}X" title="Icon entfernen">✕</button>` : `<span class="muted small">${none}</span>`}</div>`;
+  if (hasIcon) look += `<label>${stateful && t.iconOff ? 'Icon bei „an“' : 'Icon'}</label>${iconBtn('tIcon', t.icon, t.type === 'goto' ? 'wie die Seite' : 'keins')}`;
+  if (stateful) look += `<label>Icon bei „aus“</label>${iconBtn('tIconOff', t.iconOff, 'dasselbe')}`;
+  const auto = tileColors(t), cf = [];
+  const color = (k, name, def, hint) => `<label>${name}<span class="cfield ${t[k] ? 'set' : ''}"><input type="color" data-color="${k}" value="${t[k] || def}"><span>${t[k] ? esc(t[k]) : hint}</span>${t[k] ? `<button type="button" class="small ghost" data-cx="${k}" title="auf Standard zurücksetzen">✕</button>` : ''}</span></label>`;
+  if (!['clock', 'text'].includes(t.type)) cf.push(color('color', 'Hintergrund', S.layout.theme?.mode === 'light' ? '#ffffff' : '#262a33', 'Standard'));
+  cf.push(color('textColor', 'Schrift', auto.txt, 'automatisch'));
+  if (hasIcon) cf.push(color('iconColor', stateful ? 'Icon bei „an“' : 'Icon', stateful ? '#14200a' : auto.icon, stateful ? 'Standard' : 'wie Schrift'));
+  if (stateful) cf.push(color('iconOffColor', 'Icon bei „aus“', auto.iconOff, t.iconColor ? 'wie bei „an“' : 'wie Schrift'));
+  look += `<h5>Farben</h5><div class="row2">${cf.join('')}</div>`;
+  look += `<h5>Schriftgröße</h5><div class="row2">${field('labelSize', t.type === 'clock' ? 'Datum' : t.type === 'text' ? 'Text' : 'Beschriftung', { options: SIZE_LBL })}${VALUE_SIZED.includes(t.type) ? field('valueSize', t.type === 'clock' ? 'Uhrzeit' : 'Wert', { options: SIZE_VAL }) : ''}</div>`;
+  // ---- Bedienung ----
+  let use = '';
+  if (twoIcons) use += field('confirm', 'Vor dem Auslösen nachfragen', { type: 'check' });
+  use += field('longAction', 'Langes Drücken', { area: 2, ph: 'page=1\noder ID=Wert', hint: 'Optional, je Zeile <code>ID=Wert</code> oder <code>page=2</code>.' });
+  use += field('lock', 'Sperren über Datenpunkt', { ph: 'ID, z. B. 0_userdata.0.urlaub' }) +
+    (t.lock ? field('lockValue', 'gesperrt bei Wert', { ph: 'true' }) : '') +
+    '<div class="hint">Solange der Datenpunkt diesen Wert hat, ist die Kachel abgedunkelt und reagiert nicht.</div>';
+  h = `<div class="ihead"><span class="muted small">Spalte ${t.col + 1}, Zeile ${t.row + 1} · ${t.w} × ${t.h}</span><span class="btnrow"><button type="button" class="small ghost" id="tDup">Duplizieren</button><button type="button" class="small ghost danger" id="tDel">Löschen</button><button type="button" class="small ghost" id="tDesel">Fertig</button></span></div>
+    <div class="igrp"><h4>Inhalt</h4>${h}</div><div class="igrp"><h4>Aussehen</h4>${look}</div><div class="igrp"><h4>Bedienung</h4>${use}</div>`;
   box.innerHTML = h;
   box.querySelectorAll('[data-k]').forEach(inp => {
     const k = inp.dataset.k;
@@ -809,11 +881,11 @@ function renderProps() {
         if (!S.layout.pages[t.page - 1] && S.layout.pages.length > 1) t.page = S.page === 0 ? 2 : 1;
       }
       if (k === 'page') renderProps();
-      if (k === 'type' || ((k === 'mode' || k === 'power') && !!v !== !!inp.dataset.had)) renderProps();
+      if (k === 'type' || (REDRAW_KEYS.includes(k) && !!v !== !!inp.dataset.had)) renderProps();
       renderPreview(); setDirty();
     };
     if (inp.value) inp.dataset.had = '1';
-    inp.oninput = k === 'mode' || k === 'power' ? null : upd; inp.onchange = upd;
+    inp.oninput = REDRAW_KEYS.includes(k) ? null : upd; inp.onchange = upd;
   });
   box.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => openPicker(t, b.dataset.pick, b.closest('label').firstChild.textContent.trim()));
   if (t.type === 'chart') bindChartLines(box, t);
@@ -823,7 +895,8 @@ function renderProps() {
   if (q('#tIconX')) q('#tIconX').onclick = () => { delete t.icon; renderProps(); renderPreview(); setDirty(); };
   if (q('#tIconOff')) q('#tIconOff').onclick = () => pickIcon(n => { t.iconOff = n; renderProps(); renderPreview(); setDirty(); });
   if (q('#tIconOffX')) q('#tIconOffX').onclick = () => { delete t.iconOff; renderProps(); renderPreview(); setDirty(); };
-  if (q('#tColor')) { q('#tColor').oninput = e => { t.color = e.target.value; renderPreview(); setDirty(); }; q('#tColorX').onclick = () => { delete t.color; renderProps(); renderPreview(); setDirty(); }; }
+  box.querySelectorAll('[data-color]').forEach(i => { i.oninput = e => { t[i.dataset.color] = e.target.value; renderPreview(); setDirty(); }; i.onchange = () => renderProps(); });
+  box.querySelectorAll('[data-cx]').forEach(b => b.onclick = e => { e.preventDefault(); delete t[b.dataset.cx]; renderProps(); renderPreview(); setDirty(); });
   q('#tDel').onclick = () => { p.tiles.splice(S.tile, 1); S.tile = -1; renderPreview(); renderProps(); setDirty(); };
   q('#tDesel').onclick = () => { S.tile = -1; renderPreview(); renderProps(); };
   q('#tDup').onclick = () => {
@@ -1060,7 +1133,13 @@ function genBg(any) {
 let pxTimer = null, pxShown = null;
 function pxFill() {
   const s = S.settings || {};
-  $('#pxOn').checked = !!s.pxOn; $('#pxChange').value = s.pxChange ?? 60; $('#pxGray').checked = !!s.pxGray;
+  const src = s.pxOn ? 'px' : theme().bgImage ? 'own' : 'none', gb = genBg(true);
+  $('#bgSrc').value = src;
+  $('#bgBox').classList.toggle('hidden', src === 'none');
+  $('#bgBox').style.backgroundImage = gb && src !== 'none' ? `url(${gb})` : '';
+  $('#bgBox').textContent = gb ? '' : 'noch kein Bild';
+  $('#ownBox').classList.toggle('hidden', src !== 'own');
+  $('#pxChange').value = s.pxChange ?? 60; $('#pxGray').checked = !!s.pxGray;
   $('#pxBlur').value = [0, 2, 6].includes(s.pxBlur) ? s.pxBlur : s.pxBlur > 3 ? 6 : s.pxBlur ? 2 : 0;
   $('#pxDark').value = s.pxDark ?? 30; $('#vPxDark').textContent = $('#pxDark').value + ' %';
   $('#pxBox').classList.toggle('hidden', !s.pxOn);
@@ -1095,15 +1174,16 @@ async function pxPoll() {
   pxTimer = setTimeout(pxPoll, st.busy || !key || key !== pxShown ? 1500 : 15000);
 }
 let pxSaveT = null;
+let pxWait = {};
 function pxStore(o, delay = 200) {
-  Object.assign(S.settings, o);
+  Object.assign(S.settings, o); Object.assign(pxWait, o);
   clearTimeout(pxSaveT);
   pxSaveT = setTimeout(async () => {
+    o = pxWait; pxWait = {};
     try { await api('/api/settings', { json: o }); } catch (e) { $('#pxInfo').innerHTML = '<span class="err">nicht gespeichert: ' + esc(e.message) + '</span>'; }
     setTimeout(pxPoll, 600);
   }, delay);
 }
-$('#pxOn').onchange = e => { pxStore({ pxOn: e.target.checked }, 0); if (!e.target.checked) { S.pxUrl = null; pxShown = null; } renderDesigner(); };
 $('#pxChange').onchange = e => pxStore({ pxChange: +e.target.value });
 $('#pxBlur').onchange = e => pxStore({ pxBlur: +e.target.value });
 $('#pxGray').onchange = e => pxStore({ pxGray: e.target.checked });
@@ -1283,7 +1363,6 @@ async function imApply() {
     else {
       await loadBg();
       theme().bgImage = true; setDirty();
-      if (S.settings?.pxOn && confirm('Das zufällige Bild von picsum.photos ist an und überdeckt das eigene Bild. Ausschalten?')) { $('#pxOn').checked = false; $('#pxOn').onchange({ target: $('#pxOn') }); }
       renderDesigner();
     }
     imClose();
