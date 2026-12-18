@@ -48,7 +48,28 @@ static volatile int front = -1;   // -1 = noch kein Bild
 static volatile bool backReady = false, backSameJpg = false;
 static volatile bool reqNext = false, reqRefetch = false, reqRedecode = false;
 static volatile bool busy = false;
-static String lastError;
+static String lastError;            // nur im Task benutzen; nach außen über publish()
+// Task (Kern 0) und Web-Server (Kern 1) greifen gleichzeitig zu: Fehlertext und Ereignis nur unter Sperre
+// als feste Puffer weitergeben – ein String, der gerade im anderen Kern neu belegt wird, bringt das Panel zum Absturz.
+static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+static char errBuf[160] = "";
+static char evBuf[96] = "";
+static volatile uint8_t waitWhy = 0;   // 0 –, 1 Matrix läuft, 2 kein WLAN, 3 zu wenig RAM
+static void publish() {
+  portENTER_CRITICAL(&mux);
+  strlcpy(errBuf, lastError.c_str(), sizeof(errBuf));
+  portEXIT_CRITICAL(&mux);
+}
+static void event(const char *fmt, ...) {   // wird in loop() ins Ereignisprotokoll übernommen
+  char m[96];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(m, sizeof(m), fmt, ap);
+  va_end(ap);
+  portENTER_CRITICAL(&mux);
+  strlcpy(evBuf, m, sizeof(evBuf));
+  portEXIT_CRITICAL(&mux);
+}
 static uint32_t lastTry = 0, lastDecodeMs = 0;
 static TaskHandle_t task = nullptr;
 static bool lastOn = false, lastGray = false;
@@ -261,6 +282,7 @@ static void loadLocal() {
     backSameJpg = false;
     backReady = true;
   }
+  publish();
 }
 
 static bool due() {
@@ -272,11 +294,9 @@ static bool due() {
 }
 
 static void fetchNow(int id) {
-  if (Matrix::running()) return;   // während des Regens nicht stören, später erneut
-  if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < 55000) {
-    lastError = "zu wenig freier Arbeitsspeicher für HTTPS";
-    return;
-  }
+  if (Matrix::running()) { waitWhy = 1; return; }   // während des Regens nicht stören, später erneut
+  if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < 55000) { waitWhy = 3; return; }
+  waitWhy = 0;
   busy = true;
   lastTry = millis();
   nxt = Meta();
@@ -298,7 +318,9 @@ static void fetchNow(int id) {
                   (unsigned long)lastDecodeMs);
   } else {
     Serial.printf("[picsum] %s\n", lastError.c_str());
+    event("picsum: %s", lastError.c_str());
   }
+  publish();
   busy = false;
 }
 
@@ -307,7 +329,7 @@ static void taskFn(void *) {
   for (;;) {
     ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
     if (!settings.pxOn || backReady) continue;
-    if (!ensureBuffers()) { lastError = "zu wenig PSRAM"; vTaskDelay(pdMS_TO_TICKS(10000)); continue; }
+    if (!ensureBuffers()) { lastError = "zu wenig PSRAM"; publish(); vTaskDelay(pdMS_TO_TICKS(10000)); continue; }
     if (!triedLocal) {
       triedLocal = true;
       loadLocal();
@@ -321,10 +343,12 @@ static void taskFn(void *) {
         backSameJpg = true;
         backReady = true;
       }
+      publish();
       busy = false;
       continue;
     }
-    if (!WiFi.isConnected()) continue;
+    if (!WiFi.isConnected()) { waitWhy = 2; continue; }
+    if (waitWhy == 2) waitWhy = 0;
     bool retryOk = millis() - lastTry > 60000 || !lastTry;   // nach Fehler höchstens einmal pro Minute
     if (reqNext) { reqNext = false; reqRefetch = false; fetchNow(-1); }
     else if (reqRefetch && cur.id >= 0 && retryOk) { reqRefetch = false; fetchNow(cur.id); }
@@ -344,6 +368,14 @@ void begin() {
 }
 
 void loop() {
+  if (evBuf[0]) {
+    char m[96];
+    portENTER_CRITICAL(&mux);
+    strlcpy(m, evBuf, sizeof(m));
+    evBuf[0] = 0;
+    portEXIT_CRITICAL(&mux);
+    Events::add("%s", m);
+  }
   if (!backReady) return;
   if (!settings.pxOn) { backReady = false; return; }   // inzwischen ausgeschaltet: verwerfen
   bool first = front < 0;
@@ -416,7 +448,13 @@ void statusJson(JsonObject o) {
     o["bytes"] = jpgCurLen;
     o["decodeMs"] = lastDecodeMs;
   }
-  if (lastError.length()) o["error"] = lastError;
+  char e[160];
+  portENTER_CRITICAL(&mux);
+  strlcpy(e, errBuf, sizeof(e));
+  portEXIT_CRITICAL(&mux);
+  if (e[0]) o["error"] = e;
+  static const char *WAIT[] = {"", "wartet, solange der Matrix-Regen läuft", "wartet auf WLAN", "wartet auf freien Arbeitsspeicher"};
+  if (waitWhy && waitWhy < 4) o["wait"] = WAIT[waitWhy];
   o["sd"] = Sd::mounted();
   o["online"] = WiFi.isConnected();
 }

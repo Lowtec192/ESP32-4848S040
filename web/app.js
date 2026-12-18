@@ -973,10 +973,11 @@ async function pxPoll() {
   let st;
   try { st = await api('/api/picsum'); } catch (e) { $('#pxInfo').textContent = 'Status nicht abrufbar'; pxTimer = setTimeout(pxPoll, 10000); return; }
   const parts = [];
-  if (st.busy) parts.push('<span class="muted">lädt …</span>');
+  if (st.wait) parts.push('<span class="muted">' + esc(st.wait) + '</span>');
+  else if (st.busy) parts.push('<span class="muted">lädt …</span>');
   if (st.id !== undefined) parts.push(`Foto <a href="https://picsum.photos/id/${st.id}/info" target="_blank" rel="noopener">#${st.id}</a>${st.author ? ' von ' + esc(st.author) : ''}`);
   if (st.loaded) parts.push('geladen ' + pxTime(st.loaded));
-  if (st.next) parts.push('nächstes ' + pxTime(st.next));
+  if (st.next) parts.push(st.next * 1000 <= Date.now() ? 'neues Bild fällig' : 'nächstes ' + pxTime(st.next));
   if (st.error) parts.push('<span class="err">' + esc(st.error) + '</span>');
   else if (!st.online) parts.push('<span class="err">kein WLAN</span>');
   if (st.id === undefined && !st.busy && !st.error) parts.push('<span class="muted">noch kein Bild</span>');
