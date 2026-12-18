@@ -71,9 +71,11 @@ jobs:
           echo "VER=$VER" >> $GITHUB_ENV
           mkdir -p out
           BOOTAPP=$(find ~/.platformio/packages -name boot_app0.bin -path "*arduinoespressif32*" | head -1)
+          # Bootloader im DIO-Modus lassen (wie die Arduino IDE): Das Boot-ROM kann QIO nur lesen, wenn der
+          # Flash-Chip schon dafür eingerichtet ist (Panda Touch: "ets_loader.c 78"). Auf QIO schaltet der Bootloader selbst um.
           for P in wandpanel:Wandpanel pandatouch:PandaTouch; do   # Build-Ziel:Dateiname (FW_FILE im Geräteprofil)
             B=.pio/build/${P%%:*}; F=${P##*:}-$VER
-            esptool --chip esp32s3 merge-bin -o out/$F-factory.bin --flash-mode qio --flash-size 16MB \
+            esptool --chip esp32s3 merge-bin -o out/$F-factory.bin --flash-mode dio --flash-size 16MB \
               0x0 $B/bootloader.bin 0x8000 $B/partitions.bin 0xe000 "$BOOTAPP" 0x10000 $B/firmware.bin
             cp $B/firmware.bin out/$F.bin
             cp $B/firmware.elf out/$F.elf   # zum Entschlüsseln von Absturz-Backtraces
