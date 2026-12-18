@@ -4,6 +4,7 @@
 #include "config.h"
 #include "Board.h"
 #include "Settings.h"
+#include "Layout.h"
 #include "Values.h"
 #include "Icons.h"
 #include "Sd.h"
@@ -892,6 +893,13 @@ static void primaryAction(size_t i) {
     }
     case T_BUTTON: emitSet(t.state, String(c["value"] | "true")); break;
     case T_SCENE: runActions(c["actions"]); break;
+    case T_GOTO: {
+      int p = (c["page"] | 0) - 1;
+      if (p < 0 || p >= pageCount()) { toast("Keine Seite ausgewählt"); break; }
+      menuClose();                          // Kachel im Schnellmenü
+      showPage(p, abs(p - page()) == 1);    // weiter entfernte Seiten ohne Durchblättern
+      break;
+    }
     case T_COLOR: openColorPicker(i); return;
     case T_WHEEL: openWheelPicker(i); return;
     case T_SHUTTER: if (t.target.length()) openPositionPicker(i); return;
@@ -1082,7 +1090,7 @@ static TileType parseType(const char *type) {
   static const struct { const char *n; TileType t; } M[] = {
       {"switch", T_SWITCH}, {"button", T_BUTTON}, {"thermostat", T_THERMO}, {"clock", T_CLOCK},
       {"text", T_TEXT}, {"slider", T_SLIDER}, {"shutter", T_SHUTTER}, {"color", T_COLOR}, {"wheel", T_WHEEL},
-      {"chart", T_CHART}, {"scene", T_SCENE}};
+      {"chart", T_CHART}, {"scene", T_SCENE}, {"goto", T_GOTO}};
   for (auto &m : M)
     if (!strcmp(type, m.n)) return m.t;
   return T_VALUE;
@@ -1120,11 +1128,16 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
   bool big = t.w >= 2 || t.h >= 2;
   const char *icon = c["icon"];
   const char *label = c["label"] | "";
+  if (t.type == T_GOTO) {   // ohne eigene Angaben: Icon und Titel der Zielseite
+    JsonObject dst = Layout::doc()["pages"][(c["page"] | 0) - 1];
+    if (!icon || !*icon) icon = dst["icon"];
+    if (!*label) label = dst["title"] | "";
+  }
   if (c["color"].is<const char *>()) lv_obj_set_style_bg_color(o, lv_color_hex(parseColor(c["color"], th.tile)), 0);
 
   bool wheelPopup = t.type == T_WHEEL && ((c["popup"] | false) || t.w < 2 || t.h < 2);
   bool primary = wheelPopup || t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE || t.type == T_COLOR ||
-                 (t.type == T_SHUTTER && t.target.length()) || t.type == T_THERMO || t.type == T_CHART;
+                 t.type == T_GOTO || (t.type == T_SHUTTER && t.target.length()) || t.type == T_THERMO || t.type == T_CHART;
   bool longAct = c["longAction"].is<const char *>() && strlen(c["longAction"]);
   if (primary || longAct) {
     lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
@@ -1132,11 +1145,12 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
     lv_obj_add_event_cb(o, tileEvent, LV_EVENT_LONG_PRESSED, (void *)idx);
   }
   if (t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE || t.type == T_COLOR || t.type == T_THERMO ||
-      t.type == T_CHART || wheelPopup)
+      t.type == T_CHART || t.type == T_GOTO || wheelPopup)
     lv_obj_add_style(o, &stTilePr, LV_STATE_PRESSED);
 
   // Standard-Aufbau: Icon oben links, Beschriftung unten links
-  bool std = t.type == T_VALUE || t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE || t.type == T_COLOR;
+  bool std = t.type == T_VALUE || t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE || t.type == T_COLOR ||
+             t.type == T_GOTO;
   if (std) {
     t.icon = mkIcon(o, icon, !(t.type == T_VALUE && !big));
     lv_obj_align(t.icon, LV_ALIGN_TOP_LEFT, 0, 0);
@@ -1176,6 +1190,11 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
       t.value = mkLabel(o, &font_text_28, "–");
       if (t.w >= 2) lv_obj_align(t.value, LV_ALIGN_RIGHT_MID, 0, -6);
       else lv_obj_align(t.value, LV_ALIGN_LEFT_MID, 0, 2);
+      break;
+    case T_GOTO:   // kleiner Pfeil als Zeichen, dass es woanders hingeht
+      t.value = mkLabel(o, &font_icon_24, iconGlyph("chevron-right"));
+      lv_obj_set_style_text_opa(t.value, 140, 0);
+      lv_obj_align(t.value, LV_ALIGN_TOP_RIGHT, 4, 0);
       break;
     case T_SWITCH:
       t.value = mkLabel(o, valueFont(c, "", false, &font_text_16), "–");

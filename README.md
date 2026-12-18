@@ -20,7 +20,7 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/ioBroker.esp32-4848s040](https
 ## Funktionen
 
 - Kachel-Seiten im Raster (2–6 Spalten/Zeilen, Panda Touch bis 8 Spalten), Wechsel per Wischen in der richtigen Richtung
-- Kacheltypen: **Wert**, **Schalter**, **Taster** (mit Rückmeldung), **Szene** (mehrere Datenpunkte auf einmal), **Schieberegler/Dimmer**, **Rollladen** (Auf/Stopp/Ab, Position), **Farbe/Farbtemperatur** (Farbwahl-Fenster), **Thermostat** (Ist/Soll mit − / +, optional Ein/Aus und Betriebsart im Fenster), **Verlauf** (Diagramm mit bis zu 5 Linien, im Panel aufgezeichnet), **Farbkreis** (Farbe direkt auf der Kachel wählen, optional mit Helligkeit und Ein/Aus; kleine Kacheln öffnen ein Fenster mit großem Kreis und Farbvorlagen), **Uhr**, **Text**
+- Kacheltypen: **Wert**, **Schalter**, **Taster** (mit Rückmeldung), **Szene** (mehrere Datenpunkte auf einmal), **Seite öffnen** (springt direkt auf eine andere Seite, auch im Schnellmenü), **Schieberegler/Dimmer**, **Rollladen** (Auf/Stopp/Ab, Position), **Farbe/Farbtemperatur** (Farbwahl-Fenster), **Thermostat** (Ist/Soll mit − / +, optional Ein/Aus und Betriebsart im Fenster), **Verlauf** (Diagramm mit bis zu 5 Linien, im Panel aufgezeichnet), **Farbkreis** (Farbe direkt auf der Kachel wählen, optional mit Helligkeit und Ein/Aus; kleine Kacheln öffnen ein Fenster mit großem Kreis und Farbvorlagen), **Uhr**, **Text**
 - Je Kachel: Schriftgröße für Beschriftung und Wert, Hintergrundfarbe, Rückfrage vor dem Auslösen, zweite Aktion bei langem Drücken
 - Helles oder dunkles Design, Akzentfarbe, Hintergrundbild mit halbtransparenten Kacheln
 - 126 Material-Design-Icons plus eigene Icons (PNG/SVG hochladen), Schrift Source Sans 3 mit Umlauten
@@ -258,6 +258,7 @@ Werte werden immer als Text übertragen. Den Typ (Zahl/Bool) wandelt der Adapter
 | `wheel` | Farbkreis: `state` (#RRGGBB), optional `target` (Helligkeit) mit `min`/`max` (Vorgabe 0–100, Anzeige in %), `power` (Ein/Aus, `powerOn`/`powerOff`), `popup` (immer als Fenster; 1×1, 2×1, 1×2 öffnen immer ein Fenster) |
 | `button` | `state`, `value`, `fb`, `fbValue`, `iconOff` (mit `fb`: Icon bei „aus“) |
 | `scene` | `actions` (je Zeile `ID=Wert`, `page=2`), `fb`, `fbValue`, `iconOff` (mit `fb`: Icon bei „aus“) |
+| `goto` | `page` (Zielseite, 1 = erste); ohne `label`/`icon` gelten Titel und Icon der Zielseite |
 | `slider` | `state`, `min`, `max`, `step`, `unit`, `decimals` |
 | `shutter` | `state` (Position), `target` (Sollposition), `up`/`down`/`stop` + `upValue`/`downValue`/`stopValue`, `invert` |
 | `color` | `state` (`#RRGGBB`), `ct` (Farbtemperatur), `ctMin`, `ctMax`, `ctMired` |

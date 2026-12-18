@@ -26,7 +26,7 @@ struct Theme {
 extern Theme th;
 
 enum TileType : uint8_t { T_VALUE, T_SWITCH, T_BUTTON, T_THERMO, T_CLOCK, T_TEXT,
-                          T_SLIDER, T_SHUTTER, T_COLOR, T_CHART, T_SCENE, T_WHEEL };
+                          T_SLIDER, T_SHUTTER, T_COLOR, T_CHART, T_SCENE, T_WHEEL, T_GOTO };
 
 // Eine Linie im Verlaufsdiagramm (bis zu 5 je Kachel)
 struct ChartLine {

@@ -336,7 +336,7 @@ function renderPageBtns() {
 $('#toastBtn').onclick = async () => { const t = $('#toastText').value.trim(); if (!t) return; await api('/api/display', { json: { toast: t } }); $('#toastText').value = ''; };
 
 // ---------------- Designer ----------------
-const TYPES = { value: 'Wert', switch: 'Schalter', button: 'Taster', scene: 'Szene', slider: 'Schieberegler', shutter: 'Rollladen',
+const TYPES = { value: 'Wert', switch: 'Schalter', button: 'Taster', scene: 'Szene', goto: 'Seite öffnen', slider: 'Schieberegler', shutter: 'Rollladen',
   color: 'Farbe / Farbtemperatur', wheel: 'Farbkreis', thermostat: 'Thermostat', chart: 'Verlauf', clock: 'Uhr', text: 'Text' };
 const PV = { W: 480, H: 480, HDR: 48, GAP: 8, TOP: 6 };
 const LBL_PX = { s: 16, m: 20, l: 28 }, VAL_PX = { s: 20, m: 28, l: 48, xl: 96 };
@@ -396,7 +396,14 @@ function renderPageList() {
 }
 function movePage(i, d) {
   const j = i + d, P = S.layout.pages; if (j < 0 || j >= P.length) return;
-  [P[i], P[j]] = [P[j], P[i]]; S.page = j; renderDesigner();
+  [P[i], P[j]] = [P[j], P[i]]; S.page = j;
+  remapGoto(n => n === i + 1 ? j + 1 : n === j + 1 ? i + 1 : n);
+  renderDesigner();
+}
+// Kacheln „Seite öffnen“ zeigen nach dem Verschieben oder Löschen weiter auf dieselbe Seite (0 = gibt es nicht mehr)
+function remapGoto(fn) {
+  for (const p of [...S.layout.pages, S.layout.quick || {}]) for (const t of p.tiles || [])
+    if (t.type === 'goto' && t.page) { const n = fn(t.page); if (n) t.page = n; else delete t.page; }
 }
 $('#addPage').onclick = () => { S.layout.pages.push({ title: 'Neue Seite', icon: 'home', tiles: [] }); S.page = S.layout.pages.length - 1; S.tile = -1; renderDesigner(); };
 $('#gCols').onchange = e => { S.layout.grid.cols = +e.target.value; clampTiles(); renderDesigner(); };
@@ -493,6 +500,11 @@ function tileHtml(t, G) {
       let on = false;
       if (t.fb) { const raw = v[t.fb]; on = t.fbValue ? raw === t.fbValue : isTrue(raw); if (on) cls += ' on'; }
       inner = `<div class="ic">${ico(t.iconOff && t.fb && !on ? t.iconOff : t.icon)}</div>${label}`;
+      break;
+    }
+    case 'goto': {   // ohne eigene Angaben: Icon und Titel der Zielseite
+      const dst = S.layout.pages[t.page - 1] || {};
+      inner = `<div class="ic">${ico(t.icon || dst.icon)}</div><div class="go">${ico('chevron-right')}</div><div class="lb" style="font-size:${lbPx}px">${esc(t.label || dst.title || '')}</div>`;
       break;
     }
     case 'slider': {
@@ -719,13 +731,13 @@ function renderProps() {
     $('#pIcon').onclick = () => pickIcon(n => { p.icon = n; renderDesigner(); });
     $('#pBg').value = p.bg || '';
     $('#pBg').onchange = e => { if (e.target.value) p.bg = e.target.value; else delete p.bg; renderPreview(); setDirty(); };
-    $('#pDel').onclick = () => { if (confirm('Seite „' + (p.title || '') + '“ löschen?')) { S.layout.pages.splice(S.page, 1); S.page = Math.max(0, S.page - 1); renderDesigner(); } };
+    $('#pDel').onclick = () => { if (confirm('Seite „' + (p.title || '') + '“ löschen?')) { const k = S.page + 1; S.layout.pages.splice(S.page, 1); remapGoto(n => n === k ? 0 : n > k ? n - 1 : n); S.page = Math.max(0, S.page - 1); renderDesigner(); } };
     return;
   }
   const t = p.tiles[S.tile];
   const ID = 'ioBroker-ID, z. B. 0_userdata.0.licht';
   let h = `<h3>Kachel</h3>${field('type', 'Typ', { options: TYPES })}`;
-  if (t.type !== 'text') h += field('label', t.type === 'clock' ? 'Beschriftung (nicht angezeigt)' : 'Beschriftung');
+  if (t.type !== 'text') h += field('label', t.type === 'clock' ? 'Beschriftung (nicht angezeigt)' : 'Beschriftung', t.type === 'goto' ? { ph: S.layout.pages[t.page - 1]?.title || 'Titel der Seite' } : {});
   const twoIcons = t.type === 'switch' || t.type === 'button' || t.type === 'scene';
   if (!['clock', 'text', 'chart', 'wheel'].includes(t.type)) h += `<label>${twoIcons && t.iconOff ? 'Icon bei „an“' : 'Icon'}</label><div class="icsel">${ico(t.icon)}<button class="small ghost" id="tIcon">${esc(t.icon || 'wählen')}</button><button class="small ghost" id="tIconX">kein</button></div>`;
   if (twoIcons) h += `<label>Icon bei „aus“ <span class="muted small">(optional)</span></label><div class="icsel">${t.iconOff ? ico(t.iconOff) : ''}<button class="small ghost" id="tIconOff">${esc(t.iconOff || 'wählen')}</button>${t.iconOff ? '<button class="small ghost" id="tIconOffX">entfernen</button>' : ''}</div>` +
@@ -739,6 +751,8 @@ function renderProps() {
       field('fb', 'Rückmeldung (optional)', { ph: 'ID, die „aktiv“ anzeigt' }) + field('fbValue', 'Aktiv bei Wert', { ph: 'true' }); break;
     case 'scene': h += field('actions', 'Aktionen', { area: 4, ph: '0_userdata.0.licht=false\nhm-rpc.0.rollo.LEVEL=0', hint: 'Je Zeile <code>ID=Wert</code>. <code>page=2</code> wechselt zur Seite 2.' }) +
       field('fb', 'Rückmeldung (optional)', { ph: 'ID, die „aktiv“ anzeigt' }) + field('fbValue', 'Aktiv bei Wert', { ph: 'true' }); break;
+    case 'goto': h += field('page', 'Seite', { options: { ...(S.layout.pages[t.page - 1] ? {} : { '': 'bitte wählen …' }), ...Object.fromEntries(S.layout.pages.map((x, i) => [i + 1, `${i + 1}. ${esc(x.title || 'Seite')}`])) } }) +
+      '<div class="hint">Antippen öffnet die Seite. Ohne eigene Beschriftung oder Icon gelten Titel und Icon der Seite.</div>'; break;
     case 'slider': h += field('state', 'Datenpunkt', { ph: ID }) +
       `<div class="row2">${field('min', 'Minimum', { num: 1, ph: '0' })}${field('max', 'Maximum', { num: 1, ph: '100' })}</div>
        <div class="row2">${field('step', 'Schritt', { num: 1, ph: '1' })}${field('decimals', 'Nachkomma', { num: 1, ph: 'auto' })}</div>` + field('unit', 'Einheit', { ph: '%' }); break;
@@ -787,8 +801,14 @@ function renderProps() {
     const upd = () => {
       let v = inp.type === 'checkbox' ? inp.checked : inp.value;
       if (inp.type === 'number') v = inp.value === '' ? undefined : +inp.value;
-      if (k === 'hours') v = +v;
+      if (k === 'hours' || k === 'page') v = +v || undefined;
       if (v === '' || v === undefined || v === false) delete t[k]; else t[k] = v;
+      if (k === 'type' && v === 'goto') {
+        if (t.label === 'Neu') delete t.label;
+        if (t.icon === 'lightbulb') delete t.icon;
+        if (!S.layout.pages[t.page - 1] && S.layout.pages.length > 1) t.page = S.page === 0 ? 2 : 1;
+      }
+      if (k === 'page') renderProps();
       if (k === 'type' || ((k === 'mode' || k === 'power') && !!v !== !!inp.dataset.had)) renderProps();
       renderPreview(); setDirty();
     };

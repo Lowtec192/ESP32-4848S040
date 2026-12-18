@@ -115,6 +115,7 @@ button:disabled{opacity:.5;cursor:default}
 .tile .lb{position:absolute;left:10px;right:10px;bottom:8px;font-size:16px;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tile .va{position:absolute;font-size:28px;font-weight:600;white-space:nowrap}
 .tile .va.big{font-size:48px}
+.tile .go{position:absolute;right:6px;top:10px;width:24px;height:24px;opacity:.55}
 .tile .st{position:absolute;right:10px;top:10px;font-size:16px}
 .tile .rs{position:absolute;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;background:linear-gradient(135deg,transparent 50%,rgba(255,255,255,.35) 50%)}
 .tile.clock,.tile.text{background:transparent}
