@@ -11,8 +11,10 @@
 namespace Board {
 
 // ---------------- Display ----------------
+#ifdef PIN_LCD_CS   // Display-Controller wird über SPI initialisiert
 static Arduino_DataBus *bus = new Arduino_SWSPI(
     GFX_NOT_DEFINED /* DC */, PIN_LCD_CS, PIN_LCD_SCK, PIN_LCD_MOSI, GFX_NOT_DEFINED /* MISO */);
+#endif
 static Arduino_ESP32RGBPanel *rgbpanel = nullptr;
 Arduino_RGB_Display *gfx = nullptr;
 
@@ -23,16 +25,18 @@ static void createPanel() {
   Serial.printf("[gfx] Pixeltakt %u MHz, Bounce-Buffer %u Zeilen\n", settings.pclkMHz, settings.bounceLines);
   rgbpanel = new Arduino_ESP32RGBPanel(
       PIN_LCD_DE, PIN_LCD_VSYNC, PIN_LCD_HSYNC, PIN_LCD_PCLK,
-      11 /* R0 */, 12 /* R1 */, 13 /* R2 */, 14 /* R3 */, 0 /* R4 */,
-      8 /* G0 */, 20 /* G1 */, 3 /* G2 */, 46 /* G3 */, 9 /* G4 */, 10 /* G5 */,
-      4 /* B0 */, 5 /* B1 */, 6 /* B2 */, 7 /* B3 */, 15 /* B4 */,
-      1 /* hsync_polarity */, 10 /* hsync_front_porch */, 8 /* hsync_pulse_width */, 50 /* hsync_back_porch */,
-      1 /* vsync_polarity */, 10 /* vsync_front_porch */, 8 /* vsync_pulse_width */, 20 /* vsync_back_porch */,
-      0 /* pclk_active_neg */, (int32_t)pclk /* prefer_speed */, false /* useBigEndian */,
+      LCD_PINS_R, LCD_PINS_G, LCD_PINS_B,   // je niederwertigstes Bit zuerst
+      1 /* hsync_polarity */, LCD_HSYNC,    // Front-Porch, Impuls, Back-Porch
+      1 /* vsync_polarity */, LCD_VSYNC,
+      LCD_PCLK_NEG /* pclk_active_neg */, (int32_t)pclk /* prefer_speed */, false /* useBigEndian */,
       0 /* de_idle_high */, 0 /* pclk_idle_high */, bounce /* bounce_buffer_size_px */);
+#ifdef PIN_LCD_CS
   gfx = new Arduino_RGB_Display(
       SCREEN_W, SCREEN_H, rgbpanel, 0 /* rotation */, true /* auto_flush */,
       bus, GFX_NOT_DEFINED /* RST */, st7701_type9_init_operations, sizeof(st7701_type9_init_operations));
+#else
+  gfx = new Arduino_RGB_Display(SCREEN_W, SCREEN_H, rgbpanel, 0 /* rotation */, true /* auto_flush */);
+#endif
 }
 
 // Bildausgabe neu synchronisieren. Nötig nach Flash-Schreibzugriffen: Solange der Cache aus ist,
@@ -46,7 +50,7 @@ static uint8_t blPct = 0;
 static bool blPwm = false;   // false = LEDC nicht verfügbar, Beleuchtung nur an/aus
 static uint8_t rot = 0;
 static bool touchFound = false;
-static const uint8_t BL_BITS = 12;
+static const uint8_t BL_BITS = BL_PWM_BITS;
 static const uint32_t BL_FULL = (1 << BL_BITS) - 1;
 static float blCur = -1;            // aktuell ausgegebene Helligkeit in % (für das Überblenden)
 static uint32_t blLastStep = 0;
@@ -155,6 +159,18 @@ static void gtWrite(uint16_t reg, uint8_t val) {
 static uint16_t gtMaxX = SCREEN_W, gtMaxY = SCREEN_H;
 
 static void touchBegin() {
+#ifdef PIN_TOUCH_RST
+  // Reset; INT währenddessen auf LOW wählt die Adresse 0x5D
+  pinMode(PIN_TOUCH_INT, OUTPUT);
+  pinMode(PIN_TOUCH_RST, OUTPUT);
+  digitalWrite(PIN_TOUCH_INT, LOW);
+  digitalWrite(PIN_TOUCH_RST, LOW);
+  delay(20);
+  digitalWrite(PIN_TOUCH_RST, HIGH);
+  delay(60);
+  pinMode(PIN_TOUCH_INT, INPUT);
+  delay(50);
+#endif
   Wire.begin(PIN_TOUCH_SDA, PIN_TOUCH_SCL, 400000);
   uint8_t id[4] = {0};
   touchFound = gtRead(0x8140, id, 4);
@@ -228,7 +244,14 @@ bool touchRead(int16_t &x, int16_t &y) {
 
 // ---------------- Start ----------------
 bool begin() {
-  // Der LED-Treiber verarbeitet PWM nur bei niedriger Frequenz sauber (Einstellung, Vorgabe 500 Hz)
+#ifdef PIN_LCD_RST
+  pinMode(PIN_LCD_RST, OUTPUT);
+  digitalWrite(PIN_LCD_RST, LOW);
+  delay(100);
+  digitalWrite(PIN_LCD_RST, HIGH);
+  delay(100);
+#endif
+  // PWM-Frequenz und nutzbarer Bereich kommen aus den Einstellungen (Vorgaben im Geräteprofil)
   backlightBegin();
   blPct = 100;
   writeBl(100);   // während des Starts volle Helligkeit
@@ -254,7 +277,7 @@ void buzzerBegin() {
     pinMode(bzPin, INPUT);
   }
   bzPin = -1;
-  if (settings.buzzerPin < 0) return;
+  if (!HAS_BUZZER || settings.buzzerPin < 0) return;
   // nicht zusammen mit den Relais betreiben: dieselben Pins
   if (settings.relays) return;
   bzPin = settings.buzzerPin;
@@ -288,6 +311,7 @@ void loop() {
 }
 
 // ---------------- Relais ----------------
+#if HAS_RELAYS
 static bool relayState[RELAY_COUNT] = {false};
 
 void relaysBegin() {
@@ -305,6 +329,11 @@ void relaySet(uint8_t i, bool on) {
 }
 
 bool relayGet(uint8_t i) { return i < RELAY_COUNT && relayState[i]; }
+#else
+void relaysBegin() {}
+void relaySet(uint8_t, bool) {}
+bool relayGet(uint8_t) { return false; }
+#endif
 
 // ---------------- Screenshot ----------------
 // BMP mit BI_BITFIELDS (RGB565), Zeilen von unten nach oben

@@ -16,7 +16,27 @@
 extern const uint8_t ca_bundle_start[] asm("_binary_x509_crt_bundle_start");
 extern const uint8_t ca_bundle_end[] asm("_binary_x509_crt_bundle_end");
 
+// Gerätekennung im Firmware-Abbild. Der Abschnitt liegt immer direkt hinter der App-Beschreibung,
+// also ab Byte 32 + 256 der .bin-Datei (siehe ESP-IDF, "custom app description").
+struct BoardMark { char magic[8]; char board[24]; };
+extern "C" const __attribute__((section(".rodata_custom_desc"), used)) BoardMark wp_board_mark = {"WPBOARD", BOARD_ID};
+static const size_t MARK_POS = 32 + 256;
+
 namespace Ota {
+
+String imageMismatch(const uint8_t *data, size_t len) {
+  if (len < MARK_POS + sizeof(BoardMark)) return "Datei zu kurz";
+  if (data[0] != 0xE9) return "keine gültige Firmware-Datei";
+  BoardMark m;
+  memcpy(&m, data + MARK_POS, sizeof(m));
+  if (memcmp(m.magic, wp_board_mark.magic, sizeof(m.magic)) != 0) {
+    // Abbilder bis 0.17.0 haben keine Kennung, die gab es nur für das 4848S040
+    return strcmp(BOARD_ID, "4848s040") == 0 ? String("") : String("Firmware ohne Gerätekennung, nicht für " BOARD_NAME);
+  }
+  m.board[sizeof(m.board) - 1] = 0;
+  if (strcmp(m.board, BOARD_ID) != 0) return String("Firmware ist für ein anderes Gerät (") + m.board + "), nicht für " BOARD_NAME;
+  return "";
+}
 
 static const char *API_LATEST = "https://api.github.com/repos/" GITHUB_REPO "/releases/latest";
 static const uint32_t CHECK_INTERVAL = 24UL * 3600UL * 1000UL;
@@ -144,7 +164,7 @@ static bool checkOnce() {
   published = d["published_at"] | "";
   binUrl = binSha = "";
   binSize = 0;
-  String want = "Wandpanel-" + latest + ".bin";
+  String want = FW_FILE "-" + latest + ".bin";
   for (JsonObject a : d["assets"].as<JsonArray>()) {
     if (want == (const char *)(a["name"] | "")) {
       binUrl = a["browser_download_url"] | "";
@@ -208,7 +228,7 @@ static bool doInstall() {
   int lastShown = -1;
   while (done < (size_t)len && buf) {
     size_t avail = s->available();
-    if (!avail) {
+    if (!avail || (!done && avail < IMAGE_HEAD && (size_t)len >= IMAGE_HEAD)) {   // erster Block muss die Gerätekennung enthalten
       if (!http.connected() || millis() - lastData > 20000) break;
       delay(5);
       continue;
@@ -217,6 +237,10 @@ static bool doInstall() {
     if (!n) continue;
     lastData = millis();
     mbedtls_sha256_update(&sha, buf, n);
+    if (!done) {
+      error = imageMismatch(buf, n);
+      if (error.length()) break;
+    }
     if (Update.write(buf, n) != n) { error = "Schreiben: " + String(Update.errorString()); break; }
     done += n;
     pct = done * 100 / len;
@@ -274,7 +298,9 @@ static void scanDir(const char *dir) {
     String l = n;
     l.toLowerCase();
     // nur App-Abbilder: das factory-Abbild enthält Bootloader und Partitionstabelle
-    if (!l.endsWith(".bin") || l.indexOf("factory") >= 0 || l.indexOf("wandpanel") < 0) continue;
+    String mine = FW_FILE;
+    mine.toLowerCase();
+    if (!l.endsWith(".bin") || l.indexOf("factory") >= 0 || l.indexOf(mine) < 0) continue;
     String v = versionFromName(n);
     if (!v.length()) continue;
     String path = String(dir) + (strcmp(dir, "/") ? "/" : "") + n;
@@ -348,6 +374,10 @@ static bool doSdInstall(const String &path) {
   while (buf && done < len) {
     int n = f.read(buf, 4096);
     if (n <= 0) { error = "Lesefehler auf der SD-Karte"; break; }
+    if (!done) {
+      error = imageMismatch(buf, n);
+      if (error.length()) break;
+    }
     mbedtls_sha256_update(&sha, buf, n);
     if (Update.write(buf, n) != (size_t)n) { error = "Schreiben: " + String(Update.errorString()); break; }
     done += n;

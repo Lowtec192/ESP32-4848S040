@@ -630,8 +630,9 @@ void begin() {
   lv_init();
   lv_tick_set_cb([]() -> uint32_t { return millis(); });
   disp = lv_display_create(SCREEN_W, SCREEN_H);
-  // Zeichenpuffer: 2 x 24 Zeilen intern (zusammen 45 kB), Rest des internen RAM bleibt für WLAN
-  const uint32_t lines = 24;
+  // Zeichenpuffer: 2 x 24 Zeilen bei 480 Breite (zusammen 45 kB), bei breiteren Displays entsprechend
+  // weniger Zeilen, damit der Rest des internen RAM für WLAN bleibt
+  const uint32_t lines = 24 * 480 / SCREEN_W;
   size_t bytes = SCREEN_W * lines * 2;
   void *b1 = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   void *b2 = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);

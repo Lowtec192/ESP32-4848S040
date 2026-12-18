@@ -17,6 +17,16 @@ String Settings::effectiveHostname() const {
   return "wandpanel-" + chipSuffix();
 }
 
+// Was das Gerät nicht hat, bleibt aus – auch wenn eine Einstellung (z. B. aus einer fremden Sicherung) es anfordert
+void Settings::applyBoardLimits() {
+  if (bounceLines > BOUNCE_MAX) bounceLines = BOUNCE_DEF;
+  if (SCREEN_W != SCREEN_H) rotation &= 2;   // quer/hochkant wechseln ist nicht vorgesehen
+  if (!HAS_RELAYS) relays = false;
+  if (!HAS_BUZZER) { buzzerPin = -1; clickSound = false; }
+  if (!HAS_SD) autoBackup = false;
+  if (blFreq > BL_FREQ_MAX) blFreq = BL_FREQ_MAX;
+}
+
 void Settings::load() {
   prefs.begin("wp", true);
   name = prefs.getString("name", name);
@@ -36,9 +46,9 @@ void Settings::load() {
   homeAfter = prefs.getUShort("homeaft", homeAfter);
   rotation = prefs.getUChar("rot", rotation) & 3;
   decimalComma = prefs.getBool("dcomma", decimalComma);
-  pclkMHz = constrain(prefs.getUChar("pclk", pclkMHz), 6, 16);
+  pclkMHz = constrain(prefs.getUChar("pclk", pclkMHz), PCLK_MIN, PCLK_MAX);
   bounceLines = prefs.getUChar("bounceL", bounceLines);
-  if (bounceLines && 480 % bounceLines) bounceLines = 30;
+  if (bounceLines && SCREEN_H % bounceLines) bounceLines = BOUNCE_DEF;
   relays = prefs.getBool("relays", relays);
   relayInvert = prefs.getBool("relinv", relayInvert);
   buzzerPin = prefs.getChar("bzpin", buzzerPin);
@@ -76,6 +86,7 @@ void Settings::load() {
   pxGray = prefs.getBool("pxgray", pxGray);
   pxDark = prefs.getUChar("pxdark", pxDark);
   prefs.end();
+  applyBoardLimits();
 }
 
 void Settings::save() {
@@ -250,9 +261,9 @@ bool Settings::fromJson(JsonObjectConst o) {
   if (o["decimalComma"].is<bool>()) decimalComma = o["decimalComma"];
   uint8_t oldP = pclkMHz;
   uint8_t oldB = bounceLines;
-  takeNum(o, "pclkMHz", pclkMHz, 6, 16);
-  takeNum(o, "bounceLines", bounceLines, 0, 40);
-  if (bounceLines && 480 % bounceLines) bounceLines = 30;
+  takeNum(o, "pclkMHz", pclkMHz, PCLK_MIN, PCLK_MAX);
+  takeNum(o, "bounceLines", bounceLines, 0, BOUNCE_MAX);
+  if (bounceLines && SCREEN_H % bounceLines) bounceLines = BOUNCE_DEF;
   displayRestartNeeded = (oldP != pclkMHz) || (oldB != bounceLines);
   if (o["relays"].is<bool>()) relays = o["relays"];
   if (o["relayInvert"].is<bool>()) relayInvert = o["relayInvert"];
@@ -263,7 +274,7 @@ bool Settings::fromJson(JsonObjectConst o) {
   if (o["buzzerPassive"].is<bool>()) buzzerPassive = o["buzzerPassive"];
   if (o["clickSound"].is<bool>()) clickSound = o["clickSound"];
   if (o["autoBackup"].is<bool>()) autoBackup = o["autoBackup"];
-  takeNum(o, "blFreq", blFreq, 50, 20000);
+  takeNum(o, "blFreq", blFreq, 50, BL_FREQ_MAX);
   takeNum(o, "blMin", blMin, 0, 90);
   takeNum(o, "blMax", blMax, 10, 100);
   if (blMax <= blMin) blMax = min(100, blMin + 10);
@@ -303,5 +314,6 @@ bool Settings::fromJson(JsonObjectConst o) {
     while (s.length() && ((uint8_t)s[s.length() - 1] & 0xC0) == 0xC0) s.remove(s.length() - 1);
     mxText = s;
   }
+  applyBoardLimits();
   return netChanged;
 }

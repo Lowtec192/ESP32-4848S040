@@ -3,8 +3,8 @@
 // LVGL zeigt dabei nur einen schwarzen Bildschirm. Übermalt LVGL etwas, meldet flushCb
 // den Bereich (onFlush), die Zellen dort werden im nächsten Bild neu gezeichnet.
 #include "Matrix.h"
+#include "config.h"       // vor MatrixCore.h: legt die Bildschirmgröße fest
 #include "MatrixCore.h"
-#include "config.h"
 #include "Settings.h"
 #include "Board.h"
 #include "Gui.h"
@@ -57,8 +57,8 @@ static Cells *cells = nullptr;
 
 // Uhr aus Matrix-Zeichen: Form der Uhrzeit und Streifen mit Datum/Wert
 static const int OV_Y = 292, OV_H = 100, CLOCK_CY = 178;
-static uint8_t *clkMask = nullptr;      // 480 x 480
-static uint32_t *clkOvl = nullptr;      // 480 x OV_H, ARGB8888
+static uint8_t *clkMask = nullptr;      // Bildschirmgröße
+static uint32_t *clkOvl = nullptr;      // volle Breite x OV_H, ARGB8888
 static lv_obj_t *clkCanvas = nullptr;
 static String clkTime, clkDate, clkVal;
 static uint32_t clkCheck = 0;
@@ -139,7 +139,7 @@ static bool wasSeen(const String &key) {
 // ---------------- Anzeige ----------------
 // Arbeitsspeicher während eines Durchlaufs: Zellen, Zeilenpuffer und der Zeichensatz liegen im
 // internen RAM (deutlich schneller als PSRAM, den sich der Regen sonst mit der Bildausgabe teilt).
-static uint16_t *rowBuf = nullptr;      // 480 x 20 Pixel
+static uint16_t *rowBuf = nullptr;      // eine Zeichenzeile
 static uint8_t *glyphRam = nullptr;     // Zeichensatz der gewählten Größe
 static MxGrid gridRam;                  // Raster mit Zeiger auf glyphRam
 
@@ -449,19 +449,19 @@ static void clockUpdate() {
   Gui::saverInfo(tm, date, val, accent);
   bool changed = false;
   if (tm != clkTime) {
-    if (!clkMask) clkMask = (uint8_t *)heap_caps_malloc(480 * 480, MALLOC_CAP_SPIRAM);
+    if (!clkMask) clkMask = (uint8_t *)heap_caps_malloc(SCREEN_W * SCREEN_H, MALLOC_CAP_SPIRAM);
     if (clkMask) mx_clock_mask(clkMask, tm.c_str(), CLOCK_CY);
     clkTime = tm;
     changed = true;
   }
   if (date != clkDate || val != clkVal) {
-    if (!clkOvl) clkOvl = (uint32_t *)heap_caps_malloc(480 * OV_H * 4, MALLOC_CAP_SPIRAM);
+    if (!clkOvl) clkOvl = (uint32_t *)heap_caps_malloc(SCREEN_W * OV_H * 4, MALLOC_CAP_SPIRAM);
     if (clkOvl && scr) {
       if (!clkCanvas) {
         clkCanvas = lv_canvas_create(scr);
         lv_obj_add_flag(clkCanvas, LV_OBJ_FLAG_HIDDEN);   // nur als Zeichenfläche, nicht anzeigen
       }
-      lv_canvas_set_buffer(clkCanvas, clkOvl, 480, OV_H, LV_COLOR_FORMAT_ARGB8888);
+      lv_canvas_set_buffer(clkCanvas, clkOvl, SCREEN_W, OV_H, LV_COLOR_FORMAT_ARGB8888);
       lv_canvas_fill_bg(clkCanvas, lv_color_hex(0), LV_OPA_TRANSP);
       lv_layer_t layer;
       lv_canvas_init_layer(clkCanvas, &layer);
@@ -472,13 +472,13 @@ static void clockUpdate() {
       d.color = lv_color_hex(0xe8eaed);
       d.opa = 230;
       d.text = date.c_str();
-      lv_area_t a1 = {0, 8, 479, 46};
+      lv_area_t a1 = {0, 8, SCREEN_W - 1, 46};
       lv_draw_label(&layer, &d, &a1);
       if (val.length()) {
         d.color = lv_color_hex(accent);
         d.opa = LV_OPA_COVER;
         d.text = val.c_str();
-        lv_area_t a2 = {0, 56, 479, 94};
+        lv_area_t a2 = {0, 56, SCREEN_W - 1, 94};
         lv_draw_label(&layer, &d, &a2);
       }
       lv_canvas_finish_layer(clkCanvas, &layer);

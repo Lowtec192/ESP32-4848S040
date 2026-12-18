@@ -78,6 +78,39 @@ const kb = b => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 
 const gb = b => b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b >= 1048576 ? (b / 1048576).toFixed(0) + ' MB' : kb(b);
 const fsize = b => b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(b < 10240 ? 1 : 0) + ' kB' : (b / 1048576).toFixed(1) + ' MB';
 
+// ---------------- Gerät ----------------
+// Auflösung und Ausstattung meldet die Firmware in /api/status (4848S040: 480 x 480, Panda Touch: 800 x 480)
+const SCR = { W: 480, H: 480, board: '' };
+function boardApply(s) {
+  if (!s.board || SCR.board === s.board) return;
+  SCR.board = s.board; SCR.W = s.w || 480; SCR.H = s.h || 480;
+  PV.W = SCR.W; PV.H = SCR.H;
+  const root = document.documentElement.style, wide = SCR.W !== SCR.H, noSd = s.sd && s.sd.slot === false;
+  root.setProperty('--pw', SCR.W + 'px'); root.setProperty('--ph', SCR.H + 'px'); root.setProperty('--par', SCR.W + ' / ' + SCR.H);
+  document.body.classList.toggle('wide', wide);
+  document.body.classList.toggle('nosd', noSd);
+  document.body.classList.toggle('norelay', s.hasRelays === false && s.hasBuzzer === false);
+  $('#fwName').textContent = (s.fwFile || 'Wandpanel') + '-x.y.z.bin';
+  $('#liveCv').width = SCR.W; $('#liveCv').height = SCR.H; LIVE.full = true;
+  $('#ttCanvas').height = Math.round($('#ttCanvas').width * SCR.H / SCR.W);
+  // Auswahllisten auf das beschränken, was das Gerät kann
+  const pclk = SCR.board === 'pandatouch' ? [15, 18, 23] : [8, 10, 12, 14, 16], cur = S.settings || {};
+  $('#s_pclkMHz').innerHTML = pclk.map(v => `<option value="${v}">${v} MHz</option>`).join('');
+  if (cur.pclkMHz) $('#s_pclkMHz').value = cur.pclkMHz;
+  [...$('#s_bounceLines').options].forEach(o => { if (+o.value > (s.bounceMax || 40)) o.remove(); });
+  if ((s.blFreqMax || 0) >= 30000) { $('#s_blFreq').insertAdjacentHTML('beforeend', '<option value="30000">30 kHz (Vorgabe)</option>'); $('#s_blFreq option[value="500"]').textContent = '500 Hz'; }
+  if (cur.blFreq) $('#s_blFreq').value = cur.blFreq;
+  if (wide) [...$('#s_rotation').options].forEach(o => { if (+o.value % 2) o.remove(); });
+  const cell = (w, h) => `${Math.floor(SCR.W / w)} × ${Math.floor(SCR.H / h)} Zeichen`;
+  [[16, 20, 'groß', ''], [12, 15, 'mittel', ', Vorgabe'], [10, 12, 'klein', '']].forEach(([w, h, n, x], i) => $('#s_mxSize').options[i].textContent = `${n} · ${w} × ${h} (${cell(w, h)}${x})`);
+  if (noSd) {
+    $('#svMode option[value="slides"]').remove();
+    F.fs = 'int'; $$('#fsSeg a').forEach(a => a.classList.toggle('active', a.dataset.fs === 'int'));
+    if (S.tab === 'files') loadFiles();
+  }
+  if (S.tab === 'designer') renderDesigner();
+}
+
 // ---------------- Status / Seitenleiste ----------------
 async function pollStatus() {
   if (document.hidden) return;
@@ -86,6 +119,7 @@ async function pollStatus() {
 }
 function renderStatus() {
   const s = S.status; if (!s) return;
+  boardApply(s);
   $('#bName').textContent = (s.name || 'Wandpanel').toUpperCase();
   $('#bHost').textContent = s.hostname;
   document.title = s.name + ' – Wandpanel';
@@ -113,7 +147,7 @@ function renderStatus() {
   if (s.relays) s.relays.forEach((r, i) => dots.push(['R' + (i + 1), 158 + i * 14, 202, r ? 'on' : 'off']));
   $('#devDots').innerHTML = dots.map(([n, x, y, c]) =>
     `<g><title>${n}: ${c === 'on' ? 'aktiv' : c === 'err' ? 'Störung/getrennt' : 'aus'}</title><circle cx="${x}" cy="${y}" r="5" class="dot ${c}"/>${n.length > 2 ? `<text x="${x + 8}" y="${y + 3}" class="dotlbl">${n}</text>` : ''}</g>`).join('');
-  const rows = [['Name', s.name], ['IP-Adresse', s.ip], ['WLAN', s.ssid ? `${esc(s.ssid)} (${s.rssi} dBm)` : '–'], ['Firmware', s.version],
+  const rows = [['Name', s.name], ['IP-Adresse', s.ip], ['WLAN', s.ssid ? `${esc(s.ssid)} (${s.rssi} dBm)` : '–'], ['Gerät', esc(s.boardName || '')], ['Firmware', s.version],
     ['Seriennummer', s.serial], ['Adapter', s.adapter ? 'verbunden' : 'nicht verbunden'], ['Web-Verbindungen', s.clients], ['Layout-Revision', s.layoutRev]];
   $('#statusTbl').innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
   $('#devTbl').innerHTML = [['Firmware', s.version], ['MAC', s.mac], ['Hostname', s.hostname], ['Heap min.', kb(s.heapMin)], ['Laufzeit', uptime(s.uptime)]]
@@ -205,11 +239,11 @@ async function livePoll() {
 }
 function livePos(e) {
   const r = $('#liveCv').getBoundingClientRect();
-  return { x: Math.round((e.clientX - r.left) / r.width * 480), y: Math.round((e.clientY - r.top) / r.height * 480) };
+  return { x: Math.round((e.clientX - r.left) / r.width * SCR.W), y: Math.round((e.clientY - r.top) / r.height * SCR.H) };
 }
 function liveTouch(e, d) {
   const p = livePos(e);
-  wsSend({ t: 'tp', x: Math.max(0, Math.min(479, p.x)), y: Math.max(0, Math.min(479, p.y)), d: d ? 1 : 0 });
+  wsSend({ t: 'tp', x: Math.max(0, Math.min(SCR.W - 1, p.x)), y: Math.max(0, Math.min(SCR.H - 1, p.y)), d: d ? 1 : 0 });
 }
 {
   const cv = $('#liveCv');
@@ -298,7 +332,7 @@ const quickPage = () => (S.layout.quick = S.layout.quick || { tiles: [] }, S.lay
 const grid = () => isQuick() ? { cols: 4, rows: 1 } : S.layout.grid;
 function geo() {
   if (isQuick()) {   // wie im Schnellmenü des Panels: 4 Kacheln, 96 px hoch
-    const cw = Math.floor((480 - 32 - 3 * PV.GAP) / 4), ch = 96;
+    const cw = Math.floor((PV.W - 32 - 3 * PV.GAP) / 4), ch = 96;
     return { cols: 4, rows: 1, cw, ch, x: c => 16 + c * (cw + PV.GAP), y: () => 150, w: n => n * cw + (n - 1) * PV.GAP, h: () => ch };
   }
   const g = S.layout.grid, cols = g.cols, rows = g.rows, areaH = PV.H - PV.HDR - PV.TOP - PV.GAP;
@@ -947,8 +981,8 @@ function a8ToUrl(a8, n) {   // Alpha-Maske -> PNG (weiß mit Alpha)
   x.putImageData(d, 0, 0); return c.toDataURL();
 }
 function rgb565ToUrl(buf) {
-  const c = document.createElement('canvas'); c.width = c.height = 480;
-  const x = c.getContext('2d'), d = x.createImageData(480, 480), u = new Uint16Array(buf);
+  const c = document.createElement('canvas'); c.width = SCR.W; c.height = SCR.H;
+  const x = c.getContext('2d'), d = x.createImageData(SCR.W, SCR.H), u = new Uint16Array(buf);
   for (let i = 0; i < u.length; i++) { const p = u[i]; d.data[i * 4] = (p >> 11) * 255 / 31; d.data[i * 4 + 1] = ((p >> 5) & 63) * 255 / 63; d.data[i * 4 + 2] = (p & 31) * 255 / 31; d.data[i * 4 + 3] = 255; }
   x.putImageData(d, 0, 0); return c.toDataURL('image/jpeg', .85);
 }
@@ -1040,11 +1074,11 @@ $('#bgPick').onclick = () => $('#bgFile').click();
 $('#bgFile').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try {
-    const img = await loadImg(f), c = document.createElement('canvas'); c.width = c.height = 480;
-    const x = c.getContext('2d'), s = Math.max(480 / img.width, 480 / img.height);
-    x.drawImage(img, (480 - img.width * s) / 2, (480 - img.height * s) / 2, img.width * s, img.height * s);
-    x.fillStyle = `rgba(0,0,0,${$('#bgDark').value / 100})`; x.fillRect(0, 0, 480, 480);
-    const d = x.getImageData(0, 0, 480, 480).data, out = new Uint16Array(480 * 480);
+    const img = await loadImg(f), c = document.createElement('canvas'); c.width = SCR.W; c.height = SCR.H;
+    const x = c.getContext('2d'), s = Math.max(SCR.W / img.width, SCR.H / img.height);
+    x.drawImage(img, (SCR.W - img.width * s) / 2, (SCR.H - img.height * s) / 2, img.width * s, img.height * s);
+    x.fillStyle = `rgba(0,0,0,${$('#bgDark').value / 100})`; x.fillRect(0, 0, SCR.W, SCR.H);
+    const d = x.getImageData(0, 0, SCR.W, SCR.H).data, out = new Uint16Array(SCR.W * SCR.H);
     for (let i = 0; i < out.length; i++) out[i] = ((d[i * 4] >> 3) << 11) | ((d[i * 4 + 1] >> 2) << 5) | (d[i * 4 + 2] >> 3);
     $('#bgBox').textContent = 'lädt hoch …';
     await uploadBlob('/api/bg', new Blob([out.buffer]));
@@ -1098,12 +1132,12 @@ function renderPageBgs() {
     await loadPageBgs(); renderDesigner();
   });
 }
-function imgToRgb565(img, dark) {   // 480x480 ausfüllen, optional abdunkeln
-  const c = document.createElement('canvas'); c.width = c.height = 480;
-  const x = c.getContext('2d'), s = Math.max(480 / img.width, 480 / img.height);
-  x.drawImage(img, (480 - img.width * s) / 2, (480 - img.height * s) / 2, img.width * s, img.height * s);
-  x.fillStyle = `rgba(0,0,0,${dark})`; x.fillRect(0, 0, 480, 480);
-  const d = x.getImageData(0, 0, 480, 480).data, out = new Uint16Array(480 * 480);
+function imgToRgb565(img, dark) {   // Bildschirm ausfüllen, optional abdunkeln
+  const c = document.createElement('canvas'); c.width = SCR.W; c.height = SCR.H;
+  const x = c.getContext('2d'), s = Math.max(SCR.W / img.width, SCR.H / img.height);
+  x.drawImage(img, (SCR.W - img.width * s) / 2, (SCR.H - img.height * s) / 2, img.width * s, img.height * s);
+  x.fillStyle = `rgba(0,0,0,${dark})`; x.fillRect(0, 0, SCR.W, SCR.H);
+  const d = x.getImageData(0, 0, SCR.W, SCR.H).data, out = new Uint16Array(SCR.W * SCR.H);
   for (let i = 0; i < out.length; i++) out[i] = ((d[i * 4] >> 3) << 11) | ((d[i * 4 + 1] >> 2) << 5) | (d[i * 4 + 2] >> 3);
   return { blob: new Blob([out.buffer]), url: c.toDataURL('image/jpeg', .85) };
 }
@@ -1114,7 +1148,7 @@ $('#pbgFile').onchange = async e => {
   const name = (prompt('Name für das Seitenbild (a–z, 0–9, - und _):', def) || '').trim();
   if (!name) return;
   if (!/^[a-z0-9_-]{1,24}$/i.test(name)) return alert('Name ungültig');
-  if ((S.bgs || []).length >= 8 && !S.bgs.includes(name)) return alert('Höchstens 8 Seitenbilder (je 450 kB im internen Speicher).');
+  if ((S.bgs || []).length >= 8 && !S.bgs.includes(name)) return alert(`Höchstens 8 Seitenbilder (je ${Math.round(SCR.W * SCR.H * 2 / 1024)} kB im internen Speicher).`);
   try {
     const r = imgToRgb565(await loadImg(f), $('#bgDark').value / 100);
     await uploadBlob('/api/bgs/' + name, r.blob);
@@ -1246,7 +1280,7 @@ async function touchPoll() {
   if (!$('#touchTest').open || document.hidden) return;
   let t;
   try { t = await api('/api/touch'); } catch (e) { $('#ttInfo').textContent = e.message; return; }
-  const c = $('#ttCanvas'), x = c.getContext('2d'), k = c.width / 480;
+  const c = $('#ttCanvas'), x = c.getContext('2d'), k = c.width / SCR.W;
   x.fillStyle = '#16191d'; x.fillRect(0, 0, c.width, c.height);
   x.strokeStyle = '#3a4048'; x.strokeRect(0.5, 0.5, c.width - 1, c.height - 1);
   (t.points || []).forEach((p, i) => {
@@ -1493,16 +1527,16 @@ function viewFile(path, e) {
   if (isImg(e.name)) body.innerHTML = `<img src="${fileUrl(path)}" alt="">`;
   else if (isText(e.name)) fetch(fileUrl(path)).then(r => r.text()).then(t => { body.innerHTML = `<pre>${esc(t.length > 200000 ? t.slice(-200000) : t)}</pre>`; const pre = body.querySelector('pre'); pre.scrollTop = pre.scrollHeight; });
   else fetch(fileUrl(path)).then(r => r.arrayBuffer()).then(b => {
-    const url = e.name.endsWith('.a8') ? a8ToUrl(new Uint8Array(b), 40) : b.byteLength === 480 * 480 * 2 ? rgb565ToUrl(b) : null;
+    const url = e.name.endsWith('.a8') ? a8ToUrl(new Uint8Array(b), 40) : b.byteLength === SCR.W * SCR.H * 2 ? rgb565ToUrl(b) : null;
     body.innerHTML = url ? `<img src="${url}" alt="" style="${e.name.endsWith('.a8') ? 'width:120px;background:#555;image-rendering:pixelated' : ''}">` : 'keine Vorschau';
   });
 }
-// Bild für die Diashow auf 480x480 (ausgefüllt) als JPEG umrechnen
+// Bild für die Diashow auf Bildschirmgröße (ausgefüllt) als JPEG umrechnen
 async function shrinkJpeg(file) {
-  const img = await loadImg(file), c = document.createElement('canvas'); c.width = c.height = 480;
-  const x = c.getContext('2d'), s = Math.max(480 / img.width, 480 / img.height);
+  const img = await loadImg(file), c = document.createElement('canvas'); c.width = SCR.W; c.height = SCR.H;
+  const x = c.getContext('2d'), s = Math.max(SCR.W / img.width, SCR.H / img.height);
   x.imageSmoothingQuality = 'high';
-  x.drawImage(img, (480 - img.width * s) / 2, (480 - img.height * s) / 2, img.width * s, img.height * s);
+  x.drawImage(img, (SCR.W - img.width * s) / 2, (SCR.H - img.height * s) / 2, img.width * s, img.height * s);
   const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.88));
   return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
 }

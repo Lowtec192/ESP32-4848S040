@@ -4,6 +4,17 @@ Eigene Firmware für das **GUITION ESP32-4848S040** (4"-Touchpanel, 480 × 480, 
 
 Stand: **0.4.0 (Alpha)**, läuft auf dem Panel.
 
+## Geräte
+
+| Gerät | Display | Build-Ziel | Firmware-Datei |
+|---|---|---|---|
+| GUITION ESP32-4848S040 | 480 × 480 | `wandpanel` (Vorgabe) | `Wandpanel-x.y.z.bin` |
+| BigTreeTech Panda Touch | 800 × 480 | `pandatouch` | `PandaTouch-x.y.z.bin` |
+
+Pins, Timings und Ausstattung stehen in `Wandpanel/Board4848S040.h` und `Wandpanel/BoardPandaTouch.h`. In der Arduino IDE wird das Panda Touch über `#define BOARD_PANDA_TOUCH` in `config.h` gewählt. Jede Firmware trägt eine Gerätekennung; ein Abbild für das falsche Gerät lehnt das Panel beim Update ab.
+
+Das Panda Touch hat keine Relais, keinen SD-Steckplatz und keinen Anschluss für einen Summer, Sicherung auf Karte und Diashow entfallen dort also. Drehen geht nur um 180°.
+
 Der passende ioBroker-Adapter liegt in [Lowtec192/ioBroker.esp32-4848s040](https://github.com/Lowtec192/ioBroker.esp32-4848s040). Fertige Firmware-Dateien gibt es unter [Releases](https://github.com/Lowtec192/ESP32-4848S040/releases).
 
 ## Funktionen
@@ -40,7 +51,7 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/ioBroker.esp32-4848s040](https
 
 ## Build
 
-Die fertigen Releases (Web-Installer, Online-Update) baut GitHub Actions mit **pioarduino** (`platformio.ini`). Dabei werden die Arduino-Bibliotheken mit angepasster ESP-IDF-Konfiguration neu übersetzt: Programmcode läuft aus dem PSRAM, und die Display-Interrupts liegen im internen RAM. Ohne das verrutscht das Bild nach dem Speichern. Lokal: `pio run`, der erste Build dauert lange.
+Die fertigen Releases (Web-Installer, Online-Update) baut GitHub Actions mit **pioarduino** (`platformio.ini`). Dabei werden die Arduino-Bibliotheken mit angepasster ESP-IDF-Konfiguration neu übersetzt: Programmcode läuft aus dem PSRAM, und die Display-Interrupts liegen im internen RAM. Ohne das verrutscht das Bild nach dem Speichern. Lokal: `pio run -e wandpanel` oder `pio run -e pandatouch`, der erste Build dauert lange.
 
 Die Arduino IDE geht weiterhin (GitHub Actions prüft das bei jedem Push mit), dort fehlen aber diese Einstellungen.
 
@@ -149,8 +160,8 @@ Ist ein Passwort gesetzt, gilt Basic-Auth oder der Header `X-API-Key`.
 | GET | `/api/picsum.jpg`, `/api/picsum/img` | aktuelles picsum-Bild als JPEG bzw. RGB565 |
 | GET | `/api/screen.bmp` | Bildschirmfoto (blockiert das Panel ca. 1 s) |
 | GET | `/api/screen.diff?s=<id>[&full=1]` | Live-Ansicht: nur seit dem letzten Abruf dieser Ansicht geänderte 32×32-Blöcke, binär (`WPD1`, u16 Breite, u16 Höhe, u8 Blockgröße, u16 Anzahl, je Block u8 bx, u8 by, RGB565 LE) |
-| GET/POST | `/api/bg` | Hintergrundbild (480×480 RGB565, multipart), `POST /api/bg/delete` |
-| GET | `/api/bgs` | Seitenbilder; `GET/POST /api/bgs/<name>` (480×480 RGB565), `POST /api/bgs/<name>/delete` |
+| GET/POST | `/api/bg` | Hintergrundbild (Bildschirmgröße, RGB565, multipart), `POST /api/bg/delete` |
+| GET | `/api/bgs` | Seitenbilder; `GET/POST /api/bgs/<name>` (Bildschirmgröße, RGB565), `POST /api/bgs/<name>/delete` |
 | GET | `/api/files?fs=sd\|int&path=/` | Dateiliste; `GET /api/files/get?fs&path[&dl=1]`, `POST /api/files/upload?fs&path` (multipart), `POST /api/files/op` (`{"op":"delete\|mkdir\|rename","fs","path","to"}`) |
 | POST | `/api/sd/mount` | SD-Karte neu einbinden |
 | GET/POST | `/api/backup` | Sicherungen auflisten; `{"action":"create"}`, `{"action":"restore","name","files","settings","wifi","identity"}`, `{"action":"delete","name"}` |

@@ -4,7 +4,7 @@
 #include <lvgl.h>
 
 // Zufälliges Hintergrundbild von picsum.photos, vom Panel selbst geladen.
-// Ein eigener Task lädt das JPEG (480 x 480) per HTTPS, dekodiert es in einen zweiten Puffer und
+// Ein eigener Task lädt das JPEG (Bildschirmgröße) per HTTPS, dekodiert es in einen zweiten Puffer und
 // legt es zusätzlich im internen Speicher ab (/picsum.jpg), damit nach einem Neustart sofort
 // wieder dasselbe Bild da ist – auch ohne Internet.
 namespace Picsum {

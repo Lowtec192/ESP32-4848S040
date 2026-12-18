@@ -52,6 +52,7 @@ static void startMdns() {
   MDNS.addService("http", "tcp", HTTP_PORT);
   MDNS.addServiceTxt("http", "tcp", "device", DEVICE_TYPE);
   MDNS.addServiceTxt("http", "tcp", "version", FW_VERSION);
+  MDNS.addServiceTxt("http", "tcp", "board", BOARD_ID);
   MDNS.addServiceTxt("http", "tcp", "ws", String(WS_PORT));
   MDNS.addServiceTxt("http", "tcp", "name", settings.name);
   mdnsUp = true;

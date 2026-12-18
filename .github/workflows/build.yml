@@ -34,7 +34,9 @@ jobs:
           arduino-cli lib install "lvgl@9.6.0" "GFX Library for Arduino@1.7.0" "WebSockets" "ArduinoJson@7.4.2"
           cp extras/lv_conf.h ~/Arduino/libraries/lv_conf.h
       - name: Kompilieren (Arduino IDE)
-        run: arduino-cli compile --fqbn "$FQBN" Wandpanel
+        run: |
+          arduino-cli compile --fqbn "$FQBN" Wandpanel
+          arduino-cli compile --fqbn "$FQBN" --build-property "compiler.cpp.extra_flags=-DBOARD_PANDA_TOUCH" Wandpanel
 
   # Release-Build mit pioarduino und angepasster ESP-IDF-Konfiguration (siehe platformio.ini)
   build:
@@ -64,24 +66,26 @@ jobs:
 
       - name: Kompilieren (pioarduino)
         run: |
-          pio run
+          pio run -e wandpanel -e pandatouch
           VER=$(grep -oP '#define FW_VERSION\s+"\K[^"]+' Wandpanel/config.h)
           echo "VER=$VER" >> $GITHUB_ENV
-          B=.pio/build/wandpanel
           mkdir -p out
           BOOTAPP=$(find ~/.platformio/packages -name boot_app0.bin -path "*arduinoespressif32*" | head -1)
-          esptool --chip esp32s3 merge-bin -o out/Wandpanel-$VER-factory.bin --flash-mode qio --flash-size 16MB \
-            0x0 $B/bootloader.bin 0x8000 $B/partitions.bin 0xe000 "$BOOTAPP" 0x10000 $B/firmware.bin
-          cp $B/firmware.bin out/Wandpanel-$VER.bin
-          cp $B/firmware.elf out/Wandpanel-$VER.elf   # zum Entschlüsseln von Absturz-Backtraces
+          for P in wandpanel:Wandpanel pandatouch:PandaTouch; do   # Build-Ziel:Dateiname (FW_FILE im Geräteprofil)
+            B=.pio/build/${P%%:*}; F=${P##*:}-$VER
+            esptool --chip esp32s3 merge-bin -o out/$F-factory.bin --flash-mode qio --flash-size 16MB \
+              0x0 $B/bootloader.bin 0x8000 $B/partitions.bin 0xe000 "$BOOTAPP" 0x10000 $B/firmware.bin
+            cp $B/firmware.bin out/$F.bin
+            cp $B/firmware.elf out/$F.elf   # zum Entschlüsseln von Absturz-Backtraces
+          done
           ls -la out
 
       - uses: actions/upload-artifact@v5
         with:
           name: Wandpanel-${{ env.VER }}
           path: |
-            out/Wandpanel-*.bin
-            out/Wandpanel-*.elf
+            out/*.bin
+            out/*.elf
 
       - name: Release bei neuer Version
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -91,20 +95,24 @@ jobs:
           if gh release view "v$VER" >/dev/null 2>&1; then
             echo "Release v$VER existiert bereits"
           else
-            gh release create "v$VER" out/Wandpanel-$VER.bin out/Wandpanel-$VER-factory.bin out/Wandpanel-$VER.elf \
+            gh release create "v$VER" out/*.bin out/*.elf \
               --title "Wandpanel $VER" --latest \
-              --notes "Firmware $VER für das GUITION ESP32-4848S040. Erstinstallation: \`Wandpanel-$VER-factory.bin\` an 0x0 flashen. Update: \`Wandpanel-$VER.bin\` über System → Firmware-Update."
+              --notes "Firmware $VER. Erstinstallation: factory-Datei an 0x0 flashen, Update: Datei ohne factory über System → Firmware-Update. GUITION ESP32-4848S040: \`Wandpanel-$VER\`, BigTreeTech Panda Touch: \`PandaTouch-$VER\`."
           fi
 
       - name: Web-Installer zusammenstellen
         if: github.event_name != 'pull_request'
         run: |
           mkdir -p site
-          cp out/Wandpanel-$VER-factory.bin out/Wandpanel-$VER.bin web/favicon.svg site/
+          cp out/*-factory.bin out/Wandpanel-$VER.bin out/PandaTouch-$VER.bin web/favicon.svg site/
           sed -e "s/{{VERSION}}/$VER/g" -e "s/{{BUILD}}/${GITHUB_SHA::7}/g" flasher/index.html > site/index.html
           cat > site/manifest.json <<EOF
           {"name":"Wandpanel","version":"$VER","new_install_prompt_erase":true,
            "builds":[{"chipFamily":"ESP32-S3","parts":[{"path":"Wandpanel-$VER-factory.bin","offset":0}]}]}
+          EOF
+          cat > site/manifest-pandatouch.json <<EOF
+          {"name":"Wandpanel (Panda Touch)","version":"$VER","new_install_prompt_erase":true,
+           "builds":[{"chipFamily":"ESP32-S3","parts":[{"path":"PandaTouch-$VER-factory.bin","offset":0}]}]}
           EOF
           # ESP Web Tools mitliefern statt vom CDN laden
           npm pack -q esp-web-tools@10.5.2 && tar xzf esp-web-tools-10.5.2.tgz && cp -r package/dist/web site/ewt

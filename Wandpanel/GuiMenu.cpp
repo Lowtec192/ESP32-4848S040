@@ -227,7 +227,7 @@ void menuBuild(lv_obj_t *scr, lv_obj_t *hdr) {
   lv_obj_t *s1 = mkLabel(menu, &font_icon_24, iconGlyph("brightness-5"));
   lv_obj_set_pos(s1, 0, 6);
   briS = lv_slider_create(menu);
-  lv_obj_set_size(briS, 330, 16);
+  lv_obj_set_size(briS, SCREEN_W - 150, 16);
   lv_obj_set_pos(briS, 40, 10);
   lv_slider_set_range(briS, 5, 100);
   lv_slider_set_value(briS, settings.brightness, LV_ANIM_OFF);
@@ -285,7 +285,7 @@ void menuBuild(lv_obj_t *scr, lv_obj_t *hdr) {
   stWifi = mkStatusLine(st, "wifi", 0);
   stIp = mkStatusLine(st, "lan-connect", 30);
   stLink = mkStatusLine(st, "link-variant", 60);
-  stSd = mkStatusLine(st, "sd", 90);
+  stSd = mkStatusLine(st, HAS_SD ? "sd" : "monitor", 90);
   stFw = mkStatusLine(st, "information-outline", 120);
   updBtn = lv_button_create(st);
   lv_obj_remove_style_all(updBtn);
@@ -331,7 +331,7 @@ void menuTick() {
     snprintf(b, sizeof(b), "SD-Karte %.1f GB, %.1f GB belegt", Sd::total() / 1e9, Sd::used() / 1e9);
     lv_label_set_text(stSd, b);
   } else {
-    lv_label_set_text(stSd, "keine SD-Karte");
+    lv_label_set_text(stSd, HAS_SD ? "keine SD-Karte" : BOARD_NAME);
   }
   upd = upd || sdUpd;
   lv_label_set_text(updLbl, upd ? "Update installieren" : Ota::busy() ? "prüfe …" : "Jetzt prüfen");
@@ -633,7 +633,7 @@ static void showPassword(const String &ssid) {
   lv_obj_set_style_pad_all(box, 10, 0);
   String t = "Passwort für " + ssid;
   lv_obj_t *tl = mkLabel(box, &font_text_20, t.c_str());
-  lv_obj_set_width(tl, 330);
+  lv_obj_set_width(tl, SCREEN_W - 150);
   lv_label_set_long_mode(tl, LV_LABEL_LONG_MODE_DOTS);
   lv_obj_align(tl, LV_ALIGN_TOP_LEFT, 4, 8);
   lv_obj_t *back = popupBtn(box, "Zurück", false, backToList);
@@ -644,7 +644,7 @@ static void showPassword(const String &ssid) {
   lv_textarea_set_password_mode(wTa, true);
   lv_textarea_set_max_length(wTa, 63);
   lv_obj_set_style_text_font(wTa, &font_text_20, 0);
-  lv_obj_set_size(wTa, 330, 48);
+  lv_obj_set_size(wTa, SCREEN_W - 150, 48);
   lv_obj_align(wTa, LV_ALIGN_TOP_LEFT, 0, 56);
   lv_obj_t *sh = popupBtn(box, "zeigen", false, showPw);
   lv_obj_set_size(sh, 120, 48);

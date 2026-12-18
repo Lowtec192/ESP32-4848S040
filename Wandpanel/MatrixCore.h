@@ -6,6 +6,12 @@
 #include <string.h>
 #include "MatrixGlyphs.h"
 
+// Bildschirmgröße (am PC ohne config.h: 480 x 480)
+#ifndef SCREEN_W
+#define SCREEN_W 480
+#define SCREEN_H 480
+#endif
+
 static inline uint32_t mx_mix(uint32_t x) {
   x ^= x >> 16; x *= 0x7feb352dU;
   x ^= x >> 15; x *= 0x846ca68bU;
@@ -20,16 +26,16 @@ static inline uint32_t mx_hash(uint32_t seed, uint32_t c, uint32_t n, uint32_t j
 
 // ---------------- Raster (Zeichengröße) ----------------
 struct MxGrid {
-  uint8_t cw, ch, cols, rows;   // Zellgröße in Pixeln, Anzahl Spalten/Zeilen auf 480 x 480
+  uint8_t cw, ch, cols, rows;   // Zellgröße in Pixeln, Anzahl Spalten/Zeilen auf dem Bildschirm
   const uint8_t *glyphs;        // MX_GLYPHS Zeichen, je cw*ch/2 Byte
   uint16_t bytes;
 };
 static const MxGrid MX_GRIDS[3] = {
-  {16, 20, 30, 24, &MX_GLYPH_16x20[0][0], 160},   // groß
-  {12, 15, 40, 32, &MX_GLYPH_12x15[0][0], 90},    // mittel
-  {10, 12, 48, 40, &MX_GLYPH_10x12[0][0], 60},    // klein
+  {16, 20, SCREEN_W / 16, SCREEN_H / 20, &MX_GLYPH_16x20[0][0], 160},   // groß
+  {12, 15, SCREEN_W / 12, SCREEN_H / 15, &MX_GLYPH_12x15[0][0], 90},    // mittel
+  {10, 12, SCREEN_W / 10, SCREEN_H / 12, &MX_GLYPH_10x12[0][0], 60},    // klein
 };
-static const int MX_MAXW = 48, MX_MAXH = 40, MX_MAXCELLS = MX_MAXW * MX_MAXH, MX_MAXCH = 20;
+static const int MX_MAXW = SCREEN_W / 10, MX_MAXH = SCREEN_H / 12, MX_MAXCELLS = MX_MAXW * MX_MAXH, MX_MAXCH = 20;
 static const int MX_P = 400;                 // Fensterlänge in ms
 
 struct MxRun {
@@ -148,7 +154,7 @@ static inline void mx_cell_color(const MxRun &m, uint8_t bright, bool isHead, in
 
 // ---------------- Uhr aus Matrix-Zeichen ----------------
 // Zelle (linke obere Ecke x0, y0 auf dem Bildschirm) mit Form und Überlagerung zeichnen.
-// mask: 480 x 480, 0..255 je Pixel (Form der Uhrzeit). ovl: ARGB8888-Streifen (Breite 480,
+// mask: Bildschirmgröße, 0..255 je Pixel (Form der Uhrzeit). ovl: ARGB8888-Streifen (volle Breite,
 // ovH Zeilen ab Bildschirmzeile ovY) für Datum und Wert, nullptr = keiner.
 // Außerhalb der Form ist der Regen gedämpft, in der Form stehen die Zeichen hell und weißgrün,
 // der Regen lässt sie aufleuchten. bright: 0..255 (Regen bzw. Grundhelligkeit), gain 0..256.
@@ -210,7 +216,7 @@ static inline void mx_clock_rgb(const MxRun &m, const MxClockCell &k, int gain, 
 
 // Zelle (linke obere Ecke x0, y0 auf dem Bildschirm) Pixel für Pixel mit Form und Überlagerung
 // zeichnen – nur für Zellen am Rand der Form oder im Streifen mit Datum/Wert.
-// mask: 480 x 480, 0..255 je Pixel (Form der Uhrzeit). ovl: ARGB8888-Streifen (Breite 480,
+// mask: Bildschirmgröße, 0..255 je Pixel (Form der Uhrzeit). ovl: ARGB8888-Streifen (volle Breite,
 // ovH Zeilen ab Bildschirmzeile ovY), nullptr = keiner. Je Pixel wird zwischen der Farbe außen
 // und innen nach der Form gemischt, darüber kommt der Streifen.
 static inline void mx_draw_cell_clock(const MxRun &m, uint16_t *out, int stride, int x0, int y0, int glyph, int bright,
@@ -223,8 +229,8 @@ static inline void mx_draw_cell_clock(const MxRun &m, uint16_t *out, int stride,
   mx_clock_rgb(m, k, gain, true, ci);
   for (int y = 0; y < gr.ch; y++, out += stride) {
     int yy = y0 + y;
-    const uint8_t *mrow = mask + yy * 480 + x0;
-    const uint32_t *orow = (ovl && yy >= ovY && yy < ovY + ovH) ? ovl + (yy - ovY) * 480 + x0 : nullptr;
+    const uint8_t *mrow = mask + yy * SCREEN_W + x0;
+    const uint32_t *orow = (ovl && yy >= ovY && yy < ovY + ovH) ? ovl + (yy - ovY) * SCREEN_W + x0 : nullptr;
     const uint8_t *grow = g ? g + ((y * gr.cw) >> 1) : nullptr;
     for (int x = 0; x < gr.cw; x++) {
       int q = 0;
@@ -255,13 +261,13 @@ static inline uint8_t mx_clock_kind(const MxGrid &gr, int c, int r, const uint8_
   bool ov = false;
   for (int y = 0; y < gr.ch; y++) {
     int yy = y0 + y;
-    const uint8_t *mrow = mask + yy * 480 + x0;
+    const uint8_t *mrow = mask + yy * SCREEN_W + x0;
     for (int x = 0; x < gr.cw; x++) {
       if (mrow[x] < mn) mn = mrow[x];
       if (mrow[x] > mx) mx = mrow[x];
     }
     if (ovl && yy >= ovY && yy < ovY + ovH) {
-      const uint32_t *orow = ovl + (yy - ovY) * 480 + x0;
+      const uint32_t *orow = ovl + (yy - ovY) * SCREEN_W + x0;
       for (int x = 0; x < gr.cw; x++)
         if (orow[x] >> 24) ov = true;
     }
@@ -270,26 +276,26 @@ static inline uint8_t mx_clock_kind(const MxGrid &gr, int c, int r, const uint8_
   return mx ? 1 : 0;
 }
 
-// Form der Uhrzeit (z. B. "15:08") mittig bei Höhe cy in die Maske (480 x 480) schreiben
+// Form der Uhrzeit (z. B. "15:08") mittig bei Höhe cy in die Maske schreiben
 static inline void mx_clock_mask(uint8_t *mask, const char *hm, int cy) {
-  memset(mask, 0, 480 * 480);
+  memset(mask, 0, SCREEN_W * SCREEN_H);
   int w = 0;
   for (const char *p = hm; *p; p++)
     for (const auto &d : MX_CLOCK)
       if (d.c == *p) w += d.w;
-  int x0 = (480 - w) / 2, y0 = cy - MX_CLOCK_H / 2;
+  int x0 = (SCREEN_W - w) / 2, y0 = cy - MX_CLOCK_H / 2;
   for (const char *p = hm; *p; p++)
     for (const auto &d : MX_CLOCK) {
       if (d.c != *p) continue;
       int rowBytes = (d.w + 1) / 2;
       for (int y = 0; y < MX_CLOCK_H; y++) {
         int yy = y0 + y;
-        if (yy < 0 || yy >= 480) continue;
+        if (yy < 0 || yy >= SCREEN_H) continue;
         for (int x = 0; x < d.w; x++) {
           int xx = x0 + x;
-          if (xx < 0 || xx >= 480) continue;
+          if (xx < 0 || xx >= SCREEN_W) continue;
           uint8_t q = d.bits[y * rowBytes + (x >> 1)];
-          mask[yy * 480 + xx] = ((x & 1) ? (q & 15) : (q >> 4)) * 17;
+          mask[yy * SCREEN_W + xx] = ((x & 1) ? (q & 15) : (q >> 4)) * 17;
         }
       }
       x0 += d.w;

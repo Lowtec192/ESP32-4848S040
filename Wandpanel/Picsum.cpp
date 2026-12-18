@@ -1,6 +1,6 @@
 // Zufälliges Hintergrundbild von picsum.photos, vom Panel selbst geladen (siehe Picsum.h).
 // Ablauf im Task (Kern 0, niedrige Priorität):
-//   https://picsum.photos/480/480.jpg  → 302 auf fastly.picsum.photos/id/<id>/480/480.jpg?hmac=…
+//   https://picsum.photos/<Breite>/<Höhe>.jpg  → 302 auf fastly.picsum.photos/id/<id>/<Breite>/<Höhe>.jpg?hmac=…
 //   JPEG in den PSRAM laden, mit stb_image in den hinteren Puffer dekodieren (auch progressiv), abdunkeln,
 //   im internen Speicher sichern und fertig melden. loop() tauscht dann nur die Puffer.
 // Unschärfe und schwarz-weiß rechnet picsum; bei Änderung wird dasselbe Bild (gleiche ID) neu geholt.
@@ -27,7 +27,7 @@ void stbJpegFree(uint8_t *p);
 
 namespace Picsum {
 
-static const int N = SCREEN_W;   // 480 x 480
+static const int PW = SCREEN_W, PH = SCREEN_H;   // ganzer Bildschirm
 static const char *JPG_FILE = "/picsum.jpg";
 static const char *META_FILE = "/picsum.json";
 static const size_t JPG_MAX = 400 * 1024;
@@ -79,7 +79,7 @@ static uint8_t lastBlur = 0, lastDark = 0;
 static bool timeValid() { return time(nullptr) > 1700000000; }
 
 // ---------------- Dekodieren ----------------
-// stb_image (StbJpeg.cpp): auch progressive JPEGs. Mittiger quadratischer Ausschnitt auf 480 x 480,
+// stb_image (StbJpeg.cpp): auch progressive JPEGs. Mittiger Ausschnitt im Seitenverhältnis des Displays,
 // beim Verkleinern Mittelwert über die Quellpixel, dabei abdunkeln und nach RGB565 wandeln.
 
 static bool decode(const uint8_t *jpg, size_t len, uint8_t *out) {
@@ -92,19 +92,22 @@ static bool decode(const uint8_t *jpg, size_t len, uint8_t *out) {
     return false;
   }
   uint32_t mul = (100 - constrain((int)settings.pxDark, 0, 80)) * 256 / 100;
-  int S = min(W, H), offX = (W - S) / 2, offY = (H - S) / 2;
+  // größter mittiger Ausschnitt mit PW:PH
+  int SW = W, SH = (int)((int64_t)W * PH / PW);
+  if (SH > H) { SH = H; SW = (int)((int64_t)H * PW / PH); }
+  int offX = (W - SW) / 2, offY = (H - SH) / 2;
   uint16_t *o = (uint16_t *)out;
-  for (int y = 0; y < N; y++) {
-    int sy0 = offY + y * S / N, sy1 = max(sy0 + 1, offY + (y + 1) * S / N);
-    for (int x = 0; x < N; x++) {
-      int sx0 = offX + x * S / N, sx1 = max(sx0 + 1, offX + (x + 1) * S / N);
+  for (int y = 0; y < PH; y++) {
+    int sy0 = offY + y * SH / PH, sy1 = max(sy0 + 1, offY + (y + 1) * SH / PH);
+    for (int x = 0; x < PW; x++) {
+      int sx0 = offX + x * SW / PW, sx1 = max(sx0 + 1, offX + (x + 1) * SW / PW);
       uint32_t r = 0, g = 0, b = 0, c = 0;
       for (int sy = sy0; sy < sy1; sy++) {
         const uint8_t *p = rgb + ((size_t)sy * W + sx0) * 3;
         for (int sx = sx0; sx < sx1; sx++, p += 3) { r += p[0]; g += p[1]; b += p[2]; c++; }
       }
       r = r * mul / (c << 8); g = g * mul / (c << 8); b = b * mul / (c << 8);
-      o[(size_t)y * N + x] = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+      o[(size_t)y * PW + x] = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
     }
     if ((y & 31) == 31) vTaskDelay(1);   // Kern 0 nicht ganz blockieren
   }
@@ -154,8 +157,8 @@ class BufStream : public Stream {
 
 // GET mit bis zu 3 Weiterleitungen (jede Verbindung frisch). Bei Erfolg liegt das JPEG in jpgNew.
 static bool download(int id) {
-  String url = id < 0 ? String("https://picsum.photos/") + N + "/" + N + ".jpg"
-                      : String("https://picsum.photos/id/") + id + "/" + N + "/" + N + ".jpg";
+  String url = id < 0 ? String("https://picsum.photos/") + PW + "/" + PH + ".jpg"
+                      : String("https://picsum.photos/id/") + id + "/" + PW + "/" + PH + ".jpg";
   url += query();
   for (int hop = 0; hop < 4; hop++) {
     NetworkClientSecure client;
@@ -246,16 +249,16 @@ static void saveLocal() {   // angezeigtes Bild sichern (nach dem Tausch)
 }
 
 static bool ensureBuffers() {
-  size_t fb = (size_t)N * N * 2;
+  size_t fb = (size_t)PW * PH * 2;
   for (int i = 0; i < 2; i++) {
     if (!buf[i]) buf[i] = (uint8_t *)heap_caps_malloc(fb, MALLOC_CAP_SPIRAM);
     if (!buf[i]) return false;
     memset(&dsc[i], 0, sizeof(lv_image_dsc_t));
     dsc[i].header.magic = LV_IMAGE_HEADER_MAGIC;
     dsc[i].header.cf = LV_COLOR_FORMAT_RGB565;
-    dsc[i].header.w = N;
-    dsc[i].header.h = N;
-    dsc[i].header.stride = N * 2;
+    dsc[i].header.w = PW;
+    dsc[i].header.h = PH;
+    dsc[i].header.stride = PW * 2;
     dsc[i].data = buf[i];
     dsc[i].data_size = fb;
   }

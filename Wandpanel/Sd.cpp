@@ -10,11 +10,15 @@
 
 namespace Sd {
 
+#if HAS_SD
 static SPIClass sdSpi(FSPI);
-static bool ok = false, spiStarted = false;
+#endif
+static bool ok = false;
 static uint32_t lastTry = 0, lastProbe = 0;
 
+#if HAS_SD
 static bool tryMount() {
+  static bool spiStarted = false;
   if (!spiStarted) {
     // CS des Displays bleibt oben: der ST7701 hängt an denselben SCK/MOSI-Leitungen
     pinMode(PIN_LCD_CS, OUTPUT);
@@ -35,6 +39,9 @@ static bool tryMount() {
   }
   return false;
 }
+#else
+static bool tryMount() { return false; }   // kein Steckplatz: die SD-Pins gehören hier dem Display
+#endif
 
 void begin() {
   lastTry = millis();
@@ -80,6 +87,7 @@ uint64_t total() { return ok ? SD.totalBytes() : 0; }
 uint64_t used() { return ok ? SD.usedBytes() : 0; }
 
 void toJson(JsonObject o) {
+  o["slot"] = (bool)HAS_SD;
   o["mounted"] = ok;
   if (ok) {
     o["total"] = SD.totalBytes();

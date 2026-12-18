@@ -47,8 +47,21 @@ a{color:var(--blue)}
     </esp-web-install-button>
   </div>
 
+  <div class="card hero">
+    <div class="info">
+      <h2>Firmware für das BigTreeTech Panda Touch</h2>
+      <p>Macht aus dem Panda Touch (800 × 480) ein Wandpanel. Die Originalfirmware wird dabei gelöscht: vorher mit <a href="https://github.com/thelastoutpostworkshop/ESPConnect">ESPConnect</a> oder esptool den kompletten Flash (16 MB) sichern. Angeschlossen wird es über die USB-C-Buchse hinten am Dock, einen Bootmodus von Hand braucht es nicht.</p>
+      <p class="ver">Version {{VERSION}} · Build {{BUILD}} · <a href="PandaTouch-{{VERSION}}-factory.bin">PandaTouch-{{VERSION}}-factory.bin</a></p>
+    </div>
+    <esp-web-install-button manifest="manifest-pandatouch.json">
+      <button slot="activate">Installieren</button>
+      <span slot="unsupported" class="warn">Dein Browser unterstützt kein Web Serial. Bitte Chrome oder Edge am PC verwenden.</span>
+      <span slot="not-allowed" class="warn">Web Serial funktioniert nur über HTTPS.</span>
+    </esp-web-install-button>
+  </div>
+
   <div class="card">
-    <h2>So geht's</h2>
+    <h2>So geht's (4848S040)</h2>
     <ol>
       <li>Panel per USB-C an den PC anschließen. Es meldet sich als <b>USB-SERIAL CH340</b> (sonst den CH340-Treiber installieren).</li>
       <li><b>Bootmodus:</b> BOOT-Taste halten, RESET kurz drücken, BOOT loslassen. Das Display bleibt danach dunkel.</li>

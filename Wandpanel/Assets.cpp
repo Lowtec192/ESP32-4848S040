@@ -1,6 +1,6 @@
 // Hintergrundbild und eigene Icons aus dem Dateisystem (FFat) laden und im PSRAM halten.
 // Die Umrechnung (Skalieren, Farbformat) übernimmt der Browser beim Hochladen:
-//   /bg.rgb565          480 x 480, RGB565 little endian (460800 Bytes)
+//   /bg.rgb565          Bildschirmgröße, RGB565 little endian (480 x 480: 460800 Bytes)
 //   /icons/<name>.a8    40 x 40, 8 Bit Alpha (1600 Bytes), wird wie ein Schrift-Icon eingefärbt
 #include "GuiInternal.h"
 #include "config.h"

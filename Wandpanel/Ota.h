@@ -18,7 +18,12 @@ namespace Ota {
   String lastError();
   int compareVersions(const String &a, const String &b);   // <0, 0, >0
 
-  // Update von der SD-Karte: Wandpanel-x.y.z.bin im Hauptordner der Karte oder in /wandpanel
+  // Passt dieses Abbild zu diesem Gerät? data = Anfang der Datei (mindestens IMAGE_HEAD Bytes).
+  // Ein falsches Abbild würde das Display dunkel lassen; leerer Text = passt, sonst die Meldung.
+  static const size_t IMAGE_HEAD = 320;
+  String imageMismatch(const uint8_t *data, size_t len);
+
+  // Update von der SD-Karte: <FW_FILE>-x.y.z.bin im Hauptordner der Karte oder in /wandpanel
   void sdScan();                   // Karte nach Firmware-Dateien durchsuchen
   void sdList(JsonArray a);        // gefundene Dateien mit Version
   bool sdAvailable();              // neuere Version auf der Karte

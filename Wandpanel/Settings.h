@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include "config.h"
 
 // Alle Einstellungen, gespeichert im NVS (Preferences)
 struct Settings {
@@ -21,12 +22,12 @@ struct Settings {
   uint16_t dimAfter = 60;         // s, 0 = nie
   uint16_t offAfter = 0;          // s, 0 = nie
   uint16_t homeAfter = 120;       // s bis zurück zur ersten Seite, 0 = nie
-  uint8_t rotation = 0;           // 0..3 (je 90°)
+  uint8_t rotation = 0;           // 0..3 (je 90°), nicht quadratische Displays nur 0 und 2
   bool decimalComma = true;
-  uint8_t pclkMHz = 12;           // Pixeltakt 6..16 MHz (Neustart)
-  uint8_t bounceLines = 30;       // Bounce-Buffer in Zeilen: 0 = aus, 10/20/30/40 (Neustart)
-  // Hintergrundbeleuchtung: der LED-Treiber verträgt nur niedrige PWM-Frequenzen sauber
-  uint16_t blFreq = 500;          // Hz
+  uint8_t pclkMHz = PCLK_DEF;     // Pixeltakt in MHz (Neustart), Grenzen im Geräteprofil
+  uint8_t bounceLines = BOUNCE_DEF;   // Bounce-Buffer in Zeilen: 0 = aus, 10/20/30/40 (Neustart)
+  // Hintergrundbeleuchtung
+  uint16_t blFreq = BL_FREQ_DEF;  // PWM in Hz
   uint8_t blMin = 0;              // Tastgrad in %, ab dem es sichtbar leuchtet (1 % Helligkeit)
   uint8_t blMax = 100;            // Tastgrad in % für 100 % Helligkeit
   bool blFade = true;             // weich überblenden
@@ -71,6 +72,7 @@ struct Settings {
 
   void load();
   void save();
+  void applyBoardLimits();        // Einstellungen auf das beschränken, was das Gerät kann
   void toJson(JsonObject o, bool withSecrets = false) const;
   // übernimmt nur vorhandene Felder; liefert true wenn Netzwerk neu starten muss
   bool fromJson(JsonObjectConst o);

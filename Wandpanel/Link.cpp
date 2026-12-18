@@ -65,6 +65,9 @@ static void sendInfo(uint8_t num) {
   d["t"] = "info";
   d["device"] = DEVICE_TYPE;
   d["version"] = FW_VERSION;
+  d["board"] = BOARD_ID;
+  d["w"] = SCREEN_W;
+  d["h"] = SCREEN_H;
   d["name"] = settings.name;
   d["serial"] = chipSuffix();
   d["rev"] = Layout::revision();

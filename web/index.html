@@ -30,7 +30,7 @@
     <svg id="dev" viewBox="0 0 200 212">
       <rect x="6" y="6" width="188" height="188" rx="14" class="frame"/>
       <rect x="22" y="22" width="156" height="156" rx="3" fill="#000"/>
-      <image id="devShot" x="24" y="24" width="152" height="152" preserveAspectRatio="none"/>
+      <image id="devShot" x="24" y="24" width="152" height="152" preserveAspectRatio="xMidYMid meet"/>
       <text x="100" y="105" text-anchor="middle" class="devhint" id="devHint">Klicken für Bild</text>
       <g id="devDots"></g>
     </svg>
@@ -155,7 +155,7 @@
             <p class="small" id="pxInfo"></p>
             <div class="btncol">
               <button id="pxNext" class="small">Neues Bild</button>
-              <button id="pxSave" class="small ghost">Auf SD-Karte speichern</button>
+              <button id="pxSave" class="small ghost needsd">Auf SD-Karte speichern</button>
             </div>
             <p class="muted small">Das Panel lädt das Bild selbst (braucht Internet) und merkt sich das letzte, auch über einen Neustart. Es ersetzt das eigene Bild, solange es an ist. Gespeicherte Bilder landen im Diashow-Ordner der Karte und laufen damit auch im Bildschirmschoner „Diashow“ mit. Einstellungen hier wirken sofort.</p>
           </div>
@@ -259,7 +259,7 @@
         <label>PIN am Panel (WLAN und Update im Schnellmenü)<input id="s_menuPin" inputmode="numeric" maxlength="8" placeholder="unverändert"></label>
         <p class="muted small" id="menuPinInfo"></p>
       </div>
-      <div class="card">
+      <div class="card needrelay">
         <h3>Hardware</h3>
         <label class="chk"><input id="s_relays" type="checkbox"> Panel mit Relais (GPIO 40, 2, 1)</label>
         <label class="chk"><input id="s_relayInvert" type="checkbox"> Relais invertiert ansteuern</label>
@@ -320,7 +320,7 @@
   <section id="tab-files" class="tab hidden">
     <div class="card">
       <div class="fbar">
-        <div class="seg" id="fsSeg"><a data-fs="sd" class="active">SD-Karte</a><a data-fs="int">Interner Speicher</a></div>
+        <div class="seg" id="fsSeg"><a data-fs="sd" class="active needsd">SD-Karte</a><a data-fs="int">Interner Speicher</a></div>
         <div class="crumbs" id="fCrumbs"></div>
         <span class="grow"></span>
         <span class="muted small" id="fFree"></span>
@@ -353,12 +353,12 @@
       </div>
       <div class="card">
         <h3>Firmware-Update von Datei</h3>
-        <p class="muted small">Datei <code>Wandpanel-x.y.z.bin</code> aus den Releases auswählen. Das Panel startet danach neu.</p>
+        <p class="muted small">Datei <code id="fwName">Wandpanel-x.y.z.bin</code> aus den Releases auswählen. Das Panel startet danach neu.</p>
         <div class="row"><input type="file" id="fwFile" accept=".bin"><button id="fwBtn">Hochladen</button></div>
         <div class="bar big hidden" id="fwBar"><i></i></div>
         <p id="fwMsg" class="small"></p>
       </div>
-      <div class="card">
+      <div class="card needsd">
         <h3>SD-Karte und Sicherung</h3>
         <p id="sdInfo" class="small"></p>
         <label class="chk"><input type="checkbox" id="autoBak"> nach jeder Änderung automatisch sichern</label>
@@ -368,7 +368,7 @@
         <p class="small" id="bakMsg"></p>
         <p class="muted small">Gesichert werden alle Einstellungen samt Passwörtern sowie Layout, Bilder und Icons. Steckt die Karte in einem neuen Panel, bietet es beim ersten Start an, die neueste Sicherung zu übernehmen. Eine Datei <code>wifi.txt</code> im Hauptordner der Karte (<code>ssid=…</code>, <code>passwort=…</code>) richtet das WLAN ohne Einrichtungsmodus ein.</p>
       </div>
-      <div class="card">
+      <div class="card needsd">
         <h3>Update von SD-Karte</h3>
         <table class="list small" id="sdUpdTbl"></table>
         <p class="small" id="sdUpdMsg"></p>

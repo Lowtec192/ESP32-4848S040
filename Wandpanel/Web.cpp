@@ -79,6 +79,15 @@ static void apiStatus() {
 #else
   d["build"] = "Arduino IDE";
 #endif
+  d["board"] = BOARD_ID;
+  d["boardName"] = BOARD_NAME;
+  d["w"] = SCREEN_W;
+  d["h"] = SCREEN_H;
+  d["hasRelays"] = (bool)HAS_RELAYS;
+  d["hasBuzzer"] = (bool)HAS_BUZZER;
+  d["fwFile"] = FW_FILE;
+  d["bounceMax"] = BOUNCE_MAX;
+  d["blFreqMax"] = BL_FREQ_MAX;
   d["serial"] = chipSuffix();
   d["hostname"] = settings.effectiveHostname();
   d["ip"] = Net::ip();
@@ -251,7 +260,7 @@ static void apiScreen() {
   Board::screenshotWrite(c);
 }
 
-// Live-Ansicht: nur geänderte 32x32-Blöcke senden. Je Ansicht (sid) merkt sich das Panel die Prüfsummen
+// Live-Ansicht: nur geänderte 32x32-Blöcke senden (die Auflösung muss durch 32 teilbar sein). Je Ansicht (sid) merkt sich das Panel die Prüfsummen
 // der zuletzt gesendeten Blöcke (2 Ansichten gleichzeitig). Antwort binär:
 // "WPD1", u16 Breite, u16 Höhe, u8 Blockgröße, u16 Anzahl, je Block: u8 bx, u8 by, blk*blk RGB565 (LE)
 static const int LV_BLK = 32, LV_NX = SCREEN_W / LV_BLK, LV_NY = SCREEN_H / LV_BLK;
@@ -776,16 +785,23 @@ static void updateUpload() {
   HTTPUpload &up = server.upload();
   static size_t total = 0;
   static int lastPct = -1;
+  static bool checked = false;
   if (up.status == UPLOAD_FILE_START) {
     if (!auth()) return;
     updateError = "";
     total = server.header("X-File-Size").toInt();
     lastPct = -1;
+    checked = false;
     Serial.printf("[ota] Start %s\n", up.filename.c_str());
     if (!Update.begin(UPDATE_SIZE_UNKNOWN)) updateError = Update.errorString();
     Gui::progress("Firmware-Update", 0);
   } else if (up.status == UPLOAD_FILE_WRITE) {
     if (updateError.length()) return;
+    if (!Update.progress() && !checked) {
+      checked = true;
+      updateError = Ota::imageMismatch(up.buf, up.currentSize);
+      if (updateError.length()) { Update.abort(); return; }
+    }
     if (Update.write(up.buf, up.currentSize) != up.currentSize) updateError = Update.errorString();
     if (total) {
       int pct = Update.progress() * 100 / total;
