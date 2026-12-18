@@ -29,3 +29,8 @@ uint8_t *stbJpegDecode(const uint8_t *data, size_t len, int *w, int *h, const ch
 }
 
 void stbJpegFree(uint8_t *p) { stbi_image_free(p); }
+
+bool stbJpegInfo(const uint8_t *data, size_t len, int *w, int *h) {
+  int n = 0;
+  return stbi_info_from_memory(data, (int)len, w, h, &n) != 0;
+}

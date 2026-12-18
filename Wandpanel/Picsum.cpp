@@ -191,15 +191,21 @@ static bool download(int id) {
     if (nxt.id < 0) nxt.id = idFromUrl(url);
     int total = http.getSize();
     if (total > (int)JPG_MAX) { lastError = "Bild zu groß"; http.end(); return false; }
-    if (!jpgNew) jpgNew = (uint8_t *)heap_caps_malloc(JPG_MAX, MALLOC_CAP_SPIRAM);
+    size_t cap = total > 0 ? (size_t)total : JPG_MAX;   // Puffer in passender Größe (picsum: meist 30–80 kB)
+    if (jpgNew) { heap_caps_free(jpgNew); jpgNew = nullptr; jpgNewLen = 0; }
+    jpgNew = (uint8_t *)heap_caps_malloc(cap, MALLOC_CAP_SPIRAM);
     if (!jpgNew) { lastError = "zu wenig Speicher"; http.end(); return false; }
-    BufStream bs(jpgNew, JPG_MAX);
+    BufStream bs(jpgNew, cap);
     int n = http.writeToStream(&bs);   // kümmert sich auch um "chunked"
     http.end();
     if (bs.overflow) { lastError = "Bild zu groß"; return false; }
     if (n < 0) { lastError = "Download abgebrochen: " + HTTPClient::errorToString(n); return false; }
     size_t got = bs.len;
     if (got < 200) { lastError = "leere Antwort"; return false; }
+    if (cap > got + 4096) {
+      uint8_t *p = (uint8_t *)heap_caps_realloc(jpgNew, got, MALLOC_CAP_SPIRAM);
+      if (p) jpgNew = p;
+    }
     jpgNewLen = got;
     return true;
   }
@@ -259,7 +265,8 @@ static uint8_t *backBuf() { return buf[front == 0 ? 1 : 0]; }
 static void loadLocal() {
   File f = FFat.open(JPG_FILE);
   if (!f || f.size() < 200 || f.size() > JPG_MAX) { if (f) f.close(); return; }
-  if (!jpgNew) jpgNew = (uint8_t *)heap_caps_malloc(JPG_MAX, MALLOC_CAP_SPIRAM);
+  if (jpgNew) heap_caps_free(jpgNew);
+  jpgNew = (uint8_t *)heap_caps_malloc(f.size(), MALLOC_CAP_SPIRAM);
   if (!jpgNew) { f.close(); return; }
   jpgNewLen = f.read(jpgNew, f.size());
   f.close();

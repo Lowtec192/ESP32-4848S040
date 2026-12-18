@@ -1,5 +1,5 @@
 // Diashow für den Bildschirmschoner: JPEG-Bilder aus /wandpanel/diashow auf der SD-Karte.
-// Ein eigener Task dekodiert das nächste Bild (TJpgDec aus LVGL) in einen zweiten Puffer,
+// Ein eigener Task dekodiert das nächste Bild (TJpgDec aus LVGL, progressive JPEGs mit stb_image) in einen zweiten Puffer,
 // skaliert es dabei auf 480 x 480 (mittiger Ausschnitt, Mittelwert über alle Quellpixel)
 // und meldet es fertig. Die Oberfläche tauscht dann nur noch die Puffer.
 #include "Slides.h"
@@ -15,6 +15,11 @@
 #include <esp_heap_caps.h>
 #include <vector>
 #include <algorithm>
+
+// StbJpeg.cpp: progressive JPEGs (z. B. von picsum.photos), die TJpgDec nicht kann
+uint8_t *stbJpegDecode(const uint8_t *data, size_t len, int *w, int *h, const char **err);
+void stbJpegFree(uint8_t *p);
+bool stbJpegInfo(const uint8_t *data, size_t len, int *w, int *h);
 
 namespace Slides {
 
@@ -69,6 +74,56 @@ static int outFn(JDEC *jd, void *bmp, JRECT *r) {
   return 1;
 }
 
+// Ersatzweg für progressive JPEGs: Datei ganz in den PSRAM lesen und mit stb_image dekodieren.
+// Braucht grob 6 Byte je Bildpunkt, deshalb nur bis zu der Größe, die der freie PSRAM hergibt.
+static bool decodeStb(const String &path, uint8_t *out) {
+  File f = SD.open(path, FILE_READ);
+  if (!f) return false;
+  size_t len = f.size();
+  if (len < 100 || len > 4 * 1024 * 1024) { f.close(); return false; }
+  uint8_t *jpg = (uint8_t *)heap_caps_malloc(len, MALLOC_CAP_SPIRAM);
+  if (!jpg) { f.close(); return false; }
+  size_t got = f.read(jpg, len);
+  f.close();
+  int W = 0, H = 0;
+  if (got != len || !stbJpegInfo(jpg, len, &W, &H)) { heap_caps_free(jpg); return false; }
+  size_t need = (size_t)W * H * 6 + 256 * 1024, avail = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+  if (need > avail) {
+    Serial.printf("[diashow] %s: progressives JPEG %dx%d zu groß (braucht %u kB, frei %u kB) – beim Hochladen verkleinern\n", path.c_str(),
+                  W, H, (unsigned)(need >> 10), (unsigned)(avail >> 10));
+    heap_caps_free(jpg);
+    return false;
+  }
+  uint32_t t0 = millis();
+  const char *why = nullptr;
+  uint8_t *rgb = stbJpegDecode(jpg, len, &W, &H, &why);
+  heap_caps_free(jpg);
+  if (!rgb) {
+    Serial.printf("[diashow] %s: nicht lesbar (%s)\n", path.c_str(), why ? why : "?");
+    return false;
+  }
+  int S = min(W, H), offX = (W - S) / 2, offY = (H - S) / 2;
+  uint16_t *o = (uint16_t *)out;
+  for (int y = 0; y < N && !stopReq; y++) {
+    int sy0 = offY + y * S / N, sy1 = max(sy0 + 1, offY + (y + 1) * S / N);
+    for (int x = 0; x < N; x++) {
+      int sx0 = offX + x * S / N, sx1 = max(sx0 + 1, offX + (x + 1) * S / N);
+      uint32_t r = 0, g = 0, b = 0, c = 0;
+      for (int sy = sy0; sy < sy1; sy++) {
+        const uint8_t *p = rgb + ((size_t)sy * W + sx0) * 3;
+        for (int sx = sx0; sx < sx1; sx++, p += 3) { r += p[0]; g += p[1]; b += p[2]; c++; }
+      }
+      r /= c; g /= c; b /= c;
+      o[(size_t)y * N + x] = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+    }
+    if ((y & 31) == 31) vTaskDelay(1);
+  }
+  stbJpegFree(rgb);
+  if (stopReq) return false;
+  Serial.printf("[diashow] %s (%dx%d, progressiv) in %lu ms\n", path.c_str(), W, H, (unsigned long)(millis() - t0));
+  return true;
+}
+
 static bool decode(const String &path, uint8_t *out) {
   Dev d;
   d.f = SD.open(path, FILE_READ);
@@ -76,8 +131,9 @@ static bool decode(const String &path, uint8_t *out) {
   JDEC jd;
   JRESULT rc = jd_prepare(&jd, inFn, pool, POOL, &d);
   if (rc != JDR_OK) {
-    Serial.printf("[diashow] %s: kein unterstütztes JPEG (%d), nur Baseline-JPEG\n", path.c_str(), rc);
     d.f.close();
+    if (rc == JDR_FMT3) return decodeStb(path, out);   // progressiv
+    Serial.printf("[diashow] %s: kein unterstütztes JPEG (%d)\n", path.c_str(), rc);
     return false;
   }
   int W = jd.width, H = jd.height;
