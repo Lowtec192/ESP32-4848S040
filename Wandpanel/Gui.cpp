@@ -87,7 +87,7 @@ static void loadTheme() {
   // eigene Hintergründe einzelner Seiten zählen ebenfalls (Kacheln dann halbtransparent)
   for (JsonObject p : Layout::doc()["pages"].as<JsonArray>()) {
     const char *b = p["bg"] | "";
-    if (*b && strcmp(b, "-") && Assets::pageBackground(b)) th.bgImage = true;
+    if (*b && strcmp(b, "-") && Assets::hasPageBackground(b)) th.bgImage = true;
   }
   int opa = t["tileOpa"] | 100;
   th.tileOpa = th.bgImage ? (uint8_t)(constrain(opa, 10, 100) * 255 / 100) : LV_OPA_COVER;

@@ -152,6 +152,7 @@ Ab Firmware 0.19.0 und Adapter 0.5.0 dient der [ioBroker-Adapter](https://github
 - **Sicherung:** nach jeder Änderung und einmal täglich, dazu von Hand unter **System → Speicher in ioBroker**. Passwörter sind nur enthalten, wenn ein API-Schlüssel oder ein Web-Passwort gesetzt ist, der WLAN-Zugang nie. Ein Panel ohne eigenes Layout bietet an, eine vorhandene Sicherung zu übernehmen – auch die eines anderen Panels.
 - **Verläufe:** Der Adapter zeichnet die Werte aller Diagramm-Linien alle 5 Minuten auf, das Panel holt sie bei Bedarf. Steckt eine SD-Karte, gilt bis 30 Tage weiter deren Aufzeichnung.
 - **Diashow:** Bilder liegen einmal in ioBroker, jedes Panel bekommt sie in seiner Größe.
+- **Hintergrundbilder:** Im Designer legt „Aus ioBroker …“ eines dieser Bilder als allgemeinen Hintergrund oder als Seitenbild auf das Panel (Adapter ab 0.5.2). Es liegt danach im internen Speicher und braucht ioBroker nicht mehr.
 - **Firmware:** Der Adapter sucht und lädt neue Versionen; installiert wird erst auf Knopfdruck.
 - **Ereignisse:** gehen an den Adapter und bleiben dort (Vorgabe ein Jahr).
 
@@ -237,7 +238,7 @@ Speicher im Adapter (ab 0.19.0, Adapter 0.5.0): `info` enthält zusätzlich `"bo
 | Adapter → Panel | `{"t":"progress","text":"…","pct":40}` | Fortschrittsanzeige, `pct` -1 schließt sie |
 | Panel → Adapter | `{"t":"ev","list":[{"t":<ms>,"m":"…"}]}` | Ereignisse |
 | Panel → Adapter | `{"t":"fwcheck"}`, `{"t":"fwq"}` | auf GitHub nachsehen bzw. Firmware liefern (kommt als `POST /api/update`); Fehler: `{"t":"fwerr","msg"}` |
-| Web-UI ↔ Adapter | `{"t":"iobq","req","cmd":"backups\|backup\|restore\|picsave",…}` / `{"t":"iobr","to",…}` | über das Panel weitergereicht wie `objq`/`objr` |
+| Web-UI ↔ Adapter | `{"t":"iobq","req","cmd":"backups\|backup\|restore\|picsave\|images\|thumb\|bgset",…}` / `{"t":"iobr","to",…}` | über das Panel weitergereicht wie `objq`/`objr` |
 
 Werte werden immer als Text übertragen. Den Typ (Zahl/Bool) wandelt der Adapter anhand von `common.type` um.
 

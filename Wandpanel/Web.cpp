@@ -292,16 +292,17 @@ static void apiScreenDiff() {
     full = true;
   }
   v->used = millis();
-  static uint16_t *buf = nullptr;   // alle Blöcke dieses Abrufs (PSRAM, 460 kB)
-  if (!buf) buf = (uint16_t *)heap_caps_malloc(SCREEN_W * SCREEN_H * 2, MALLOC_CAP_SPIRAM);
+  // erst nur Prüfsummen bilden, dann die geänderten Blöcke einzeln lesen und senden: so reicht ein Block als Puffer.
+  // Ändert sich einer dazwischen, passt die Prüfsumme nicht mehr und er kommt beim nächsten Abruf noch einmal.
+  static uint16_t *buf = nullptr;
+  if (!buf) buf = (uint16_t *)heap_caps_malloc(LV_BLK * LV_BLK * 2, MALLOC_CAP_SPIRAM);
   if (!buf) return sendErr("kein Speicher");
   uint8_t list[LV_NX * LV_NY][2];
   int n = 0;
   for (int by = 0; by < LV_NY; by++)
     for (int bx = 0; bx < LV_NX; bx++) {
-      uint16_t *b = buf + n * LV_BLK * LV_BLK;
-      Board::screenBlock(bx, by, LV_BLK, b);
-      uint32_t h = blkHash(b, LV_BLK * LV_BLK);
+      Board::screenBlock(bx, by, LV_BLK, buf);
+      uint32_t h = blkHash(buf, LV_BLK * LV_BLK);
       int i = by * LV_NX + bx;
       if (!full && v->hash[i] == h) continue;
       v->hash[i] = h;
@@ -320,7 +321,8 @@ static void apiScreenDiff() {
   c.write(hdr, sizeof(hdr));
   for (int k = 0; k < n; k++) {
     c.write(list[k], 2);
-    c.write((const uint8_t *)(buf + k * LV_BLK * LV_BLK), blkBytes);
+    Board::screenBlock(list[k][0], list[k][1], LV_BLK, buf);
+    c.write((const uint8_t *)buf, blkBytes);
   }
 }
 

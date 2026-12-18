@@ -1194,20 +1194,103 @@ function imgToRgb565(img, dark) {   // Bildschirm ausfüllen, optional abdunkeln
   for (let i = 0; i < out.length; i++) out[i] = ((d[i * 4] >> 3) << 11) | ((d[i * 4 + 1] >> 2) << 5) | (d[i * 4 + 2] >> 3);
   return { blob: new Blob([out.buffer]), url: c.toDataURL('image/jpeg', .85) };
 }
+function askPageBgName(file) {   // Name für ein Seitenbild erfragen, null = abgebrochen oder ungültig
+  const def = file.split('/').pop().replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').slice(0, 24);
+  const name = (prompt('Name für das Seitenbild (a–z, 0–9, - und _):', def) || '').trim();
+  if (!name) return null;
+  if (!/^[a-z0-9_-]{1,24}$/i.test(name)) { alert('Name ungültig'); return null; }
+  if ((S.bgs || []).length >= 8 && !S.bgs.includes(name)) { alert(`Höchstens 8 Seitenbilder (je ${Math.round(SCR.W * SCR.H * 2 / 1024)} kB im internen Speicher).`); return null; }
+  return name;
+}
+async function pageBgAdded(name) {
+  await loadPageBgs();
+  if (!isQuick() && curPage() && !curPage().bg) { curPage().bg = name; S.tile = -1; setDirty(); }
+  renderDesigner();
+}
+// ---- Bild aus ioBroker wählen (Bilder der Diashow im Adapter) ----
+const IM = { off: 0, n: 24, total: 0, list: [], sel: -1, page: false, run: 0, thumbs: {} };
+function imOpen(page) {
+  if (!S.status?.store?.on) return alert('Kein ioBroker-Adapter ab 0.5.2 verbunden.');
+  Object.assign(IM, { off: 0, sel: -1, page, list: [] });
+  $('#imTitle').textContent = page ? 'Seitenbild aus ioBroker' : 'Hintergrundbild aus ioBroker';
+  $('#imQ').value = ''; $('#imList').innerHTML = '';
+  $('#imPick').classList.remove('hidden'); $('#imQ').focus();
+  imLoad();
+}
+function imClose() { IM.run++; $('#imPick').classList.add('hidden'); }
+async function imLoad() {
+  const run = ++IM.run;
+  IM.sel = -1; $('#imOk').disabled = true; $('#imInfo').textContent = 'lade …';
+  try {
+    const r = await iob('images', { q: $('#imQ').value.trim(), off: IM.off, n: IM.n }, 20000);
+    if (run !== IM.run) return;
+    IM.list = r.list; IM.total = r.total;
+  } catch (e) {
+    if (run !== IM.run) return;
+    IM.list = []; IM.total = 0;
+    $('#imInfo').innerHTML = `<span class="err">${e.message === 'unbekannte Anfrage' ? 'Der ioBroker-Adapter ist zu alt, nötig ist 0.5.2.' : esc(e.message)}</span>`;
+    $('#imList').innerHTML = ''; $('#imPrev').disabled = $('#imNext').disabled = true;
+    return;
+  }
+  $('#imInfo').textContent = IM.total ? `${IM.off + 1}–${IM.off + IM.list.length} von ${IM.total}` : '';
+  $('#imPrev').disabled = !IM.off; $('#imNext').disabled = IM.off + IM.list.length >= IM.total;
+  $('#imList').innerHTML = IM.list.map((x, i) => `<button type="button" data-i="${i}" title="${esc(x.name)}"><i style="aspect-ratio:${SCR.W}/${SCR.H}"></i><span>${esc(x.name.split('/').pop())}</span></button>`).join('') ||
+    `<p class="muted">${$('#imQ').value.trim() ? 'Nichts gefunden.' : 'Noch keine Bilder. In den Einstellungen der Adapter-Instanz unter „Diashow“ hochladen.'}</p>`;
+  $$('#imList button').forEach(b => {
+    b.onclick = () => { IM.sel = +b.dataset.i; $$('#imList button').forEach(x => x.classList.toggle('sel', x === b)); $('#imOk').disabled = false; };
+    b.ondblclick = () => { b.onclick(); imApply(); };
+  });
+  // Vorschaubilder nacheinander: der Adapter rechnet jedes beim ersten Mal erst um
+  const tw = SCR.W === SCR.H ? 128 : 160, th = Math.round(tw * SCR.H / SCR.W);
+  for (let i = 0; i < IM.list.length; i++) {
+    const k = IM.list[i].key;
+    let err = '';
+    if (!IM.thumbs[k]) try { IM.thumbs[k] = 'data:image/jpeg;base64,' + (await iob('thumb', { key: k, w: tw, h: th })).img; } catch (e) { err = e.message; }
+    if (run !== IM.run) return;
+    const el = $(`#imList [data-i="${i}"] i`);
+    if (err) { el.classList.add('bad'); el.textContent = err; } else el.style.backgroundImage = `url(${IM.thumbs[k]})`;
+  }
+}
+async function imApply() {
+  const x = IM.list[IM.sel]; if (!x || IM.busy) return;
+  const page = IM.page ? askPageBgName(x.name) : '';
+  if (page === null) return;
+  IM.run++; IM.busy = true;
+  $('#imOk').disabled = true; $('#imInfo').textContent = 'wird aufs Panel übertragen …';
+  try {
+    await iob('bgset', { key: x.key, dark: +$('#bgDark').value, page });
+    if (page) { delete S.bgUrls[page]; await pageBgAdded(page); }
+    else {
+      await loadBg();
+      theme().bgImage = true; setDirty();
+      if (S.settings?.pxOn && confirm('Das zufällige Bild von picsum.photos ist an und überdeckt das eigene Bild. Ausschalten?')) { $('#pxOn').checked = false; $('#pxOn').onchange({ target: $('#pxOn') }); }
+      renderDesigner();
+    }
+    imClose();
+  } catch (e) { $('#imInfo').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; $('#imOk').disabled = false; }
+  IM.busy = false;
+}
+let imT = null;
+$('#imQ').oninput = () => { clearTimeout(imT); imT = setTimeout(() => { IM.off = 0; imLoad(); }, 300); };
+$('#imPrev').onclick = () => { IM.off = Math.max(0, IM.off - IM.n); imLoad(); };
+$('#imNext').onclick = () => { IM.off += IM.n; imLoad(); };
+$('#imOk').onclick = imApply;
+$('#imClose').onclick = imClose;
+$('#imPick').onclick = e => { if (e.target.id === 'imPick') imClose(); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#imPick').classList.contains('hidden')) imClose(); });
+$('#bgIob').onclick = () => imOpen(false);
+$('#pbgIob').onclick = () => imOpen(true);
+
 $('#pbgPick').onclick = () => $('#pbgFile').click();
 $('#pbgFile').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  const def = f.name.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').slice(0, 24);
-  const name = (prompt('Name für das Seitenbild (a–z, 0–9, - und _):', def) || '').trim();
+  const name = askPageBgName(f.name);
   if (!name) return;
-  if (!/^[a-z0-9_-]{1,24}$/i.test(name)) return alert('Name ungültig');
-  if ((S.bgs || []).length >= 8 && !S.bgs.includes(name)) return alert(`Höchstens 8 Seitenbilder (je ${Math.round(SCR.W * SCR.H * 2 / 1024)} kB im internen Speicher).`);
   try {
     const r = imgToRgb565(await loadImg(f), $('#bgDark').value / 100);
     await uploadBlob('/api/bgs/' + name, r.blob);
-    S.bgUrls[name] = r.url; await loadPageBgs();
-    if (!isQuick() && curPage() && !curPage().bg) { curPage().bg = name; S.tile = -1; }
-    renderDesigner();
+    S.bgUrls[name] = r.url;
+    await pageBgAdded(name);
   } catch (x) { alert('Hochladen fehlgeschlagen: ' + x.message); }
 };
 

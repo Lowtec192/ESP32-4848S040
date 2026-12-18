@@ -144,6 +144,7 @@ void chartTileZoom(size_t tileIdx, float hours);
 namespace Assets {
   const lv_image_dsc_t *background();          // nullptr, wenn keins hochgeladen
   const lv_image_dsc_t *icon(const char *name);   // eigenes Icon "u:name" (A8, 40x40)
+  bool hasPageBackground(const char *name);                // gibt es das Bild? (ohne es zu laden)
   const lv_image_dsc_t *pageBackground(const char *name);   // Seiten-Hintergrund /bg/<name>.rgb565
   void invalidate();                           // nach Upload/Löschen
 }

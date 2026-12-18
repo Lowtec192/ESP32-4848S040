@@ -10,6 +10,7 @@
 #include "Matrix.h"
 #include "Sd.h"
 #include "Gui.h"
+#include "StbJpeg.h"
 #include <WiFi.h>
 #include <NetworkClientSecure.h>
 #include <HTTPClient.h>
@@ -20,10 +21,6 @@
 
 extern const uint8_t ca_bundle_start[] asm("_binary_x509_crt_bundle_start");
 extern const uint8_t ca_bundle_end[] asm("_binary_x509_crt_bundle_end");
-
-// StbJpeg.cpp
-uint8_t *stbJpegDecode(const uint8_t *data, size_t len, int *w, int *h, const char **err);
-void stbJpegFree(uint8_t *p);
 
 namespace Picsum {
 
@@ -79,39 +76,43 @@ static uint8_t lastBlur = 0, lastDark = 0;
 static bool timeValid() { return time(nullptr) > 1700000000; }
 
 // ---------------- Dekodieren ----------------
-// stb_image (StbJpeg.cpp): auch progressive JPEGs. Mittiger Ausschnitt im Seitenverhältnis des Displays,
-// beim Verkleinern Mittelwert über die Quellpixel, dabei abdunkeln und nach RGB565 wandeln.
+// stb_image (StbJpeg.cpp): auch progressive JPEGs, dabei skalieren und abdunkeln.
+// Der hintere Puffer lebt nur vom Dekodieren bis zum Tausch: beim Panda Touch sind das 750 kB, die sonst fehlen.
+static int backIdx() { return front == 0 ? 1 : 0; }
 
-static bool decode(const uint8_t *jpg, size_t len, uint8_t *out) {
+static void freeBuf(int i) {
+  if (buf[i]) heap_caps_free(buf[i]);
+  buf[i] = nullptr;
+  dsc[i].data = nullptr;
+}
+
+static uint16_t *allocBack(void *) {
+  int i = backIdx();
+  size_t fb = (size_t)PW * PH * 2;
+  if (!buf[i]) buf[i] = (uint8_t *)heap_caps_malloc(fb, MALLOC_CAP_SPIRAM);
+  if (!buf[i]) return nullptr;
+  memset(&dsc[i], 0, sizeof(lv_image_dsc_t));
+  dsc[i].header.magic = LV_IMAGE_HEADER_MAGIC;
+  dsc[i].header.cf = LV_COLOR_FORMAT_RGB565;
+  dsc[i].header.w = PW;
+  dsc[i].header.h = PH;
+  dsc[i].header.stride = PW * 2;
+  dsc[i].data = buf[i];
+  dsc[i].data_size = fb;
+  return (uint16_t *)buf[i];
+}
+
+static bool decode(const uint8_t *jpg, size_t len) {
   uint32_t t0 = millis();
   int W = 0, H = 0;
-  const char *why = nullptr;
-  uint8_t *rgb = ::stbJpegDecode(jpg, len, &W, &H, &why);
-  if (!rgb) {
-    lastError = String("Bild nicht lesbar (") + (why ? why : "unbekannt") + ")";
+  StbJpeg::Target t;
+  t.buffer = allocBack;
+  t.ctx = nullptr;
+  t.mul = (100 - constrain((int)settings.pxDark, 0, 80)) * 256 / 100;
+  if (!StbJpeg::decode(jpg, len, t, &W, &H, lastError)) {
+    freeBuf(backIdx());
     return false;
   }
-  uint32_t mul = (100 - constrain((int)settings.pxDark, 0, 80)) * 256 / 100;
-  // größter mittiger Ausschnitt mit PW:PH
-  int SW = W, SH = (int)((int64_t)W * PH / PW);
-  if (SH > H) { SH = H; SW = (int)((int64_t)H * PW / PH); }
-  int offX = (W - SW) / 2, offY = (H - SH) / 2;
-  uint16_t *o = (uint16_t *)out;
-  for (int y = 0; y < PH; y++) {
-    int sy0 = offY + y * SH / PH, sy1 = max(sy0 + 1, offY + (y + 1) * SH / PH);
-    for (int x = 0; x < PW; x++) {
-      int sx0 = offX + x * SW / PW, sx1 = max(sx0 + 1, offX + (x + 1) * SW / PW);
-      uint32_t r = 0, g = 0, b = 0, c = 0;
-      for (int sy = sy0; sy < sy1; sy++) {
-        const uint8_t *p = rgb + ((size_t)sy * W + sx0) * 3;
-        for (int sx = sx0; sx < sx1; sx++, p += 3) { r += p[0]; g += p[1]; b += p[2]; c++; }
-      }
-      r = r * mul / (c << 8); g = g * mul / (c << 8); b = b * mul / (c << 8);
-      o[(size_t)y * PW + x] = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
-    }
-    if ((y & 31) == 31) vTaskDelay(1);   // Kern 0 nicht ganz blockieren
-  }
-  ::stbJpegFree(rgb);
   lastDecodeMs = millis() - t0;
   return true;
 }
@@ -248,25 +249,6 @@ static void saveLocal() {   // angezeigtes Bild sichern (nach dem Tausch)
   if (f) { serializeJson(d, f); f.close(); }
 }
 
-static bool ensureBuffers() {
-  size_t fb = (size_t)PW * PH * 2;
-  for (int i = 0; i < 2; i++) {
-    if (!buf[i]) buf[i] = (uint8_t *)heap_caps_malloc(fb, MALLOC_CAP_SPIRAM);
-    if (!buf[i]) return false;
-    memset(&dsc[i], 0, sizeof(lv_image_dsc_t));
-    dsc[i].header.magic = LV_IMAGE_HEADER_MAGIC;
-    dsc[i].header.cf = LV_COLOR_FORMAT_RGB565;
-    dsc[i].header.w = PW;
-    dsc[i].header.h = PH;
-    dsc[i].header.stride = PW * 2;
-    dsc[i].data = buf[i];
-    dsc[i].data_size = fb;
-  }
-  return true;
-}
-
-static uint8_t *backBuf() { return buf[front == 0 ? 1 : 0]; }
-
 // gesichertes Bild nach dem Start: Datei liest loop() (Hauptprogramm), dekodiert wird im Task
 static volatile bool localReady = false;   // jpgNew/nxt enthalten das gesicherte Bild
 static bool localTried = false;
@@ -301,7 +283,7 @@ static void readLocal() {
 static void decodeLocal() {
   localReady = false;
   busy = true;
-  if (decode(jpgNew, jpgNewLen, backBuf())) {
+  if (decode(jpgNew, jpgNewLen)) {
     lastError = "";
     backSameJpg = false;
     fromNet = false;
@@ -338,7 +320,7 @@ static void fetchNow(int id) {
     nxt.t = timeValid() ? (uint32_t)time(nullptr) : 0;
     nxt.ms = millis();
     if (nxt.ms == 0) nxt.ms = 1;
-    ok = decode(jpgNew, jpgNewLen, backBuf());
+    ok = decode(jpgNew, jpgNewLen);
   }
   if (ok) {
     lastError = "";
@@ -359,13 +341,12 @@ static void taskFn(void *) {
   for (;;) {
     ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
     if (!settings.pxOn || backReady) continue;
-    if (!ensureBuffers()) { lastError = "zu wenig PSRAM"; publish(); vTaskDelay(pdMS_TO_TICKS(10000)); continue; }
     if (!localTried) continue;   // loop() liest erst die gesicherte Datei
     if (localReady) { decodeLocal(); continue; }
     if (reqRedecode && front >= 0 && jpgCur) {   // nur Helligkeit geändert: vorhandenes JPEG neu dekodieren
       reqRedecode = false;
       busy = true;
-      if (decode(jpgCur, jpgCurLen, backBuf())) {
+      if (decode(jpgCur, jpgCurLen)) {
         nxt = cur;
         backSameJpg = true;
         backReady = true;
@@ -406,8 +387,18 @@ void loop() {
     Events::add("%s", m);
   }
   if (settings.pxOn && !localTried) { readLocal(); if (task) xTaskNotifyGive(task); }
+  if (!settings.pxOn) {
+    // ausgeschaltet: Speicher freigeben. Die Oberfläche ist da schon ohne das Bild neu aufgebaut (Web: apiSettingsPost)
+    if (!busy && (front >= 0 || backReady)) {
+      backReady = false;
+      front = -1;
+      freeBuf(0);
+      freeBuf(1);
+      localTried = false;   // beim Einschalten wieder mit dem gesicherten Bild beginnen
+    }
+    return;
+  }
   if (!backReady) return;
-  if (!settings.pxOn) { backReady = false; return; }   // inzwischen ausgeschaltet: verwerfen
   bool first = front < 0;
   front = front == 0 ? 1 : 0;
   if (!backSameJpg) {
@@ -416,9 +407,10 @@ void loop() {
   }
   cur = nxt;
   if (fromNet) { fromNet = false; saveLocal(); }
-  backReady = false;   // Task darf jetzt den anderen Puffer füllen
   if (first) Gui::reloadAssets();   // Kacheln werden halbtransparent, Hintergrund erscheint
   else Gui::backgroundChanged();
+  freeBuf(backIdx());  // altes Bild wird nirgends mehr gezeigt
+  backReady = false;   // Task darf jetzt das nächste dekodieren
   if (task) xTaskNotifyGive(task);
 }
 

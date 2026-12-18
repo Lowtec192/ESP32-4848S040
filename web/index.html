@@ -157,18 +157,19 @@
               <button id="pxNext" class="small">Neues Bild</button>
               <button id="pxSave" class="small ghost">In die Diashow</button>
             </div>
-            <p class="muted small">Das Panel lädt das Bild selbst (braucht Internet) und merkt sich das letzte, auch über einen Neustart. Es ersetzt das eigene Bild, solange es an ist. Gespeicherte Bilder landen im Diashow-Ordner der Karte und laufen damit auch im Bildschirmschoner „Diashow“ mit. Einstellungen hier wirken sofort.</p>
+            <p class="muted small">Das Panel lädt das Bild selbst (braucht Internet) und merkt sich das letzte, auch über einen Neustart. Es ersetzt das eigene Bild, solange es an ist. „In die Diashow“ speichert es auf der SD-Karte, ohne Karte in ioBroker; es läuft dann auch im Bildschirmschoner „Diashow“ mit. Einstellungen hier wirken sofort.</p>
           </div>
           <label>Kachel-Deckkraft <span id="vOpa"></span><input type="range" id="gOpa" min="10" max="100"></label>
-          <label>Abdunkeln beim Hochladen <span id="vDark"></span><input type="range" id="bgDark" min="0" max="80" value="30"></label>
+          <label>Abdunkeln beim Übernehmen <span id="vDark"></span><input type="range" id="bgDark" min="0" max="80" value="30"></label>
           <div class="btncol">
             <button id="bgPick" class="small ghost">Bild hochladen …</button>
+            <button id="bgIob" class="small ghost">Aus ioBroker …</button>
             <button id="bgDel" class="small ghost danger">Bild entfernen</button>
             <input type="file" id="bgFile" accept="image/*" class="hidden">
           </div>
           <label style="margin-top:10px">Bilder für einzelne Seiten</label>
           <div id="pbgList" class="pbglist"></div>
-          <button id="pbgPick" class="small ghost">Seitenbild hochladen …</button>
+          <div class="btncol"><button id="pbgPick" class="small ghost">Seitenbild hochladen …</button><button id="pbgIob" class="small ghost">Aus ioBroker …</button></div>
           <input type="file" id="pbgFile" accept="image/*" class="hidden">
           <p class="muted small">Zuordnung in den Eigenschaften der Seite (rechts, wenn keine Kachel gewählt ist).</p>
           </div>
@@ -433,6 +434,12 @@
 </main>
 </div>
 <div id="iconPick" class="modal hidden"><div class="mbox"><div class="mhead"><input id="iconSearch" placeholder="Icon suchen"><button class="ghost" id="iconClose">Schließen</button></div><div id="iconGrid" class="igrid"></div></div></div>
+<div id="imPick" class="modal hidden"><div class="mbox dpbox" role="dialog" aria-labelledby="imTitle">
+  <div class="dphead"><div style="flex:1;min-width:0"><h2 id="imTitle">Bild aus ioBroker</h2><div class="muted small">Bilder der Diashow aus dem Adapter. Das gewählte Bild wird ins Panel kopiert.</div></div><button class="ghost" id="imClose" aria-label="Schließen">✕</button></div>
+  <div class="dpbar"><input id="imQ" placeholder="Dateiname suchen" aria-label="Suche"></div>
+  <div id="imList" class="imlist"></div>
+  <div class="dpfoot"><span id="imInfo" class="muted small"></span><button class="ghost" id="imPrev">Zurück</button><button class="ghost" id="imNext">Weiter</button><button id="imOk" disabled>Übernehmen</button></div>
+</div></div>
 <div id="dpPick" class="modal hidden"><div class="mbox dpbox" role="dialog" aria-labelledby="dpTitle">
   <div class="dphead"><div style="flex:1;min-width:0"><h2 id="dpTitle">Datenpunkt auswählen</h2><div id="dpSub" class="muted small"></div></div><button class="ghost" id="dpClose" aria-label="Schließen">✕</button></div>
   <div class="dpbar">

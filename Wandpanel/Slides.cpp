@@ -8,6 +8,7 @@
 #include "Sd.h"
 #include "Store.h"
 #include "Link.h"
+#include "StbJpeg.h"
 #include <SD.h>
 // Arduino IDE nimmt lvgl/src als Include-Pfad, PlatformIO zusätzlich lvgl/
 #if __has_include(<libs/tjpgd/tjpgd.h>)
@@ -18,11 +19,6 @@
 #include <esp_heap_caps.h>
 #include <vector>
 #include <algorithm>
-
-// StbJpeg.cpp: progressive JPEGs (z. B. von picsum.photos), die TJpgDec nicht kann
-uint8_t *stbJpegDecode(const uint8_t *data, size_t len, int *w, int *h, const char **err);
-void stbJpegFree(uint8_t *p);
-bool stbJpegInfo(const uint8_t *data, size_t len, int *w, int *h);
 
 namespace Slides {
 
@@ -111,7 +107,7 @@ static int outFn(JDEC *jd, void *bmp, JRECT *r) {
 }
 
 // Ersatzweg für progressive JPEGs: Datei ganz in den PSRAM lesen und mit stb_image dekodieren.
-// Braucht grob 6 Byte je Bildpunkt, deshalb nur bis zu der Größe, die der freie PSRAM hergibt.
+// Braucht grob 4,5 Byte je Bildpunkt, deshalb nur bis zu der Größe, die der freie PSRAM hergibt.
 static bool decodeStb(const String &path, uint8_t *out) {
   File f = SD.open(path, FILE_READ);
   if (!f) return false;
@@ -122,8 +118,8 @@ static bool decodeStb(const String &path, uint8_t *out) {
   size_t got = f.read(jpg, len);
   f.close();
   int W = 0, H = 0;
-  if (got != len || !stbJpegInfo(jpg, len, &W, &H)) { heap_caps_free(jpg); return false; }
-  size_t need = (size_t)W * H * 6 + 256 * 1024, avail = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+  if (got != len || !StbJpeg::info(jpg, len, &W, &H)) { heap_caps_free(jpg); return false; }
+  size_t need = (size_t)W * H * 9 / 2 + 256 * 1024, avail = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
   if (need > avail) {
     Serial.printf("[diashow] %s: progressives JPEG %dx%d zu groß (braucht %u kB, frei %u kB) – beim Hochladen verkleinern\n", path.c_str(),
                   W, H, (unsigned)(need >> 10), (unsigned)(avail >> 10));
@@ -131,34 +127,16 @@ static bool decodeStb(const String &path, uint8_t *out) {
     return false;
   }
   uint32_t t0 = millis();
-  const char *why = nullptr;
-  uint8_t *rgb = stbJpegDecode(jpg, len, &W, &H, &why);
+  StbJpeg::Target t;
+  t.buffer = [](void *p) { return (uint16_t *)p; };
+  t.ctx = out;
+  t.stop = &stopReq;
+  String err;
+  bool ok = StbJpeg::decode(jpg, len, t, &W, &H, err);
   heap_caps_free(jpg);
-  if (!rgb) {
-    Serial.printf("[diashow] %s: nicht lesbar (%s)\n", path.c_str(), why ? why : "?");
-    return false;
-  }
-  int SW, SH, offX, offY;
-  crop(W, H, SW, SH, offX, offY);
-  uint16_t *o = (uint16_t *)out;
-  for (int y = 0; y < PH && !stopReq; y++) {
-    int sy0 = offY + y * SH / PH, sy1 = max(sy0 + 1, offY + (y + 1) * SH / PH);
-    for (int x = 0; x < PW; x++) {
-      int sx0 = offX + x * SW / PW, sx1 = max(sx0 + 1, offX + (x + 1) * SW / PW);
-      uint32_t r = 0, g = 0, b = 0, c = 0;
-      for (int sy = sy0; sy < sy1; sy++) {
-        const uint8_t *p = rgb + ((size_t)sy * W + sx0) * 3;
-        for (int sx = sx0; sx < sx1; sx++, p += 3) { r += p[0]; g += p[1]; b += p[2]; c++; }
-      }
-      r /= c; g /= c; b /= c;
-      o[(size_t)y * PW + x] = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
-    }
-    if ((y & 31) == 31) vTaskDelay(1);
-  }
-  stbJpegFree(rgb);
-  if (stopReq) return false;
-  Serial.printf("[diashow] %s (%dx%d, progressiv) in %lu ms\n", path.c_str(), W, H, (unsigned long)(millis() - t0));
-  return true;
+  if (ok) Serial.printf("[diashow] %s (%dx%d, progressiv) in %lu ms\n", path.c_str(), W, H, (unsigned long)(millis() - t0));
+  else if (!stopReq) Serial.printf("[diashow] %s: %s\n", path.c_str(), err.c_str());
+  return ok;
 }
 
 // Bild von der Karte (path) oder aus dem Speicher (mem, len)

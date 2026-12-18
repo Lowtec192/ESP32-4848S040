@@ -16,6 +16,11 @@ static uint8_t *bgData = nullptr;
 static bool bgTried = false;
 static std::map<String, lv_image_dsc_t *> iconCache;
 static std::map<String, lv_image_dsc_t *> pageBgCache;
+static String pageBgShown;   // zuletzt geliefertes Seitenbild, wird noch angezeigt
+
+static const size_t FULL = (size_t)SCREEN_W * SCREEN_H * 2;
+// so viel PSRAM soll frei bleiben: Dekodieren eines picsum-Bildes (StbJpeg.h) plus Luft für die Oberfläche
+static const size_t KEEP_FREE = (size_t)SCREEN_W * SCREEN_H * 9 / 2 + 300 * 1024;
 
 static uint8_t *loadFile(const char *path, size_t expect) {
   if (!FFat.exists(path)) return nullptr;
@@ -68,14 +73,25 @@ const lv_image_dsc_t *icon(const char *name) {
   return d;
 }
 
+static String pageBgPath(const char *name) { return String(BG_DIR "/") + name + ".rgb565"; }
+
+bool hasPageBackground(const char *name) { return name && *name && FFat.exists(pageBgPath(name)); }
+
 // weitere Hintergrundbilder für einzelne Seiten: /bg/<name>.rgb565
+// Je Bild 450 bzw. 750 kB: nur so viele behalten, wie bequem in den PSRAM passen, den Rest bei Bedarf neu laden
 const lv_image_dsc_t *pageBackground(const char *name) {
   if (!name || !*name) return nullptr;
   String key = name;
   auto it = pageBgCache.find(key);
-  if (it != pageBgCache.end()) return it->second;
-  String path = String(BG_DIR "/") + key + ".rgb565";
-  uint8_t *data = loadFile(path.c_str(), SCREEN_W * SCREEN_H * 2);
+  if (it != pageBgCache.end()) { pageBgShown = key; return it->second; }
+  for (auto k = pageBgCache.begin(); k != pageBgCache.end() && ESP.getFreePsram() < KEEP_FREE + FULL;) {
+    if (!k->second || k->first == pageBgShown) { ++k; continue; }
+    heap_caps_free((void *)k->second->data);
+    heap_caps_free(k->second);
+    k = pageBgCache.erase(k);
+  }
+  pageBgShown = key;
+  uint8_t *data = ESP.getFreePsram() > FULL + 600 * 1024 ? loadFile(pageBgPath(name).c_str(), FULL) : nullptr;
   lv_image_dsc_t *d = nullptr;
   if (data) {
     d = (lv_image_dsc_t *)heap_caps_calloc(1, sizeof(lv_image_dsc_t), MALLOC_CAP_SPIRAM);
@@ -87,7 +103,7 @@ const lv_image_dsc_t *pageBackground(const char *name) {
     d->data = data;
     d->data_size = SCREEN_W * SCREEN_H * 2;
   }
-  pageBgCache[key] = d;
+  if (d) pageBgCache[key] = d;   // fehlte nur der Platz, klappt es vielleicht beim nächsten Mal
   return d;
 }
 
@@ -106,6 +122,7 @@ void invalidate() {
       heap_caps_free(kv.second);
     }
   pageBgCache.clear();
+  pageBgShown = "";
   if (bgData) {
     heap_caps_free(bgData);
   }
