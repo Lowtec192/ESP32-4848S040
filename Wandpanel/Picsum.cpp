@@ -31,6 +31,7 @@ static const int N = SCREEN_W;   // 480 x 480
 static const char *JPG_FILE = "/picsum.jpg";
 static const char *META_FILE = "/picsum.json";
 static const size_t JPG_MAX = 400 * 1024;
+static const size_t NEED_FREE = 75 * 1024;   // interner RAM frei, bevor HTTPS startet
 
 struct Meta {
   int id = -1;
@@ -229,13 +230,15 @@ static void fetchAuthor() {
   http.end();
 }
 
-static void saveLocal() {
+// Dateizugriffe nur aus dem Hauptprogramm: der Task hat seinen Stack im PSRAM, und solange der Flash
+// beschrieben oder gelesen wird, ist der PSRAM-Cache aus.
+static void saveLocal() {   // angezeigtes Bild sichern (nach dem Tausch)
   File f = FFat.open(JPG_FILE, FILE_WRITE);
-  if (f) { f.write(jpgNew, jpgNewLen); f.close(); }
+  if (f) { f.write(jpgCur, jpgCurLen); f.close(); }
   JsonDocument d;
-  d["id"] = nxt.id;
-  d["author"] = nxt.author;
-  d["t"] = nxt.t;
+  d["id"] = cur.id;
+  d["author"] = cur.author;
+  d["t"] = cur.t;
   d["blur"] = settings.pxBlur;
   d["gray"] = settings.pxGray;
   f = FFat.open(META_FILE, FILE_WRITE);
@@ -261,8 +264,13 @@ static bool ensureBuffers() {
 
 static uint8_t *backBuf() { return buf[front == 0 ? 1 : 0]; }
 
-// gesichertes Bild nach dem Start laden
-static void loadLocal() {
+// gesichertes Bild nach dem Start: Datei liest loop() (Hauptprogramm), dekodiert wird im Task
+static volatile bool localReady = false;   // jpgNew/nxt enthalten das gesicherte Bild
+static bool localTried = false;
+static volatile bool fromNet = false;      // fertiges Bild kam aus dem Netz -> nach dem Tausch sichern
+
+static void readLocal() {
+  localTried = true;
   File f = FFat.open(JPG_FILE);
   if (!f || f.size() < 200 || f.size() > JPG_MAX) { if (f) f.close(); return; }
   if (jpgNew) heap_caps_free(jpgNew);
@@ -284,12 +292,20 @@ static void loadLocal() {
     f.close();
   }
   nxt.ms = 0;
+  localReady = true;
+}
+
+static void decodeLocal() {
+  localReady = false;
+  busy = true;
   if (decode(jpgNew, jpgNewLen, backBuf())) {
     lastError = "";
     backSameJpg = false;
+    fromNet = false;
     backReady = true;
   }
   publish();
+  busy = false;
 }
 
 static bool due() {
@@ -302,7 +318,12 @@ static bool due() {
 
 static void fetchNow(int id) {
   if (Matrix::running()) { waitWhy = 1; return; }   // während des Regens nicht stören, später erneut
-  if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < 55000) { waitWhy = 3; return; }
+  // HTTPS braucht rund 45–55 kB internen RAM (mbedTLS darf in dieser Arduino-Version nicht in den PSRAM).
+  // Danach muss noch genug für Webserver und WLAN bleiben, sonst ist das Web-UI während des Ladens weg.
+  if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < NEED_FREE || heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < 24000) {
+    waitWhy = 3;
+    return;
+  }
   waitWhy = 0;
   busy = true;
   lastTry = millis();
@@ -318,8 +339,8 @@ static void fetchNow(int id) {
   }
   if (ok) {
     lastError = "";
-    saveLocal();
     backSameJpg = false;
+    fromNet = true;
     backReady = true;
     Serial.printf("[picsum] Bild %d (%s), %u Bytes, dekodiert in %lu ms\n", nxt.id, nxt.author.c_str(), (unsigned)jpgNewLen,
                   (unsigned long)lastDecodeMs);
@@ -332,16 +353,12 @@ static void fetchNow(int id) {
 }
 
 static void taskFn(void *) {
-  bool triedLocal = false;
   for (;;) {
     ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
     if (!settings.pxOn || backReady) continue;
     if (!ensureBuffers()) { lastError = "zu wenig PSRAM"; publish(); vTaskDelay(pdMS_TO_TICKS(10000)); continue; }
-    if (!triedLocal) {
-      triedLocal = true;
-      loadLocal();
-      continue;
-    }
+    if (!localTried) continue;   // loop() liest erst die gesicherte Datei
+    if (localReady) { decodeLocal(); continue; }
     if (reqRedecode && front >= 0 && jpgCur) {   // nur Helligkeit geändert: vorhandenes JPEG neu dekodieren
       reqRedecode = false;
       busy = true;
@@ -371,7 +388,9 @@ void begin() {
   lastBlur = settings.pxBlur;
   lastGray = settings.pxGray;
   lastDark = settings.pxDark;
-  xTaskCreatePinnedToCore(taskFn, "picsum", 16384, nullptr, 1, &task, 0);
+  // Stack im PSRAM: spart 16 kB internen RAM, den HTTPS dringender braucht
+  if (xTaskCreatePinnedToCoreWithCaps(taskFn, "picsum", 16384, nullptr, 1, &task, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS)
+    xTaskCreatePinnedToCore(taskFn, "picsum", 16384, nullptr, 1, &task, 0);
 }
 
 void loop() {
@@ -383,6 +402,7 @@ void loop() {
     portEXIT_CRITICAL(&mux);
     Events::add("%s", m);
   }
+  if (settings.pxOn && !localTried) { readLocal(); if (task) xTaskNotifyGive(task); }
   if (!backReady) return;
   if (!settings.pxOn) { backReady = false; return; }   // inzwischen ausgeschaltet: verwerfen
   bool first = front < 0;
@@ -392,6 +412,7 @@ void loop() {
     std::swap(jpgCurLen, jpgNewLen);
   }
   cur = nxt;
+  if (fromNet) { fromNet = false; saveLocal(); }
   backReady = false;   // Task darf jetzt den anderen Puffer füllen
   if (first) Gui::reloadAssets();   // Kacheln werden halbtransparent, Hintergrund erscheint
   else Gui::backgroundChanged();
@@ -460,8 +481,11 @@ void statusJson(JsonObject o) {
   strlcpy(e, errBuf, sizeof(e));
   portEXIT_CRITICAL(&mux);
   if (e[0]) o["error"] = e;
-  static const char *WAIT[] = {"", "wartet, solange der Matrix-Regen läuft", "wartet auf WLAN", "wartet auf freien Arbeitsspeicher"};
-  if (waitWhy && waitWhy < 4) o["wait"] = WAIT[waitWhy];
+  static const char *WAIT[] = {"", "wartet, solange der Matrix-Regen läuft", "wartet auf WLAN", ""};
+  if (waitWhy == 3)
+    o["wait"] = "wartet auf freien Arbeitsspeicher (frei " + String(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) >> 10) + " kB, nötig " +
+                String(NEED_FREE >> 10) + " kB)";
+  else if (waitWhy && waitWhy < 3) o["wait"] = WAIT[waitWhy];
   o["sd"] = Sd::mounted();
   o["online"] = WiFi.isConnected();
 }

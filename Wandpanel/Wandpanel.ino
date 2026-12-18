@@ -5,6 +5,7 @@
 //  Board-Einstellungen: siehe config.h
 // ============================================================
 #include "config.h"
+#include <esp_heap_caps.h>
 #include "Settings.h"
 #include "Board.h"
 #include "Layout.h"
@@ -40,6 +41,9 @@ static void bootStep(const char *txt) {
 }
 
 void setup() {
+  // malloc() ab 256 Byte in den PSRAM (Standard: erst ab 4 kB). Der knappe interne RAM bleibt so für
+  // WLAN, HTTPS (mbedTLS darf nur intern), Zeichenpuffer und den Matrix-Regen.
+  heap_caps_malloc_extmem_enable(256);
   Serial.begin(115200);
   delay(200);
   Serial.printf("\n%s %s – Seriennummer %s\n", FW_NAME, FW_VERSION, chipSuffix().c_str());
