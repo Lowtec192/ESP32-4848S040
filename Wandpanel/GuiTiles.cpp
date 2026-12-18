@@ -137,6 +137,69 @@ static const lv_font_t *valueFont(JsonObject c, const String &txt, bool numeric,
   return def;
 }
 
+// ---------------- Schrift an die Kachelbreite anpassen ----------------
+static int textWidth(const lv_font_t *f, const char *s) {
+  uint32_t cps[65];
+  int n = 0;
+  for (const uint8_t *p = (const uint8_t *)s; *p && n < 64;) {   // UTF-8 -> Codepoints
+    uint32_t c = *p++;
+    int more = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+    if (more) c &= 0x3F >> more;
+    while (more-- && (*p & 0xC0) == 0x80) c = (c << 6) | (*p++ & 0x3F);
+    cps[n++] = c;
+  }
+  cps[n] = 0;
+  int w = 0;
+  for (int i = 0; i < n; i++) w += lv_font_get_glyph_width(f, cps[i], cps[i + 1]);
+  return w;
+}
+
+// Text setzen, Schrift so weit verkleinern, bis er in maxW passt (kleinste: 16). Eine im Designer
+// gewählte Größe (fixed) bleibt. Liefert false, wenn der Text auch in der kleinsten Schrift zu breit ist.
+static bool setFit(lv_obj_t *l, const char *txt, const lv_font_t *want, int maxW, bool fixed) {
+  static const lv_font_t *const STEPS[] = {&font_num_96, &font_num_48, &font_text_28, &font_text_20, &font_text_16};
+  const lv_font_t *f = want;
+  bool ok = textWidth(f, txt) <= maxW;
+  if (!fixed) {
+    bool below = false;
+    for (const lv_font_t *s : STEPS) {
+      if (ok) break;
+      if (below) { f = s; ok = textWidth(f, txt) <= maxW; }
+      if (s == want) below = true;
+    }
+  }
+  lv_obj_set_style_text_font(l, f, 0);
+  lv_label_set_text(l, txt);
+  return ok;
+}
+static bool fixedSize(JsonObject c) { return strlen(c["valueSize"] | "") > 0; }
+static void setShown(lv_obj_t *o, bool on) {
+  if (!o) return;
+  if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+}
+
+// Wert oben rechts neben dem Icon (Regler, Rollladen): reicht der Platz nicht, weicht das Icon
+static void setTopValue(Tile &t, const char *txt, int rightPad) {
+  const lv_font_t *want = valueFont(t.cfg, txt, true, t.h >= 2 ? &font_text_28 : &font_text_20);
+  if (!t.narrow) { lv_label_set_text(t.value, txt); return; }
+  bool ok = setFit(t.value, txt, want, t.pxW - 20 - rightPad - 26, fixedSize(t.cfg));
+  if (!ok) setFit(t.value, txt, want, t.pxW - 20 - rightPad, fixedSize(t.cfg));
+  setShown(t.icon, ok);
+}
+
+void clockTile(Tile &t, const char *hm, const char *date, const char *shortDate) {
+  if (!t.narrow && t.w > 1) {
+    lv_label_set_text(t.value, hm);
+    lv_label_set_text(t.sub, date);
+    return;
+  }
+  int in = t.pxW - 12;
+  setFit(t.value, hm, valueFont(t.cfg, hm, true, t.pxH >= 90 ? &font_num_48 : &font_text_28), in, fixedSize(t.cfg));
+  const lv_font_t *df = labelFont(t.cfg, &font_text_20);
+  bool fixed = strlen(t.cfg["labelSize"] | "") > 0;
+  if (!setFit(t.sub, date, df, in, fixed)) setFit(t.sub, shortDate, df, in, fixed);
+}
+
 // ---------------- Farbkreis ----------------
 // Farbton rundherum (Rot oben, im Uhrzeigersinn), Sättigung nach außen, Mitte weiß.
 // Das Bild wird je Durchmesser einmal im PSRAM erzeugt (ARGB8888, Rand geglättet).
@@ -604,8 +667,8 @@ void refreshTile(Tile &t) {
       String txt = raw.length() ? formatTileValue(raw.c_str(), c["decimals"] | -1, c["unit"], c["map"]) : String("–");
       double d;
       bool numeric = Values::toNumber(raw, d) && !(c["map"].is<const char *>());
-      lv_obj_set_style_text_font(t.value, valueFont(c, txt, numeric, (numeric && t.h >= 2) ? &font_num_48 : &font_text_28), 0);
-      lv_label_set_text(t.value, txt.c_str());
+      setFit(t.value, txt.c_str(), valueFont(c, txt, numeric, (numeric && t.h >= 2) ? &font_num_48 : &font_text_28), t.pxW - 20,
+             fixedSize(c));
       break;
     }
     case T_SWITCH: {
@@ -633,6 +696,17 @@ void refreshTile(Tile &t) {
       int dec = c["decimals"] | 1;
       const char *unit = c["unit"] | "°C";
       String ist = Values::get(t.state, ""), soll = Values::get(t.target, "");
+      if (t.narrow) {   // ohne Tasten, Antippen öffnet das Fenster; „°“ statt „ °C“ spart Platz
+        if (!strncmp(unit, "°", 2)) unit = "°";
+        bool off = thermoIsOff(t);
+        String a = ist.length() ? formatTileValue(ist.c_str(), dec, unit, nullptr) : String("–");
+        String b = off ? String("aus") : soll.length() ? formatTileValue(soll.c_str(), dec, unit, nullptr) : String("–");
+        setShown(t.icon, setFit(t.value, a.c_str(), &font_text_20, t.pxW - 20 - 26, false));
+        setFit(t.sub, b.c_str(), valueFont(c, b, true, &font_text_28), t.pxW - 20, fixedSize(c));
+        lv_obj_set_style_text_color(t.sub, lv_color_hex(off ? th.text : th.accent), 0);
+        lv_obj_set_style_text_opa(t.sub, off ? 140 : 255, 0);
+        break;
+      }
       lv_label_set_text(t.value, ist.length() ? formatTileValue(ist.c_str(), dec, unit, nullptr).c_str() : "–");
       bool off = thermoIsOff(t);
       lv_label_set_text(t.sub, off ? "aus" : soll.length() ? formatTileValue(soll.c_str(), dec, unit, nullptr).c_str() : "–");
@@ -647,7 +721,7 @@ void refreshTile(Tile &t) {
       double v;
       bool ok = Values::toNumber(raw, v);
       if (ok) lv_slider_set_value(t.ctrl, (int32_t)lround(v * t.div), LV_ANIM_OFF);
-      lv_label_set_text(t.value, ok ? formatTileValue(raw.c_str(), c["decimals"] | -1, c["unit"], nullptr).c_str() : "–");
+      setTopValue(t, ok ? formatTileValue(raw.c_str(), c["decimals"] | -1, c["unit"], nullptr).c_str() : "–", 0);
       break;
     }
     case T_SHUTTER: {
@@ -661,9 +735,9 @@ void refreshTile(Tile &t) {
         lv_bar_set_start_value(t.ctrl, open, LV_ANIM_ON);
         lv_bar_set_value(t.ctrl, 100, LV_ANIM_OFF);
         String txt = open >= 100 ? String("offen") : open <= 0 ? String("zu") : String(open) + " %";
-        lv_label_set_text(t.value, txt.c_str());
+        setTopValue(t, txt.c_str(), 12);
       } else {
-        lv_label_set_text(t.value, "–");
+        setTopValue(t, "–", 12);
       }
       break;
     }
@@ -862,7 +936,7 @@ static void sliderEvent(lv_event_t *e) {
   lv_event_code_t code = lv_event_get_code(e);
   if (code == LV_EVENT_PRESSED) t.dragging = true;
   String s = numToSend(v);
-  lv_label_set_text(t.value, formatTileValue(s.c_str(), c["decimals"] | -1, c["unit"], nullptr).c_str());
+  setTopValue(t, formatTileValue(s.c_str(), c["decimals"] | -1, c["unit"], nullptr).c_str(), 0);
   if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
     t.dragging = false;
     feedback();
@@ -1019,6 +1093,7 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
   int w = t.w * cellW + (t.w - 1) * gap, h = t.h * cellH + (t.h - 1) * gap;
   t.pxW = w;
   t.pxH = h;
+  t.narrow = w < NARROW_W;
   size_t idx = tiles.size();
 
   lv_obj_t *o = lv_obj_create(page);
@@ -1068,8 +1143,20 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
     lv_obj_set_width(t.label, w - 20);
     lv_label_set_long_mode(t.label, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_opa(t.label, 190, 0);
+    // schmale Wert-Kachel: Beschriftung einzeilig, sonst läuft sie in den Wert
+    if (t.narrow && t.type == T_VALUE && t.h < 2) lv_obj_set_height(t.label, lv_font_get_line_height(labelFont(c, &font_text_16)));
     lv_obj_align(t.label, LV_ALIGN_BOTTOM_LEFT, 0, 0);
   }
+  // schmale Regler und Thermostate: Beschriftung als eigene Zeile unter Icon und Wert (wenn die Höhe reicht)
+  auto narrowLabel = [&]() {
+    const lv_font_t *f = labelFont(c, &font_text_16);
+    lv_obj_set_style_text_font(t.label, f, 0);
+    lv_obj_set_size(t.label, w - 20, lv_font_get_line_height(f));
+    lv_label_set_long_mode(t.label, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_text_opa(t.label, 190, 0);
+    lv_obj_align(t.label, LV_ALIGN_TOP_LEFT, 0, 25);
+    setShown(t.label, h >= 90);
+  };
 
   switch (t.type) {
     case T_VALUE:
@@ -1105,6 +1192,12 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
       lv_obj_align(t.label, LV_ALIGN_TOP_LEFT, icon ? 30 : 0, 0);
       t.value = mkLabel(o, t.h >= 2 ? &font_text_28 : &font_text_20, "–");
       lv_obj_align(t.value, LV_ALIGN_TOP_RIGHT, 0, t.h >= 2 ? -4 : 0);
+      if (t.narrow) {
+        narrowLabel();
+        t.sub = mkLabel(o, &font_text_28, "–");
+        lv_obj_align(t.sub, LV_ALIGN_BOTTOM_MID, 0, 2);
+        break;
+      }
       int bs = t.h >= 2 ? 64 : 46;
       lv_obj_t *mi = mkSmallBtn(o, "minus", thermoMinus, idx);
       lv_obj_set_size(mi, bs, bs - 8);
@@ -1198,6 +1291,7 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
       lv_label_set_long_mode(t.label, LV_LABEL_LONG_MODE_DOTS);
       lv_obj_set_style_text_opa(t.label, 190, 0);
       lv_obj_align(t.label, LV_ALIGN_TOP_LEFT, icon ? 30 : 0, 2);
+      if (t.narrow) narrowLabel();
       t.value = mkLabel(o, valueFont(c, "", true, t.h >= 2 ? &font_text_28 : &font_text_20), "–");
       lv_obj_align(t.value, LV_ALIGN_TOP_RIGHT, 0, 0);
       double step = c["step"] | 1.0;
@@ -1230,7 +1324,8 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
       lv_obj_set_style_text_opa(t.label, 190, 0);
       lv_obj_align(t.label, LV_ALIGN_TOP_LEFT, 30, 2);
       t.value = mkLabel(o, valueFont(c, "", true, t.h >= 2 ? &font_text_28 : &font_text_20), "–");
-      lv_obj_align(t.value, LV_ALIGN_TOP_RIGHT, -16, 0);
+      lv_obj_align(t.value, LV_ALIGN_TOP_RIGHT, t.narrow ? -12 : -16, 0);
+      if (t.narrow) lv_obj_add_flag(t.label, LV_OBJ_FLAG_HIDDEN);   // der Platz gehört den Tasten
       // senkrechter Balken rechts: geschlossener Anteil
       t.ctrl = lv_bar_create(o);
       lv_bar_set_range(t.ctrl, 0, 100);

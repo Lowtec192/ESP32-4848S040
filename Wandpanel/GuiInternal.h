@@ -52,6 +52,7 @@ struct Tile {
   std::vector<ChartLine> lines;        // Diagramm: Linien (die erste ist state)
   int w = 1, h = 1;
   int pxW = 0, pxH = 0;
+  bool narrow = false;                 // schmale Kachel (unter NARROW_W): vereinfachter Aufbau, kleinere Schrift
   double div = 1;                      // Regler: Ganzzahl = Wert * div
   bool dragging = false;
 };
@@ -81,6 +82,8 @@ void setSetHandler(std::function<void(const String &, const String &)> *h);
 void runActions(const char *actions);          // "id=wert" je Zeile oder mit ; getrennt, "page=2"
 void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int top);
 void refreshTile(Tile &t);
+static const int NARROW_W = 106;               // px; ab 5 Spalten bei 480, ab 7 Spalten bei 800 Breite
+void clockTile(Tile &t, const char *hm, const char *date, const char *shortDate);   // Uhr-Kachel füllen
 void tilesTick();                              // Verlaufsdiagramme aufzeichnen (1 x pro Sekunde)
 void initTileStyles();
 void applyThemeToStyles();

@@ -432,19 +432,35 @@ function fits(tiles, skip, col, row, w, h) {
 
 // ---- Vorschau der Kacheln (gleiche Maße wie auf dem Panel) ----
 const fsz = (map, k, def) => map[k] || def;
+const NARROW_W = 106;   // wie in GuiInternal.h
+const fitCtx = document.createElement('canvas').getContext('2d');
+// größte Schrift (px), in der txt in maxW passt; wie setFit() auf dem Panel. Liefert [px, passt]
+function fitPx(txt, want, maxW, fixed) {
+  const w = px => { fitCtx.font = `${px > 16 ? 600 : 400} ${px}px "Source Sans 3","Source Sans Pro","Segoe UI",system-ui,sans-serif`; return fitCtx.measureText(txt).width; };
+  if (fixed || w(want) <= maxW) return [want, w(want) <= maxW];
+  for (const px of [48, 28, 20, 16]) if (px < want && w(px) <= maxW) return [px, true];
+  return [16, false];
+}
 function tileHtml(t, G) {
-  const w = G.w(t.w), h = G.h(t.h), big = t.w >= 2 || t.h >= 2, v = S.values;
+  const w = G.w(t.w), h = G.h(t.h), big = t.w >= 2 || t.h >= 2, v = S.values, narrow = w < NARROW_W, fixed = !!t.valueSize;
   let inner = '', cls = 'tile ' + t.type;
   const lbPx = fsz(LBL_PX, t.labelSize, 16);
   const label = `<div class="lb" style="font-size:${lbPx}px">${esc(t.label || '')}</div>`;
   const vpx = def => fsz(VAL_PX, t.valueSize, def);
   const smallTop = (txt, icon = t.icon) => `<div class="th-top" style="font-size:${lbPx}px;font-weight:400">${ico(icon)}<span style="opacity:.75;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${esc(t.label || '')}</span><span class="ist" style="font-size:${vpx(t.h >= 2 ? 28 : 20)}px;font-weight:600">${esc(txt)}</span></div>`;
+  // schmale Kachel: Icon und Wert oben, Beschriftung darunter (Regler, Thermostat)
+  const narrowTop = (txt, icon, pad, want, fx, withLabel) => {
+    let [px, ok] = fitPx(txt, want, w - 20 - pad - 26, fx);
+    if (!ok) px = fitPx(txt, want, w - 20 - pad, fx)[0];
+    return `<div class="th-top">${ok ? ico(icon) : ''}<span class="ist" style="font-size:${px}px;font-weight:${px > 16 ? 600 : 400};white-space:nowrap">${esc(txt)}</span></div>` +
+      (withLabel && h >= 90 ? `<div class="lb" style="font-size:${lbPx}px;top:33px;bottom:auto">${esc(t.label || '')}</div>` : '');
+  };
   switch (t.type) {
     case 'value': {
       const raw = v[t.state];
       const txt = raw == null ? '–' : fmt(raw, t.decimals ?? -1, t.unit, t.map);
       const numeric = toNum(raw) !== null && !t.map;
-      const fs = vpx(numeric && t.h >= 2 ? 48 : 28);
+      const fs = fitPx(txt, vpx(numeric && t.h >= 2 ? 48 : 28), w - 20, fixed)[0];
       const pos = t.w >= 2 ? `right:10px;top:${h / 2 - fs * .7}px` : `left:10px;top:${h / 2 - fs * .65}px`;
       inner = `<div class="ic ${big ? '' : 's'}">${ico(t.icon)}</div><div class="va" style="${pos};font-size:${fs}px">${esc(txt)}</div>${label}`;
       break;
@@ -466,7 +482,8 @@ function tileHtml(t, G) {
       const raw = toNum(v[t.state]), mn = t.min ?? 0, mx = t.max ?? 100;
       const pct = raw == null ? 0 : Math.max(0, Math.min(100, (raw - mn) / (mx - mn) * 100));
       const th = t.h >= 2 ? 22 : 14;
-      inner = smallTop(raw == null ? '–' : fmt(v[t.state], t.decimals ?? -1, t.unit)) +
+      const sv = raw == null ? '–' : fmt(v[t.state], t.decimals ?? -1, t.unit);
+      inner = (narrow ? narrowTop(sv, t.icon, 0, vpx(t.h >= 2 ? 28 : 20), fixed, true) : smallTop(sv)) +
         `<div class="sl" style="height:${th}px;bottom:${t.h >= 2 ? 24 : 18}px"><i style="width:${pct}%"></i><b style="left:${pct}%"></b></div>`;
       break;
     }
@@ -475,7 +492,7 @@ function tileHtml(t, G) {
       if (open != null && t.invert) open = 100 - open;
       const txt = open == null ? '–' : open >= 100 ? 'offen' : open <= 0 ? 'zu' : Math.round(open) + ' %';
       const bh = t.h >= 2 ? 56 : 40;
-      inner = smallTop(txt, t.icon || 'blinds') + `<div class="shb" style="height:${h - 20}px"><i style="height:${open == null ? 0 : 100 - open}%"></i></div>
+      inner = (narrow ? narrowTop(txt, t.icon || 'blinds', 12, vpx(t.h >= 2 ? 28 : 20), fixed, false) : smallTop(txt, t.icon || 'blinds')) + `<div class="shb" style="height:${h - 20}px"><i style="height:${open == null ? 0 : 100 - open}%"></i></div>
         <div class="shbtns" style="height:${bh}px"><div>${ico('chevron-up')}</div>${t.stop ? `<div>${ico('stop')}</div>` : ''}<div>${ico('chevron-down')}</div></div>`;
       break;
     }
@@ -523,7 +540,7 @@ function tileHtml(t, G) {
       break;
     }
     case 'thermostat': {
-      const dec = t.decimals ?? 1, unit = t.unit ?? '°C';
+      const dec = t.decimals ?? 1, u0 = t.unit ?? '°C', unit = narrow && u0.startsWith('°') ? '°' : u0;
       const ist = v[t.state] == null ? '–' : fmt(v[t.state], dec, unit);
       const modes = (t.modes || 'OFF=Aus;HEAT=Heizen;AUTO=Auto;ECO=Eco').split(/[;\n]/).map(x => x.split('=')).filter(x => x[0].trim());
       const pw = t.power ? v[t.power] : null, pwOff = pw != null && pw !== '' && !(t.powerOn ? String(pw) === t.powerOn : isTrue(pw));
@@ -531,6 +548,11 @@ function tileHtml(t, G) {
       const off = pwOff || (md != null && (String(md).toLowerCase() === 'off' || (mEntry && (mEntry[1] || '').trim().toLowerCase() === 'aus')));
       const modeTxt = pwOff ? 'aus' : !t.mode ? 'an' : md == null ? '–' : mEntry ? (mEntry[1] || mEntry[0]).trim() : String(md);
       const soll = off ? 'aus' : v[t.target] == null ? '–' : fmt(v[t.target], dec, unit);
+      if (narrow) {
+        const sp = fitPx(soll, vpx(28), w - 20, fixed)[0];
+        inner = narrowTop(ist, t.icon, 0, 20, false, true) + `<div class="th-soll" style="font-size:${sp}px;line-height:${sp + 4}px;${off ? 'color:inherit;opacity:.55' : ''}">${esc(soll)}</div>`;
+        break;
+      }
       const bs = t.h >= 2 ? 64 : 46, big2 = t.h >= 2 && t.w >= 2, sp = vpx(big2 ? 48 : 28);
       inner = `<div class="th-top" style="font-size:${fsz(LBL_PX, t.labelSize, 20)}px">${ico(t.icon)}<span>${esc(t.label || '')}</span><span class="ist" style="font-size:${t.h >= 2 ? 28 : 20}px">${esc(ist)}</span></div>
         <div class="th-btn" data-th="-1" style="left:10px;width:${bs}px;height:${bs - 8}px">${ico('minus')}</div>
@@ -542,8 +564,14 @@ function tileHtml(t, G) {
     }
     case 'clock': {
       const d = new Date(), hm = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-      const dt = d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
-      const fs = vpx(h >= 90 ? 48 : 28), dp = fsz(LBL_PX, t.labelSize, 20);
+      const dl = d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+      let fs = vpx(h >= 90 ? 48 : 28), dp = fsz(LBL_PX, t.labelSize, 20), dt = dl;
+      if (narrow || t.w < 2) {
+        fs = fitPx(hm, fs, w - 12, fixed)[0];
+        let f = fitPx(dl, dp, w - 12, !!t.labelSize);
+        if (!f[1]) { dt = `${dl.slice(0, 2)} ${d.getDate()}.${d.getMonth() + 1}.`; f = fitPx(dt, dp, w - 12, !!t.labelSize); }
+        dp = f[0];
+      }
       inner = t.w >= 3 && fs < 96
         ? `<div class="va" style="left:14px;top:${h / 2 - fs * .65}px;font-size:${fs}px">${hm}</div><div style="position:absolute;right:14px;top:${h / 2 - dp * .65}px;font-size:${dp}px;opacity:.75">${dt}</div>`
         : `<div class="va" style="left:0;right:0;text-align:center;top:${h / 2 - fs * .75 - 12}px;font-size:${fs}px">${hm}</div><div style="position:absolute;left:0;right:0;bottom:8px;text-align:center;font-size:${dp}px;opacity:.75">${dt}</div>`;

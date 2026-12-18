@@ -143,19 +143,19 @@ static void updateClock() {
   struct tm tm;
   localtime_r(&now, &tm);
   bool valid = tm.tm_year > 120;
-  char hm[8] = "--:--", date[40] = "";
+  char hm[8] = "--:--", date[40] = "", sdate[16] = "";   // sdate: kurz für schmale Uhr-Kacheln
   static const char *WD[] = {"Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"};
   static const char *MO[] = {"Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August",
                              "September", "Oktober", "November", "Dezember"};
   if (valid) {
     snprintf(hm, sizeof(hm), "%02d:%02d", tm.tm_hour, tm.tm_min);
     snprintf(date, sizeof(date), "%s, %d. %s", WD[tm.tm_wday], tm.tm_mday, MO[tm.tm_mon]);
+    snprintf(sdate, sizeof(sdate), "%.2s %d.%d.", WD[tm.tm_wday], tm.tm_mday, tm.tm_mon + 1);
   }
   if (scrMain) lv_label_set_text(hdrTime, hm);
   for (auto &t : tiles)
     if (t.type == T_CLOCK) {
-      lv_label_set_text(t.value, hm);
-      lv_label_set_text(t.sub, date);
+      clockTile(t, hm, date, sdate);
     }
   if (scrSaver && svTime) {
     lv_label_set_text(svTime, hm);
