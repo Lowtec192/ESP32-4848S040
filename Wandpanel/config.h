@@ -11,7 +11,7 @@
 // ============================================================
 
 #define FW_NAME     "Wandpanel"
-#define FW_VERSION  "0.18.0"
+#define FW_VERSION  "0.19.0"
 #define DEVICE_TYPE "wandpanel"   // Kennung für mDNS und ioBroker-Adapter
 #define GITHUB_REPO "Lowtec192/ESP32-4848S040"   // Quelle für das Online-Update
 
@@ -36,6 +36,7 @@
 #define BG_FILE     "/bg.rgb565"
 #define ICON_DIR    "/icons"
 #define ICON_PX     40
+#define WIFI_FILE   "/wifi.txt"    // WLAN-Zugang im Klartext, siehe Backup::applyWifiTxt()
 #define BG_DIR      "/bg"          // weitere Hintergrundbilder (je Seite), <name>.rgb565
 
 // ---------- SD-Karte ----------

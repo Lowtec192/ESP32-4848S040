@@ -191,7 +191,7 @@ static const char *saverMode() { return Layout::doc()["saver"]["mode"] | "dim"; 
 static void showSaver() {
   if (scrSaver) return;
   JsonObject sv = Layout::doc()["saver"];
-  bool slides = !strcmp(saverMode(), "slides") && Slides::start(sv["interval"] | 20, sv["shuffle"] | false);
+  bool slides = !strcmp(saverMode(), "slides") && Slides::start(sv["interval"] | 20, sv["shuffle"] | false, sv["source"] | "auto");
   bool overlay = strcmp(sv["overlay"] | "clock", "none") != 0;
   scrSaver = lv_obj_create(nullptr);
   lv_obj_set_style_bg_color(scrSaver, lv_color_hex(0x000000), 0);

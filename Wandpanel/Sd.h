@@ -25,4 +25,5 @@ namespace Sd {
 namespace Events {
   void add(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
   void toJson(JsonArray a);     // neueste zuletzt
+  bool pending(JsonArray a, int max);   // für den Adapter: noch nicht gemeldete Einträge {"t":ms,"m":Text}; false = keine
 }

@@ -12,6 +12,7 @@
 #include "Ota.h"
 #include "Sd.h"
 #include "Backup.h"
+#include "Store.h"
 #include <WiFi.h>
 #include <time.h>
 
@@ -491,6 +492,45 @@ void offerRestore() {
   lv_obj_set_width(no, 160);
   lv_obj_align(no, LV_ALIGN_BOTTOM_LEFT, 0, 0);
   lv_obj_t *ok = popupBtn(box, "Übernehmen", true, doRestore);
+  lv_obj_set_width(ok, 200);
+  lv_obj_align(ok, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+}
+
+// Dasselbe mit einer Sicherung aus dem ioBroker-Adapter: er spielt sie selbst ein und startet das Panel neu
+static int storeId = 0;
+
+static void doStoreRestore(lv_event_t *) {
+  closePopup();
+  progress("Sicherung wird übernommen", 1);
+  Store::requestRestore(storeId);
+}
+
+void offerStoreRestore(int id, const String &name, uint32_t ts, bool same) {
+  static bool asked = false;   // je Start nur einmal fragen
+  if (asked || popupOpen() || Layout::customized()) return;
+  asked = true;
+  wake();
+  storeId = id;
+  String when;
+  if (ts) {
+    time_t t = (time_t)ts;
+    struct tm tm;
+    localtime_r(&t, &tm);
+    char b[32];
+    strftime(b, sizeof(b), "%d.%m.%Y %H:%M", &tm);
+    when = String(" vom ") + b;
+  }
+  String txt = "In ioBroker liegt eine Sicherung " + String(same ? "dieses Panels" : "von \"" + name + "\"") + when +
+               ".\n\nEinstellungen und Seiten übernehmen?";
+  lv_obj_t *box = popupBox(420, 260);
+  lv_obj_t *l = mkLabel(box, &font_text_20, txt.c_str());
+  lv_obj_set_width(l, 384);
+  lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+  lv_obj_align(l, LV_ALIGN_TOP_LEFT, 0, 0);
+  lv_obj_t *no = popupBtn(box, "Nein", false, popupCloseCb);
+  lv_obj_set_width(no, 160);
+  lv_obj_align(no, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  lv_obj_t *ok = popupBtn(box, "Übernehmen", true, doStoreRestore);
   lv_obj_set_width(ok, 200);
   lv_obj_align(ok, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
 }

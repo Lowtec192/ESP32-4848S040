@@ -67,6 +67,7 @@ struct Settings {
   uint8_t pxBlur = 0;             // Unschärfe 0..10
   bool pxGray = false;            // schwarz-weiß
   uint8_t pxDark = 30;            // abdunkeln 0..80 %
+  bool wifiFile = false;          // WLAN-Zugang zusätzlich in /wifi.txt im internen Speicher (Klartext)
   // SD-Karte
   bool autoBackup = true;         // nach Änderungen automatisch auf die Karte sichern
 

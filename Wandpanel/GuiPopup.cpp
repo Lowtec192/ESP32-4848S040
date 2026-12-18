@@ -3,6 +3,7 @@
 #include "GuiInternal.h"
 #include "config.h"
 #include "Values.h"
+#include "Store.h"
 #include <time.h>
 #include <math.h>
 
@@ -619,22 +620,24 @@ void openThermoPicker(size_t i) {
 }
 
 // ---------------- Diagramm ----------------
-static lv_obj_t *cpChart, *cpVal, *cpFrom, *cpTo, *cpPoint, *cpStats, *cpRange[5];
+static lv_obj_t *cpChart, *cpVal, *cpFrom, *cpTo, *cpPoint, *cpStats, *cpRange[6];
 static lv_obj_t *cpAxis[4];             // Skalen: links oben/unten, rechts oben/unten
 static lv_obj_t *cpRow[CHART_LINES];    // je Linie: Statistik bzw. Wert am angetippten Punkt
 static size_t cpTile = (size_t)-1;
 static float cpHours = 24;
 static std::vector<std::vector<float>> cpVals;
 static int cpPts = 0;
-static const float CP_RANGES[5] = {1, 6, 24, 168, 720};
-static const char *CP_LABELS[5] = {"1 h", "6 h", "24 h", "7 T", "30 T"};
+static const float CP_RANGES[6] = {1, 6, 24, 168, 720, 8760};
+static const char *CP_LABELS[6] = {"1 h", "6 h", "24 h", "7 T", "30 T", "1 J"};
+static int cpRanges = 5;                // "1 J" nur, wenn der ioBroker-Adapter die Verläufe liefert
 static const int CP_N = 120;
 
 static String fmtTime(time_t t, bool withDate) {
   struct tm tm;
   localtime_r(&t, &tm);
   char b[24];
-  if (withDate) strftime(b, sizeof(b), "%d.%m. %H:%M", &tm);
+  if (withDate && cpHours > 721) strftime(b, sizeof(b), "%d.%m.%Y", &tm);
+  else if (withDate) strftime(b, sizeof(b), "%d.%m. %H:%M", &tm);
   else strftime(b, sizeof(b), "%H:%M", &tm);
   return b;
 }
@@ -703,8 +706,8 @@ static void cpDraw() {
                                   : ("vor " + chartRangeText(cpHours)).c_str());
   lv_label_set_text(cpTo, "jetzt");
   lv_label_set_text(cpPoint, multi ? "Punkt antippen für die Werte zu dieser Zeit" : "Punkt antippen für Wert und Uhrzeit");
-  float maxH = chartZoomStep(t, 720, -1);   // größter möglicher Zeitraum
-  for (int i = 0; i < 5; i++) {
+  float maxH = chartMaxHours(t);
+  for (int i = 0; i < cpRanges; i++) {
     bool sel = fabsf(CP_RANGES[i] - cpHours) < 0.01f, ok = CP_RANGES[i] <= maxH + 0.01f;
     lv_obj_set_style_bg_color(cpRange[i], lv_color_hex(sel ? th.accent : th.btn), 0);
     lv_obj_set_style_text_color(cpRange[i], lv_color_hex(sel ? th.onText : th.text), 0);
@@ -823,12 +826,14 @@ void openChartPicker(size_t i) {
     }
   }
 
-  for (int k = 0; k < 5; k++) {
+  cpRanges = Store::history() ? 6 : 5;
+  int rw = cpRanges == 6 ? 52 : 62, rs = cpRanges == 6 ? 56 : 68;
+  for (int k = 0; k < cpRanges; k++) {
     cpRange[k] = popupBtn(box, CP_LABELS[k], false, cpRangeCb);
     lv_obj_remove_event_cb(cpRange[k], cpRangeCb);
     lv_obj_add_event_cb(cpRange[k], cpRangeCb, LV_EVENT_CLICKED, (void *)(intptr_t)k);
-    lv_obj_set_size(cpRange[k], 62, 50);
-    lv_obj_align(cpRange[k], LV_ALIGN_BOTTOM_LEFT, k * 68, 0);
+    lv_obj_set_size(cpRange[k], rw, 50);
+    lv_obj_align(cpRange[k], LV_ALIGN_BOTTOM_LEFT, k * rs, 0);
   }
   lv_obj_t *done = popupBtn(box, "Fertig", true, popupCloseCb);
   lv_obj_set_size(done, 80, 50);

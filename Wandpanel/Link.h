@@ -1,5 +1,6 @@
 #pragma once
 #include <Arduino.h>
+#include <ArduinoJson.h>
 
 // WebSocket-Verbindung (Port 81) zum ioBroker-Adapter und zur Web-Oberfläche
 //
@@ -16,6 +17,15 @@
 //   {"t":"set","id":..,"val":..}         Bedienung am Panel -> ioBroker setzen
 //   {"t":"ids","rev":..,"ids":[..],"titles":[..]}   Layout geändert, neue ID-Liste
 //   {"t":"page","page":n}
+// Speicher im Adapter (Store.h, ab 0.19.0), info trägt dazu "store":1, "fresh":bool (noch kein eigenes Layout), "fw":Dateiname
+// Panel -> Adapter:
+//   {"t":"histq","req","id","h":Stunden,"n":Punkte}   {"t":"slideq","w","h","shuffle"}   {"t":"bak"}
+//   {"t":"bakrestore","id"}   {"t":"ev","list":[{"t":ms,"m":Text}]}   {"t":"fwq"}   {"t":"fwcheck"}
+//   {"t":"iobq","to":n,"req","cmd",..}   Anfrage aus der Web-Oberfläche; Antwort {"t":"iobr","to":n,..} wie objr
+// Adapter -> Panel:
+//   {"t":"store","hist","bak","last":ms,"slides":n,"fw":{"version","size","notes"}|null,"fwOk"}
+//   {"t":"hist","req","id","v":[..]}   {"t":"slide","none"|"error"} (das Bild selbst kommt per POST /api/slide)
+//   {"t":"bakoffer","id","name","ts","same"}   {"t":"progress","text","pct"}   {"t":"fwerr","msg"}
 // Client -> Panel:
 //   {"t":"hello","role":"adapter"|"ui","key":..}   key = API-Schlüssel bzw. UI-Token
 //   {"t":"val","id":..,"val":..} / {"t":"vals","v":{..}}   Werte aus ioBroker
@@ -31,6 +41,7 @@ namespace Link {
   void sendIds();                 // nach Layout-Änderung
   void sendValue(const String &id, const String &val);   // an Web-UIs
   bool adapterConnected();
+  bool toAdapter(JsonDocument &d);      // an den (ersten) verbundenen Adapter
   uint8_t clientCount();
   uint32_t lastAdapterMsg();      // millis() der letzten Nachricht vom Adapter
   String uiToken();

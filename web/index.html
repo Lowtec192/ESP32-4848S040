@@ -155,7 +155,7 @@
             <p class="small" id="pxInfo"></p>
             <div class="btncol">
               <button id="pxNext" class="small">Neues Bild</button>
-              <button id="pxSave" class="small ghost needsd">Auf SD-Karte speichern</button>
+              <button id="pxSave" class="small ghost">In die Diashow</button>
             </div>
             <p class="muted small">Das Panel lädt das Bild selbst (braucht Internet) und merkt sich das letzte, auch über einen Neustart. Es ersetzt das eigene Bild, solange es an ist. Gespeicherte Bilder landen im Diashow-Ordner der Karte und laufen damit auch im Bildschirmschoner „Diashow“ mit. Einstellungen hier wirken sofort.</p>
           </div>
@@ -174,7 +174,7 @@
           </div>
           <div class="card">
           <h3>Bildschirmschoner</h3>
-          <label>Art<select id="svMode"><option value="dim">nur abdunkeln</option><option value="clock">Uhr anzeigen</option><option value="slides">Diashow (SD-Karte)</option><option value="matrix">Matrix-Regen</option><option value="mxclock">Uhr aus Matrix-Zeichen</option></select></label>
+          <label>Art<select id="svMode"><option value="dim">nur abdunkeln</option><option value="clock">Uhr anzeigen</option><option value="slides">Diashow</option><option value="matrix">Matrix-Regen</option><option value="mxclock">Uhr aus Matrix-Zeichen</option></select></label>
           <div id="svMatrix">
             <label>Regen<select id="svMxAll"><option value="0">nur auf diesem Panel</option><option value="1">auf allen Geräten</option></select></label>
             <p class="muted small" id="svMxHint">Tempo, Dichte, Farbe und Text wie unter Übersicht → Matrix-Regen. Läuft, bis jemand das Panel berührt; „auf allen Geräten“ stoppt dann auch die anderen.</p>
@@ -182,8 +182,11 @@
           <div id="svSlides">
             <div class="row2"><label>Wechsel alle<select id="svInterval"><option value="10">10 s</option><option value="20">20 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="300">5 min</option><option value="900">15 min</option><option value="3600">1 h</option></select></label>
             <label>Uhr<select id="svOverlay"><option value="clock">an</option><option value="none">aus</option></select></label></div>
+            <label class="needsd">Bilder von<select id="svSource"><option value="auto">SD-Karte, sonst ioBroker</option><option value="sd">nur SD-Karte</option><option value="iobroker">nur ioBroker</option></select></label>
             <label class="chk"><input type="checkbox" id="svShuffle"> zufällige Reihenfolge</label>
-            <p class="muted small">JPEG-Bilder im Ordner <code>/wandpanel/diashow</code> der SD-Karte – am einfachsten im Reiter <a data-goto="slides">Dateien</a> hochladen. Ohne Karte oder Bilder zeigt das Panel die Uhr.</p>
+            <p class="muted small" id="svIobInfo"></p>
+            <p class="muted small needsd">SD-Karte: JPEG-Bilder im Ordner <code>/wandpanel/diashow</code> – am einfachsten im Reiter <a data-goto="slides">Dateien</a> hochladen.</p>
+            <p class="muted small">ioBroker (Adapter ab 0.5.0): JPEG oder PNG in den Einstellungen der Adapter-Instanz unter „Diashow“ ablegen; alle Panels nutzen dieselben Bilder, jedes in seiner Größe. Ohne Bilder zeigt das Panel die Uhr.</p>
           </div>
           <label id="svBrightBox">Helligkeit Schoner <span id="vSvBright"></span><input type="range" id="svBright" min="0" max="100" step="5"></label>
           <div id="svOpts">
@@ -215,6 +218,8 @@
         <div id="scanRes" class="scanres"></div>
         <label>Passwort<input id="s_wifiPass" type="password" placeholder="unverändert"></label>
         <label>Hostname<input id="s_hostname"></label>
+        <label class="chk"><input type="checkbox" id="s_wifiFile"> Zugang zusätzlich als <code>wifi.txt</code> im internen Speicher ablegen</label>
+        <p class="muted small">Damit kommt das Panel auch nach dem Neuaufspielen der factory-Datei von selbst wieder ins WLAN (solange der Flash dabei nicht gelöscht wird). Das Passwort steht dort im Klartext – am besten auch ein Web-Passwort setzen.</p>
       </div>
       <div class="card">
         <h3>Anzeige</h3>
@@ -349,7 +354,7 @@
         <div class="bar big hidden" id="otaBar"><i></i></div>
         <p id="otaMsg" class="small"></p>
         <div class="btnrow"><button id="otaCheck" class="ghost">Jetzt prüfen</button><button id="otaInstall" class="hidden">Installieren</button></div>
-        <p class="muted small">Das Panel prüft einmal täglich auf eine neue Version. Die Datei wird verschlüsselt von GitHub geladen und vor der Installation anhand der Prüfsumme kontrolliert.</p>
+        <p class="muted small">Das Panel prüft einmal täglich auf eine neue Version. Ist der ioBroker-Adapter ab 0.5.0 verbunden, sucht und lädt er sie für das Panel. Die Datei wird verschlüsselt von GitHub geladen und vor der Installation anhand der Prüfsumme kontrolliert.</p>
       </div>
       <div class="card">
         <h3>Firmware-Update von Datei</h3>
@@ -357,6 +362,14 @@
         <div class="row"><input type="file" id="fwFile" accept=".bin"><button id="fwBtn">Hochladen</button></div>
         <div class="bar big hidden" id="fwBar"><i></i></div>
         <p id="fwMsg" class="small"></p>
+      </div>
+      <div class="card">
+        <h3>Speicher in ioBroker</h3>
+        <p id="iobInfo" class="small"></p>
+        <table class="list small" id="iobTbl"></table>
+        <div class="btnrow" style="margin-top:10px"><button id="iobNow" class="ghost">Jetzt sichern</button></div>
+        <p class="small" id="iobMsg"></p>
+        <p class="muted small">Der Adapter (ab 0.5.0) sichert das Panel nach jeder Änderung, zeichnet die Werte der Diagramme auf, liefert Bilder für die Diashow, hebt die Ereignisse auf und lädt neue Firmware. Passwörter sind in der Sicherung nur enthalten, wenn am Panel ein API-Schlüssel oder ein Web-Passwort gesetzt ist. Ein neues Panel bietet an, eine vorhandene Sicherung zu übernehmen.</p>
       </div>
       <div class="card needsd">
         <h3>SD-Karte und Sicherung</h3>
@@ -384,7 +397,7 @@
       <div class="card">
         <h3>Ereignisse <button id="evRefresh" class="small ghost" style="float:right">Aktualisieren</button></h3>
         <div id="evList" class="evlist"></div>
-        <p class="muted small">Die letzten 150 Einträge. Mit SD-Karte vollständig unter <a data-goto="log">/wandpanel/protokoll</a>.</p>
+        <p class="muted small">Die letzten 150 Einträge. Vollständig in den Einstellungen der Adapter-Instanz unter „Protokoll“<span class="needsd"> und auf der SD-Karte unter <a data-goto="log">/wandpanel/protokoll</a></span>.</p>
       </div>
       <div class="card">
         <h3>Gerät</h3>
@@ -405,6 +418,7 @@
           <tr><td><code>POST /api/relay</code></td><td><code>{"relay":1,"on":true}</code></td></tr>
           <tr><td><code>GET /api/screen.bmp</code></td><td>Bildschirmfoto</td></tr>
           <tr><td><code>GET /api/files?fs=sd&amp;path=/</code></td><td>Dateiliste (<code>fs=sd</code> oder <code>int</code>), <code>/api/files/get</code>, <code>/api/files/upload</code>, <code>/api/files/op</code></td></tr>
+          <tr><td><code>GET /api/backup/manifest</code></td><td>Einstellungen und Dateiliste für die Sicherung im ioBroker-Adapter; Passwörter nur mit API-Schlüssel oder Anmeldung</td></tr>
           <tr><td><code>GET|POST /api/backup</code></td><td>Sicherungen: Liste / <code>{"action":"create"}</code>, <code>restore</code>, <code>delete</code></td></tr>
           <tr><td><code>GET|POST /api/update/sd</code></td><td>Firmware-Dateien auf der Karte / <code>{"path":"/Wandpanel-x.y.z.bin"}</code></td></tr>
           <tr><td><code>GET /api/events</code></td><td>Ereignisprotokoll</td></tr>

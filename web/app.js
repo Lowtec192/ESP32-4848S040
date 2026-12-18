@@ -104,7 +104,6 @@ function boardApply(s) {
   const cell = (w, h) => `${Math.floor(SCR.W / w)} × ${Math.floor(SCR.H / h)} Zeichen`;
   [[16, 20, 'groß', ''], [12, 15, 'mittel', ', Vorgabe'], [10, 12, 'klein', '']].forEach(([w, h, n, x], i) => $('#s_mxSize').options[i].textContent = `${n} · ${w} × ${h} (${cell(w, h)}${x})`);
   if (noSd) {
-    $('#svMode option[value="slides"]').remove();
     F.fs = 'int'; $$('#fsSeg a').forEach(a => a.classList.toggle('active', a.dataset.fs === 'int'));
     if (S.tab === 'files') loadFiles();
   }
@@ -120,6 +119,8 @@ async function pollStatus() {
 function renderStatus() {
   const s = S.status; if (!s) return;
   boardApply(s);
+  if (S.tab === 'system' && IOB.on !== undefined && IOB.on !== !!s.store?.on) loadIob();
+  IOB.on = !!s.store?.on;
   $('#bName').textContent = (s.name || 'Wandpanel').toUpperCase();
   $('#bHost').textContent = s.hostname;
   document.title = s.name + ' – Wandpanel';
@@ -163,6 +164,7 @@ function renderOta(o) {
   const fmtDate = d => d ? new Date(d).toLocaleDateString('de-DE') : '';
   $('#updDot').classList.toggle('hidden', !o.available && !o.sdVersion);
   $('#otaTbl').innerHTML = [['Installiert', o.current], ['Neueste auf GitHub', o.latest ? `${esc(o.latest)} <span class="muted">${fmtDate(o.published)}</span>` : (o.checked ? '–' : 'noch nicht geprüft')],
+    ...(o.via === 'iobroker' && o.available ? [['Download', 'über den ioBroker-Adapter']] : []),
     ['Quelle', `<a href="https://github.com/${o.repo}/releases" target="_blank">${o.repo}</a>`]].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
   const inst = o.state === 'installing';
   $('#otaInstall').classList.toggle('hidden', !o.available || inst);
@@ -279,16 +281,28 @@ async function wsConnect() {
     ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', role: 'ui', key: t.token }));
     ws.onmessage = e => {
       let m; try { m = JSON.parse(e.data); } catch (x) { return; }
-      if (m.t === 'info') { S.wsOk = true; }
+      if (m.t === 'info') { S.wsOk = true; if (S.tab === 'system') loadIob(); }
       else if (m.t === 'vals') { S.values = m.v || {}; renderValues(); renderPreview(); }
       else if (m.t === 'val') { S.values[m.id] = m.val; renderValues(); renderPreview(); }
       else if (m.t === 'objr') pickerResult(m);
+      else if (m.t === 'iobr') { const w = IOB.wait[m.req]; delete IOB.wait[m.req]; if (w) m.error ? w.no(new Error(m.error)) : w.ok(m); }
       else if (m.t === 'page' && S.status) { S.status.page = m.page; renderStatus(); }
     };
     ws.onclose = () => { S.wsOk = false; setTimeout(wsConnect, 3000); };
   } catch (e) { setTimeout(wsConnect, 5000); }
 }
 function wsSend(o) { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(o)); }
+// Anfrage an den ioBroker-Adapter (Sicherungen usw.), das Panel reicht sie durch
+const IOB = { req: 0, wait: {} };
+function iob(cmd, extra, timeout = 60000) {
+  return new Promise((ok, no) => {
+    if (!S.ws || S.ws.readyState !== 1) return no(new Error('Keine Verbindung zum Panel (WebSocket).'));
+    const req = ++IOB.req;
+    IOB.wait[req] = { ok, no };
+    wsSend({ t: 'iobq', req, cmd, ...extra });
+    setTimeout(() => { if (IOB.wait[req]) { delete IOB.wait[req]; no(new Error('ioBroker antwortet nicht')); } }, timeout);
+  });
+}
 
 // ---------------- Übersicht ----------------
 function layoutIds() {
@@ -361,7 +375,7 @@ function renderDesigner() {
   pxFill();
   $('#svMode').value = sv.mode || 'dim';
   $('#svState').value = sv.state || ''; $('#svLabel').value = sv.label || ''; $('#svUnit').value = sv.unit || ''; $('#svDec').value = sv.decimals ?? '';
-  $('#svInterval').value = String(sv.interval || 20); $('#svOverlay').value = sv.overlay || 'clock'; $('#svShuffle').checked = !!sv.shuffle;
+  $('#svInterval').value = String(sv.interval || 20); $('#svOverlay').value = sv.overlay || 'clock'; $('#svShuffle').checked = !!sv.shuffle; $('#svSource').value = sv.source || 'auto';
   $('#svMxAll').value = sv.mxAll ? '1' : '0';
   $('#svBright').value = sv.bright || 0; $('#vSvBright').textContent = sv.bright ? sv.bright + ' %' : 'wie gedimmt';
   saverVis();
@@ -395,6 +409,8 @@ $('#bgDark').oninput = e => { $('#vDark').textContent = e.target.value + ' %'; }
 function saverVis() {
   const sv = saver(), m = sv.mode || 'dim';
   $('#svSlides').classList.toggle('hidden', m !== 'slides');
+  const st = S.status?.store || {};
+  $('#svIobInfo').innerHTML = st.on ? `<span class="ok">ioBroker verbunden</span> – ${st.slides ? st.slides + (st.slides === 1 ? ' Bild' : ' Bilder') : 'noch keine Bilder'} für die Diashow` : 'Kein ioBroker-Adapter ab 0.5.0 verbunden.';
   const mx = m === 'matrix' || m === 'mxclock';
   $('#svMatrix').classList.toggle('hidden', !mx);
   $('#svBrightBox').classList.toggle('hidden', m !== 'slides' && !mx);
@@ -407,6 +423,7 @@ $('#svMode').onchange = e => { saver().mode = e.target.value; saverVis(); setDir
 $('#svInterval').onchange = e => { saver().interval = +e.target.value; setDirty(); };
 $('#svOverlay').onchange = e => { if (e.target.value === 'none') saver().overlay = 'none'; else delete saver().overlay; saverVis(); setDirty(); };
 $('#svMxAll').onchange = e => { if (e.target.value === '1') saver().mxAll = true; else delete saver().mxAll; setDirty(); };
+$('#svSource').onchange = e => { if (e.target.value === 'auto') delete saver().source; else saver().source = e.target.value; setDirty(); };
 $('#svShuffle').onchange = e => { if (e.target.checked) saver().shuffle = true; else delete saver().shuffle; setDirty(); };
 $('#svBright').oninput = e => { const v = +e.target.value; if (v) saver().bright = v; else delete saver().bright; $('#vSvBright').textContent = v ? v + ' %' : 'wie gedimmt'; setDirty(); };
 [['#svState', 'state'], ['#svLabel', 'label'], ['#svUnit', 'unit']].forEach(([id, k]) => $(id).oninput = e => { if (e.target.value) saver()[k] = e.target.value; else delete saver()[k]; setDirty(); });
@@ -740,11 +757,11 @@ function renderProps() {
     case 'color': h += field('state', 'Farbe (#RRGGBB, optional)', { ph: 'ID, z. B. …color' }) + field('ct', 'Farbtemperatur (optional)', { ph: 'ID, z. B. …colortemp' }) +
       `<div class="row2">${field('ctMin', 'min. K', { num: 1, ph: '2000' })}${field('ctMax', 'max. K', { num: 1, ph: '6500' })}</div>` +
       field('ctMired', 'Farbtemperatur in Mired statt Kelvin', { type: 'check' }); break;
-    case 'chart': h += chartLinesHtml(t, ID) + field('hours', 'Zeitraum', { options: { 1: '1 Stunde', 3: '3 Stunden', 6: '6 Stunden', 12: '12 Stunden', 24: '24 Stunden', 168: '7 Tage (SD-Karte empfohlen)', 720: '30 Tage (SD-Karte empfohlen)' } }) +
+    case 'chart': h += chartLinesHtml(t, ID) + field('hours', 'Zeitraum', { options: { 1: '1 Stunde', 3: '3 Stunden', 6: '6 Stunden', 12: '12 Stunden', 24: '24 Stunden', 168: '7 Tage (ioBroker-Adapter oder SD-Karte)', 720: '30 Tage (ioBroker-Adapter oder SD-Karte)', 8760: '1 Jahr (ioBroker-Adapter)' } }) +
       `<div class="row2">${field('decimals', 'Nachkomma', { num: 1, ph: '1' })}<span></span></div>
        <div class="row2">${field('min', chartRight(t) ? 'Linke Skala min' : 'Achse min', { num: 1, ph: 'auto' })}${field('max', chartRight(t) ? 'Linke Skala max' : 'Achse max', { num: 1, ph: 'auto' })}</div>` +
       (chartRight(t) ? `<div class="row2">${field('min2', 'Rechte Skala min', { num: 1, ph: 'auto' })}${field('max2', 'Rechte Skala max', { num: 1, ph: 'auto' })}</div>` : '') +
-      `<div class="hint">Das Panel zeichnet die Werte selbst auf. Mit SD-Karte zusätzlich alle 5 Minuten über 30 Tage, auch über Neustarts hinweg. Am Panel öffnet Antippen ein großes Diagramm; zwei Finger auseinander/zusammen ändern den Zeitraum.</div>`; break;
+      `<div class="hint">Das Panel zeichnet die Werte selbst auf. Der ioBroker-Adapter (ab 0.5.0) speichert sie zusätzlich alle 5 Minuten, ein Jahr und länger; mit SD-Karte sind es 30 Tage. Am Panel öffnet Antippen ein großes Diagramm; zwei Finger auseinander/zusammen ändern den Zeitraum.</div>`; break;
     case 'thermostat': h += field('state', 'Ist-Temperatur', { ph: ID }) + field('target', 'Soll-Temperatur', { ph: ID }) +
       `<div class="row2">${field('step', 'Schritt', { num: 1, ph: '0.5' })}${field('decimals', 'Nachkomma', { num: 1, ph: '1' })}</div>
        <div class="row2">${field('min', 'Minimum', { num: 1, ph: '5' })}${field('max', 'Maximum', { num: 1, ph: '30' })}</div>` + field('unit', 'Einheit', { ph: '°C' }) +
@@ -1044,8 +1061,10 @@ async function pxPoll() {
   else if (!st.online) parts.push('<span class="err">kein WLAN</span>');
   if (st.id === undefined && !st.busy && !st.error) parts.push('<span class="muted">noch kein Bild</span>');
   $('#pxInfo').innerHTML = parts.join(' · ');
-  $('#pxSave').disabled = st.id === undefined || !st.sd;
-  $('#pxSave').title = st.sd ? '' : 'keine SD-Karte erkannt';
+  const toIob = !st.sd && S.status?.store?.on;
+  $('#pxSave').disabled = st.id === undefined || !(st.sd || toIob);
+  $('#pxSave').title = st.sd ? 'speichert auf der SD-Karte' : toIob ? 'speichert in ioBroker' : 'weder SD-Karte noch ioBroker-Adapter ab 0.5.0';
+  $('#pxSave').dataset.iob = toIob ? (st.id ?? '') : '';
   const key = st.id === undefined ? null : `${st.id}/${st.loaded}/${S.settings.pxDark}/${S.settings.pxBlur}/${S.settings.pxGray}`;
   if (key && key !== pxShown && !st.busy) {
     try {
@@ -1075,6 +1094,12 @@ $('#pxNext').onclick = async () => {
   catch (e) { alert(e.message); }
 };
 $('#pxSave').onclick = async () => {
+  const id = $('#pxSave').dataset.iob;
+  if (id) {
+    try { const r = await iob('picsave', { id }); $('#pxInfo').innerHTML = '<span class="ok">' + esc(r.msg) + '</span>'; setTimeout(pxPoll, 4000); }
+    catch (e) { alert('Speichern fehlgeschlagen: ' + e.message); }
+    return;
+  }
   try { const r = await api('/api/picsum', { json: { save: true } }); $('#pxInfo').innerHTML = '<span class="ok">gespeichert: ' + esc(r.file) + '</span>'; setTimeout(pxPoll, 4000); }
   catch (e) { alert('Speichern fehlgeschlagen: ' + e.message); }
 };
@@ -1259,7 +1284,7 @@ $('#mxStop').onclick = () => mxCmd('stop', 'all');
 setInterval(mxPoll, 3000);
 
 // ---------------- Einstellungen ----------------
-const SET_FIELDS = ['name', 'hostname', 'ssid', 'ntp', 'tz', 'webUser', 'brightness', 'dimBrightness', 'dimAfter', 'offAfter', 'homeAfter', 'rotation', 'decimalComma', 'pclkMHz', 'bounceLines', 'relays', 'relayInvert', 'buzzerPin', 'buzzerPassive', 'clickSound', 'blFreq', 'blMin', 'blMax', 'blFade', 'palmAction', 'palmPage', 'palmActions', 'palmPoints', 'palmSize', 'mxEnabled', 'mxBroadcast', 'mxNet', 'mxGroup', 'mxSize'];
+const SET_FIELDS = ['name', 'hostname', 'ssid', 'ntp', 'tz', 'webUser', 'brightness', 'dimBrightness', 'dimAfter', 'offAfter', 'homeAfter', 'rotation', 'decimalComma', 'pclkMHz', 'bounceLines', 'relays', 'relayInvert', 'buzzerPin', 'buzzerPassive', 'clickSound', 'blFreq', 'blMin', 'blMax', 'blFade', 'palmAction', 'palmPage', 'palmActions', 'palmPoints', 'palmSize', 'mxEnabled', 'mxBroadcast', 'mxNet', 'mxGroup', 'mxSize', 'wifiFile'];
 async function loadSettings() {
   try {
     const s = S.settings = await api('/api/settings');
@@ -1446,7 +1471,7 @@ $('#otaCheck').onclick = async () => {
   catch (e) { $('#otaMsg').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; }
 };
 $('#otaInstall').onclick = async () => {
-  if (!confirm('Version ' + S.status.ota.latest + ' aus GitHub installieren? Das Panel startet danach neu.')) return;
+  if (!confirm('Version ' + S.status.ota.latest + ' installieren? Das Panel startet danach neu.')) return;
   try {
     await api('/api/update/github', { json: { action: 'install' } });
     $('#otaMsg').textContent = 'Download läuft – das Panel zeigt den Fortschritt und startet danach neu …';
@@ -1607,8 +1632,37 @@ drop.addEventListener('drop', e => uploadFiles([...e.dataTransfer.files]));
 
 // ---------------- System: SD-Karte, Sicherung, Update von SD, Ereignisse ----------------
 async function loadSystemExtras() {
-  loadBackups(); loadSdUpdates(); loadEvents();
+  loadIob(); loadBackups(); loadSdUpdates(); loadEvents();
 }
+async function loadIob() {
+  const on = S.status?.store?.on, info = $('#iobInfo'), tbl = $('#iobTbl');
+  $('#iobNow').disabled = !on;
+  if (!on) { info.innerHTML = '<span class="err">Kein ioBroker-Adapter ab 0.5.0 verbunden.</span>'; tbl.innerHTML = ''; return; }
+  try {
+    const r = await iob('backups', {}, 10000);
+    if (!r.ok) { info.innerHTML = '<span class="err">Die Datenbank des Adapters ist nicht verfügbar – siehe ioBroker-Log.</span>'; tbl.innerHTML = ''; $('#iobNow').disabled = true; return; }
+    info.innerHTML = `<span class="ok">Verbunden mit ${esc(r.instance)}</span> – ${r.auto ? 'automatische Sicherung an' : 'automatische Sicherung ist im Adapter aus'}, ${r.slides} ${r.slides === 1 ? 'Bild' : 'Bilder'} für die Diashow`;
+    const fmtT = t => new Date(t).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
+    tbl.innerHTML = r.list.map((x, i) => `<tr><td><b>${fmtT(x.ts)}</b>${x.kind === 'manual' ? ' <span class="muted">von Hand</span>' : ''}<div class="muted" style="word-break:normal;overflow-wrap:break-word">${[x.same ? '' : `anderes Panel: ${esc(x.name || x.serial)}`, 'Firmware ' + esc(x.version), x.files + ' Dateien', fsize(x.size), x.secrets ? 'mit Passwörtern' : 'ohne Passwörter'].filter(Boolean).join(' · ')}</div></td>
+      <td class="fact"><button class="small ghost" data-iob="${i}">Zurückspielen</button></td></tr>`).join('') || '<tr><td class="muted">Noch keine Sicherung.</td></tr>';
+    $$('#iobTbl [data-iob]').forEach(b => b.onclick = async () => {
+      const x = r.list[+b.dataset.iob];
+      if (!confirm(`Sicherung ${x.same ? '' : `von „${x.name}“ `}vom ${fmtT(x.ts)} zurückspielen? Seiten, Bilder und Einstellungen werden ersetzt, WLAN${x.same ? '' : ', Name und Hostname'} bleiben. Das Panel startet danach neu.`)) return;
+      try {
+        await iob('restore', { id: x.id });
+        $('#iobMsg').textContent = 'Wird zurückgespielt – das Panel zeigt den Fortschritt und startet danach neu …';
+        const up = S.status.uptime, t0 = Date.now();
+        const iv = setInterval(() => { if (S.status.uptime < up) { clearInterval(iv); location.reload(); } else if (Date.now() - t0 > 120000) { clearInterval(iv); $('#iobMsg').innerHTML = '<span class="err">Keine Rückmeldung – siehe Anzeige am Panel und ioBroker-Log</span>'; } }, 1000);
+      } catch (e) { $('#iobMsg').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; }
+    });
+  } catch (e) { info.innerHTML = '<span class="err">' + esc(e.message) + '</span>'; }
+}
+$('#iobNow').onclick = async () => {
+  $('#iobNow').disabled = true; $('#iobMsg').textContent = 'sichere …';
+  try { const r = await iob('backup'); $('#iobMsg').innerHTML = '<span class="ok">' + esc(r.msg) + '</span>'; }
+  catch (e) { $('#iobMsg').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; }
+  loadIob();
+};
 async function loadBackups() {
   try {
     const b = await api('/api/backup'), sd = S.status?.sd;

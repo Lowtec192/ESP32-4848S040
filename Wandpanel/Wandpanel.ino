@@ -18,6 +18,8 @@
 #include "Ota.h"
 #include "Sd.h"
 #include "Backup.h"
+#include "Store.h"
+#include "Slides.h"
 #include "Matrix.h"
 #include <WiFi.h>
 
@@ -104,7 +106,7 @@ void setup() {
   Gui::onPage([](int p) { Link::sendPage(p); });
   Gui::onPalm([]() { Link::sendPalm(); });
 
-  // WLAN-Zugang aus /wifi.txt auf der SD-Karte
+  // WLAN-Zugang aus /wifi.txt auf der SD-Karte oder im internen Speicher
   Backup::applyWifiTxt();
   Values::onChange([](const String &id, const String &val) { Link::sendValue(id, val); });
 
@@ -123,6 +125,8 @@ void loop() {
   Net::loop();
   Web::loop();
   Link::loop();
+  Store::loop();
+  Slides::loop();
   Ota::loop();
   Sd::loop();
   Backup::loop();

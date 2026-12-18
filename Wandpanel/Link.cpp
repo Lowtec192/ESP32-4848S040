@@ -7,6 +7,7 @@
 #include "Gui.h"
 #include "Board.h"
 #include "Ota.h"
+#include "Store.h"
 #include <WebSocketsServer.h>
 #include <ArduinoJson.h>
 
@@ -70,6 +71,9 @@ static void sendInfo(uint8_t num) {
   d["h"] = SCREEN_H;
   d["name"] = settings.name;
   d["serial"] = chipSuffix();
+  d["store"] = Store::PROTO;
+  d["fw"] = FW_FILE;
+  d["fresh"] = !Layout::customized();
   d["rev"] = Layout::revision();
   d["page"] = Gui::page();
   d["pages"] = Gui::pageCount();
@@ -100,10 +104,12 @@ static void applyValue(const String &id, const String &val) {
 
 static void handle(uint8_t num, const char *payload, size_t len) {
   // Antwort des Adapters auf eine Datenpunkt-Suche: ungeparst an das Web-UI weiterreichen.
-  // Der Adapter schreibt "t" und "to" immer zuerst: {"t":"objr","to":3,...}
-  static const char OBJR[] = "{\"t\":\"objr\",\"to\":";
-  if (roles[num] == R_ADAPTER && len > sizeof(OBJR) && !strncmp(payload, OBJR, sizeof(OBJR) - 1)) {
-    int to = atoi(payload + sizeof(OBJR) - 1);
+  // Der Adapter schreibt "t" und "to" immer zuerst: {"t":"objr","to":3,...}, ebenso "iobr" (Sicherungen usw.)
+  static const char *const PASS[] = {"{\"t\":\"objr\",\"to\":", "{\"t\":\"iobr\",\"to\":"};
+  for (const char *pre : PASS) {
+    size_t pl = strlen(pre);
+    if (roles[num] != R_ADAPTER || len <= pl || strncmp(payload, pre, pl)) continue;
+    int to = atoi(payload + pl);
     if (to >= 0 && to < MAXC && roles[to] == R_UI) ws.sendTXT(to, payload, len);
     lastMsg = millis();
     return;
@@ -129,7 +135,10 @@ static void handle(uint8_t num, const char *payload, size_t len) {
     return;
   }
   if (roles[num] == R_NONE) return;
-  if (roles[num] == R_ADAPTER) lastMsg = millis();
+  if (roles[num] == R_ADAPTER) {
+    lastMsg = millis();
+    if (Store::message(t, d)) return;
+  }
 
   if (!strcmp(t, "val")) {
     applyValue(d["id"] | "", d["val"].is<const char *>() ? String(d["val"].as<const char *>()) : d["val"].as<String>());
@@ -157,16 +166,12 @@ static void handle(uint8_t num, const char *payload, size_t len) {
     settings.save();
     Board::panelResync();
     Gui::wake();
-  } else if (!strcmp(t, "objq") && roles[num] == R_UI) {   // Datenpunkt-Suche aus dem Designer
+  } else if ((!strcmp(t, "objq") || !strcmp(t, "iobq")) && roles[num] == R_UI) {   // Datenpunkt-Suche, Sicherungen
+    bool obj = !strcmp(t, "objq");
     d["to"] = num;
-    String out;
-    serializeJson(d, out);
-    bool sent = false;
-    for (uint8_t i = 0; i < MAXC && !sent; i++)
-      if (roles[i] == R_ADAPTER) sent = ws.sendTXT(i, out);
-    if (!sent) {
+    if (!toAdapter(d)) {
       JsonDocument r;
-      r["t"] = "objr";
+      r["t"] = obj ? "objr" : "iobr";
       r["req"] = d["req"];
       r["error"] = "Kein ioBroker-Adapter verbunden";
       sendJson(num, r);
@@ -187,6 +192,7 @@ static void onEvent(uint8_t num, WStype_t type, uint8_t *payload, size_t len) {
       if (roles[num] != R_NONE) Serial.printf("[ws] #%u getrennt\n", num);
       if (roles[num] == R_ADAPTER) Events::add("ioBroker-Adapter getrennt");
       roles[num] = R_NONE;
+      if (!adapterConnected()) Store::disconnected();
       break;
     case WStype_TEXT:
       handle(num, (const char *)payload, len);
@@ -221,6 +227,14 @@ void loop() {
   lastStatus = s;
   for (uint8_t i = 0; i < MAXC; i++)
     if (roles[i] == R_ADAPTER) ws.sendTXT(i, s);
+}
+
+bool toAdapter(JsonDocument &d) {
+  String s;
+  serializeJson(d, s);
+  for (uint8_t i = 0; i < MAXC; i++)
+    if (roles[i] == R_ADAPTER && ws.sendTXT(i, s)) return true;
+  return false;
 }
 
 void sendSet(const String &id, const String &val) {

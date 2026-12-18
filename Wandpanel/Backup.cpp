@@ -3,6 +3,8 @@
 #include "Sd.h"
 #include "Settings.h"
 #include "Board.h"
+#include "Store.h"
+#include "Layout.h"
 #include <SD.h>
 #include <FFat.h>
 #include <time.h>
@@ -193,9 +195,91 @@ bool restore(const String &name, const Options &o, String &err) {
 
 void scheduleAuto() { autoAt = millis() + 8000; }
 
+// ---------------- Verzeichnis für den ioBroker-Adapter ----------------
+static void listTree(const String &dir, JsonArray a, int depth) {
+  File d = FFat.open(dir);
+  if (!d || !d.isDirectory()) return;
+  std::vector<String> sub;
+  for (File f = d.openNextFile(); f; f = d.openNextFile()) {
+    String n = f.name();
+    n = n.substring(n.lastIndexOf('/') + 1);
+    String p = (dir == "/" ? String("") : dir) + "/" + n;
+    if (f.isDirectory()) { sub.push_back(p); continue; }
+    // picsum-Bild wechselt laufend und kommt aus dem Netz, WLAN-Zugang gehört nicht in die Sicherung
+    if (n.endsWith(".tmp") || p == "/picsum.jpg" || p == "/picsum.json" || isWifiFile(p)) continue;
+    JsonObject o = a.add<JsonObject>();
+    o["path"] = p;
+    o["size"] = f.size();
+    time_t t = f.getLastWrite();
+    o["t"] = t > 1700000000 ? (long long)t : 0LL;
+  }
+  d.close();
+  if (depth < 4)
+    for (auto &s : sub) listTree(s, a, depth + 1);
+}
+
+void manifest(JsonObject o, bool withSecrets) {
+  o["ok"] = true;
+  o["board"] = BOARD_ID;
+  o["serial"] = chipSuffix();
+  o["name"] = settings.name;
+  o["version"] = FW_VERSION;
+  o["colsMax"] = GRID_COLS_MAX;
+  o["secrets"] = withSecrets;
+  JsonObject s = o["settings"].to<JsonObject>();
+  settings.toJson(s, withSecrets);
+  s.remove("wifiPass");
+  listTree("/", o["files"].to<JsonArray>(), 0);
+}
+
+// ---------------- wifi.txt im internen Speicher ----------------
+bool isWifiFile(const String &path) {
+  String n = path.substring(path.lastIndexOf('/') + 1);
+  while (n.endsWith(".") || n.endsWith(" ")) n.remove(n.length() - 1);   // ignoriert FAT beim Öffnen
+  return n.equalsIgnoreCase(WIFI_FILE + 1);
+}
+
+// eingeschaltet: Datei bei jeder Änderung des WLANs nachführen, ausgeschaltet: wieder löschen
+static void syncWifiFile() {
+  static uint32_t lastLook = 0;
+  static bool was = false;
+  static String written;
+  if (lastLook && millis() - lastLook < 3000) return;
+  bool first = !lastLook;
+  lastLook = stampNow();
+  if (!settings.wifiFile) {
+    if (was && !first) FFat.remove(WIFI_FILE);
+    was = false;
+    written = "";
+    return;
+  }
+  was = true;
+  if (!settings.ssid.length()) return;
+  String txt = "# WLAN-Zugang, wird übernommen, wenn die Einstellungen gelöscht wurden\nssid=" + settings.ssid + "\npasswort=" +
+               settings.wifiPass + "\nname=" + settings.name + "\n";
+  if (settings.hostname.length()) txt += "hostname=" + settings.hostname + "\n";
+  if (txt == written) return;
+  if (first) {   // nach dem Start: nur schreiben, wenn sich etwas unterscheidet
+    File f = FFat.open(WIFI_FILE);
+    if (f) {
+      String cur = f.readString();
+      f.close();
+      if (cur == txt) { written = txt; return; }
+    }
+  }
+  File f = FFat.open(WIFI_FILE, FILE_WRITE);
+  if (!f) return;
+  f.print(txt);
+  f.close();
+  written = txt;
+  Board::panelResync();
+}
+
 void loop() {
+  syncWifiFile();
   if (!autoAt || (int32_t)(millis() - autoAt) < 0) return;
   autoAt = 0;
+  Store::changed();
   if (!settings.autoBackup || !Sd::mounted()) return;
   String err;
   if (!create(AUTO_NAME, err)) Serial.printf("[sicherung] automatisch fehlgeschlagen: %s\n", err.c_str());
@@ -203,8 +287,10 @@ void loop() {
 
 // /wifi.txt:  ssid=…  passwort=…  (optional: name=…, hostname=…, behalten=ja)
 bool applyWifiTxt() {
-  if (!Sd::mounted() || !SD.exists("/wifi.txt")) return false;
-  File f = SD.open("/wifi.txt");
+  bool card = Sd::mounted() && SD.exists(WIFI_FILE);
+  if (!card && (settings.ssid.length() || !FFat.exists(WIFI_FILE))) return false;
+  fs::FS &fs = card ? (fs::FS &)SD : (fs::FS &)FFat;
+  File f = fs.open(WIFI_FILE);
   if (!f) return false;
   JsonDocument d;
   bool keep = false;
@@ -230,8 +316,14 @@ bool applyWifiTxt() {
     return false;
   }
   settings.fromJson(d.as<JsonObjectConst>());
+  if (!card) {
+    settings.wifiFile = keep = true;   // bleibt liegen und wird ab jetzt nachgeführt
+    settings.save();
+    Events::add("WLAN \"%s\" aus dem internen Speicher übernommen", settings.ssid.c_str());
+    return true;
+  }
   settings.save();
-  if (!keep) SD.remove("/wifi.txt");
+  if (!keep) SD.remove(WIFI_FILE);
   Events::add("WLAN \"%s\" aus wifi.txt übernommen%s", settings.ssid.c_str(), keep ? "" : ", Datei gelöscht");
   return true;
 }

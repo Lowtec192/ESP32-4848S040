@@ -8,6 +8,7 @@
 #include "Icons.h"
 #include "Sd.h"
 #include "History.h"
+#include "Store.h"
 #include <algorithm>
 #include <time.h>
 #include <map>
@@ -427,13 +428,14 @@ static Hist &histGet(const String &key) {
 
 // ---- Datenquelle für Kachel und Fenster ----
 // Bevorzugt die feinere Quelle: der RAM-Verlauf (96 Punkte über den eingestellten Zeitraum)
-// oder die 5-Minuten-Aufzeichnung auf der SD-Karte (30 Tage).
-static const float ZOOM_STEPS[] = {1, 3, 6, 12, 24, 72, 168, 720};
+// oder die 5-Minuten-Aufzeichnung auf der SD-Karte (30 Tage) bzw. im ioBroker-Adapter (ein Jahr und länger).
+static const float ZOOM_STEPS[] = {1, 3, 6, 12, 24, 72, 168, 720, 2160, 8760};
 
 float chartCfgHours(Tile &t) { return (float)(t.cfg["hours"] | 6); }
 float chartHours(Tile &t) { return t.zoomH > 0 ? t.zoomH : chartCfgHours(t); }
 
 float chartMaxHours(Tile &t) {
+  if (Store::history()) return 8760.0f;
   for (auto &l : t.lines)
     if (History::available(l.state)) return 720.0f;
   return chartCfgHours(t);
@@ -487,6 +489,7 @@ float chartZoomStep(Tile &t, float cur, int dir) {
 }
 
 String chartRangeText(float h) {
+  if (h >= 8760) return "1 Jahr";
   if (h >= 48) return String((int)lroundf(h / 24)) + " Tage";
   return String((int)lroundf(h)) + " h";
 }
@@ -497,7 +500,11 @@ bool chartSeries(Tile &t, size_t line, float hours, int n, std::vector<float> &o
   float cfgH = chartCfgHours(t);
   Hist &h = histGet(histKey(t, line));
   bool ramFine = hours <= cfgH + 0.01f && h.interval < History::SLOT_S;
-  if (!ramFine && History::series(t.lines[line].state, hours, n, out)) return true;
+  const String &state = t.lines[line].state;
+  if (hours > 721 && Store::series(state, hours, n, out)) return true;   // so weit reicht die Karte nicht
+  if (!ramFine && History::series(state, hours, n, out)) return true;
+  // auch solange der RAM-Verlauf nach einem Neustart noch Lücken hat
+  if ((!ramFine || (h.n < CHART_PTS && !Sd::mounted())) && Store::series(state, hours, n, out)) return true;
   // RAM-Verlauf: die letzten Punkte, die in den Zeitraum fallen
   out.clear();
   int k = hours >= cfgH ? h.n : min(h.n, (int)ceilf(hours * 3600 / max((uint32_t)1, h.interval)));
@@ -573,6 +580,12 @@ static void refreshChart(Tile &t) {
     if (t.zoomH > 0) l += (l.length() ? "  ·  " : "") + chartRangeText(t.zoomH);
     lv_label_set_text(t.label, l.c_str());
   }
+}
+
+void historyArrived(const String &state) {
+  for (auto &t : tiles)
+    if (t.type == T_CHART && (!state.length() || chartHasState(t, state))) refreshChart(t);
+  if (state.length()) chartPopupRefresh(state);
 }
 
 void chartTileZoom(size_t i, float hours) {

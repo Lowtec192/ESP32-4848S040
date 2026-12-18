@@ -13,7 +13,7 @@ Stand: **0.4.0 (Alpha)**, läuft auf dem Panel.
 
 Pins, Timings und Ausstattung stehen in `Wandpanel/Board4848S040.h` und `Wandpanel/BoardPandaTouch.h`. In der Arduino IDE wird das Panda Touch über `#define BOARD_PANDA_TOUCH` in `config.h` gewählt. Jede Firmware trägt eine Gerätekennung; ein Abbild für das falsche Gerät lehnt das Panel beim Update ab.
 
-Das Panda Touch hat keine Relais, keinen SD-Steckplatz und keinen Anschluss für einen Summer, Sicherung auf Karte und Diashow entfallen dort also. Drehen geht nur um 180°.
+Das Panda Touch hat keine Relais, keinen SD-Steckplatz und keinen Anschluss für einen Summer, Sicherung, Verläufe und Diashow laufen dort über den [ioBroker-Adapter](#speicher-in-iobroker). Drehen geht nur um 180°.
 
 Der passende ioBroker-Adapter liegt in [Lowtec192/ioBroker.esp32-4848s040](https://github.com/Lowtec192/ioBroker.esp32-4848s040). Fertige Firmware-Dateien gibt es unter [Releases](https://github.com/Lowtec192/ESP32-4848S040/releases).
 
@@ -29,10 +29,11 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/ioBroker.esp32-4848s040](https
 - **Schnellmenü** über die Kopfzeile (nach unten ziehen oder antippen): Helligkeit, Putzmodus (30 s Touch-Sperre), Bildschirm aus, Status (WLAN, IP, Adapter, Firmware), Hinweis auf neue Firmware mit Installieren-Knopf, bis zu 4 eigene Kacheln, WLAN-Wechsel mit Bildschirmtastatur
 - **SD-Karte** (FAT32/exFAT) mit **Dateibrowser** im Web-UI für Karte und internen Speicher: hochladen (auch per Drag & Drop), herunterladen, umbenennen, löschen, Ordner anlegen, Vorschau für Bilder und Textdateien
 - **Sicherung** auf der SD-Karte (automatisch nach Änderungen und von Hand), Zurückspielen mit Auswahl; ein neues Panel bietet beim ersten Start an, die Sicherung zu übernehmen (Klonen)
+- **Speicher in ioBroker** (Adapter ab 0.5.0): Sicherung, Verläufe bis über ein Jahr, Diashow, Ereignisprotokoll und Firmware-Updates ohne SD-Karte, siehe [unten](#speicher-in-iobroker)
 - **Update von der SD-Karte** ohne Internet, Hinweis im Schnellmenü
-- **wifi.txt** im Hauptordner der Karte richtet das WLAN ohne Einrichtungsmodus ein
-- **Diashow** als Bildschirmschoner (JPEG aus `/wandpanel/diashow`, optional mit Uhr und Wert), Bilder werden beim Hochladen im Browser auf 480×480 verkleinert
-- Verlaufsdiagramme bis 30 Tage mit bis zu 5 Linien je Kachel (Legende mit aktuellen Werten, optional eine eigene rechte Skala), mit SD-Karte zusätzlich fein (alle 5 Minuten, 30 Tage) und über Neustarts hinweg; Antippen öffnet ein großes Diagramm mit Zeitraum-Wahl, Min/Max/Ø und Wert je Punkt, zwei Finger auseinander/zusammen zoomen
+- **wifi.txt** im Hauptordner der Karte richtet das WLAN ohne Einrichtungsmodus ein; auf Wunsch liegt sie auch im internen Speicher und bringt das Panel nach dem Neuaufspielen der factory-Datei von selbst wieder ins WLAN
+- **Diashow** als Bildschirmschoner (JPEG aus `/wandpanel/diashow` auf der Karte oder Bilder aus ioBroker, optional mit Uhr und Wert)
+- Verlaufsdiagramme bis 30 Tage mit bis zu 5 Linien je Kachel (Legende mit aktuellen Werten, optional eine eigene rechte Skala), mit SD-Karte zusätzlich fein (alle 5 Minuten, 30 Tage) bzw. über den ioBroker-Adapter bis zu einem Jahr, auch über Neustarts hinweg; Antippen öffnet ein großes Diagramm mit Zeitraum-Wahl, Min/Max/Ø und Wert je Punkt, zwei Finger auseinander/zusammen zoomen
 - **Datenpunkt-Auswahl** im Designer: durchsucht den ioBroker-Objektbaum über den Adapter (ab Adapter 0.2.0)
 - **Patsch-Geste**: flache Hand aufs Display löst eine einstellbare Aktion aus und wird an ioBroker gemeldet; Touch-Test im Web-UI zeigt live, was der Touch-Chip meldet
 - **Matrix-Regen** („digitaler Regen“) über den ganzen Bildschirm in voller Farbe, mit halbbreiten Katakana wie im Film, Leuchten am Tropfenkopf und optionalem Text, der sich beim Durchregnen aufbaut; läuft synchron mit Bedienteil, Statusdisplays und ioBroker-Adapter (UDP, [docs/matrix-sync.md](docs/matrix-sync.md)). Start im Schnellmenü, in der Übersicht des Web-UI oder als Bildschirmschoner (nur hier oder auf allen Geräten); eine Berührung beendet ihn am Panel. Zeichengröße einstellbar (16 × 20, 12 × 15, 10 × 12). Bildschirmschoner **„Uhr aus Matrix-Zeichen“**: die Uhrzeit entsteht aus dem Zeichenfeld, der Regen fällt in der Ziffernform, Datum und Wert stehen klar darunter
@@ -41,7 +42,7 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/ioBroker.esp32-4848s040](https
 - Beleuchtung mit gleichmäßiger Kennlinie, weichem Überblenden und Abgleich des nutzbaren Bereichs (PWM-Frequenz, Unter-/Obergrenze) unter **Einstellungen → Anzeige**
 - Optionale PIN (bis 8 Ziffern) für WLAN-Wechsel und Update am Panel; ein neues WLAN wird erst getestet und bei Fehlschlag nach 20 s auf das alte zurückgestellt
 - Web-Oberfläche im USB-Gate-Design: Übersicht, Seiten-Designer mit Live-Vorschau, Einstellungen, System
-- **Zufälliges Hintergrundbild am Panel** von [picsum.photos](https://picsum.photos) (Designer → Hintergrundbild): das Panel lädt das Bild selbst, wechselt alle 15 min bis täglich oder nur auf Knopfdruck, Unschärfe, schwarz-weiß und Abdunkeln einstellbar; das letzte Bild bleibt über einen Neustart erhalten. Gefällt eins, speichert „Auf SD-Karte speichern“ es in den Diashow-Ordner
+- **Zufälliges Hintergrundbild am Panel** von [picsum.photos](https://picsum.photos) (Designer → Hintergrundbild): das Panel lädt das Bild selbst, wechselt alle 15 min bis täglich oder nur auf Knopfdruck, Unschärfe, schwarz-weiß und Abdunkeln einstellbar; das letzte Bild bleibt über einen Neustart erhalten. Gefällt eins, speichert „In die Diashow“ es auf der Karte oder in ioBroker
 - Optional zufälliges Hintergrundbild für die Web-Oberfläche von [picsum.photos](https://picsum.photos) (Einstellungen → Oberfläche): neues Bild bei jedem Aufruf, stündlich oder täglich, Unschärfe, schwarz-weiß, Transparenz, „Anderes Bild“ und „dieses Bild dauerhaft verwenden“. Das Bild lädt der Browser, das Panel selbst braucht dafür kein Internet
 - WLAN-Einrichtung über einen eigenen Access Point mit QR-Code auf dem Display
 - Firmware-Update per Datei oder online aus den GitHub-Releases (tägliche Prüfung, TLS mit Zertifikatsprüfung, SHA-256-Kontrolle)
@@ -140,6 +141,22 @@ behalten=ja        # Datei nicht löschen, z. B. um mehrere Panels einzurichten
 
 Die Sicherung enthält alle Passwörter im Klartext – die Karte entsprechend aufbewahren.
 
+### wifi.txt im internen Speicher
+
+**Einstellungen → WLAN → Zugang zusätzlich als `wifi.txt` ablegen** schreibt den WLAN-Zugang in den internen Speicher und hält ihn aktuell. Sind die Einstellungen weg (z. B. nach dem Neuaufspielen der factory-Datei ohne „Erase Flash“), übernimmt das Panel ihn beim Start. Die Datei lässt sich auch von Hand unter **Dateien → Interner Speicher** hochladen. Das Passwort steht im Klartext darin; über die Web-Oberfläche lesbar ist die Datei nur, wenn ein Web-Passwort gesetzt ist.
+
+### Speicher in ioBroker
+
+Ab Firmware 0.19.0 und Adapter 0.5.0 dient der [ioBroker-Adapter](https://github.com/Lowtec192/ioBroker.esp32-4848s040) als Ersatz oder Ergänzung für die SD-Karte. Eingerichtet werden muss am Panel nichts; alle Verbindungen baut der Adapter auf.
+
+- **Sicherung:** nach jeder Änderung und einmal täglich, dazu von Hand unter **System → Speicher in ioBroker**. Passwörter sind nur enthalten, wenn ein API-Schlüssel oder ein Web-Passwort gesetzt ist, der WLAN-Zugang nie. Ein Panel ohne eigenes Layout bietet an, eine vorhandene Sicherung zu übernehmen – auch die eines anderen Panels.
+- **Verläufe:** Der Adapter zeichnet die Werte aller Diagramm-Linien alle 5 Minuten auf, das Panel holt sie bei Bedarf. Steckt eine SD-Karte, gilt bis 30 Tage weiter deren Aufzeichnung.
+- **Diashow:** Bilder liegen einmal in ioBroker, jedes Panel bekommt sie in seiner Größe.
+- **Firmware:** Der Adapter sucht und lädt neue Versionen; installiert wird erst auf Knopfdruck.
+- **Ereignisse:** gehen an den Adapter und bleiben dort (Vorgabe ein Jahr).
+
+Ohne Verbindung zum Adapter läuft das Panel normal weiter, nur neue Bilder, Verläufe und Sicherungen gibt es dann nicht.
+
 Als Vorgabe-Layout sind die drei Seiten aus dem alten HASPmota-Panel hinterlegt: Zuhause, Heizung und Saugroboter mit den bekannten ioBroker-IDs.
 
 ## Schnittstellen
@@ -165,6 +182,8 @@ Ist ein Passwort gesetzt, gilt Basic-Auth oder der Header `X-API-Key`.
 | GET | `/api/files?fs=sd\|int&path=/` | Dateiliste; `GET /api/files/get?fs&path[&dl=1]`, `POST /api/files/upload?fs&path` (multipart), `POST /api/files/op` (`{"op":"delete\|mkdir\|rename","fs","path","to"}`) |
 | POST | `/api/sd/mount` | SD-Karte neu einbinden |
 | GET/POST | `/api/backup` | Sicherungen auflisten; `{"action":"create"}`, `{"action":"restore","name","files","settings","wifi","identity"}`, `{"action":"delete","name"}` |
+| GET | `/api/backup/manifest` | für den ioBroker-Adapter: Gerät, Einstellungen und Dateiliste des internen Speichers; Passwörter nur, wenn sich die Anfrage mit API-Schlüssel oder Web-Passwort ausweist |
+| POST | `/api/slide` | nächstes Bild der Diashow vom Adapter (JPEG, roh); wird verworfen, wenn gerade keins erwartet wird |
 | GET/POST | `/api/update/sd` | Firmware-Dateien auf der Karte; `{"path":"/Wandpanel-x.y.z.bin"}` installiert |
 | GET | `/api/events` | Ereignisprotokoll (letzte 150 Einträge) |
 | GET | `/api/touch` | aktuelle Touch-Punkte (`n`, `large`, `maxSize`, `points` mit `x`,`y`,`s`) |
@@ -205,6 +224,21 @@ Das Panel antwortet mit `info` einschließlich der Liste aller verwendeten IDs:
 | Adapter → Panel | `{"t":"objr","to":3,"req":1,"list":[…],"rooms":[…],"adapters":[…],"more":false}` | Antwort, geht ungeparst an Web-UI-Client `to`; `t` und `to` müssen zuerst stehen, höchstens ~12 kB |
 | Adapter → Panel | `{"t":"screen","on":false}`, `{"t":"brightness","v":60}`, `{"t":"relay","n":1,"on":true}` | Steuerung (ab 0.6.1) |
 
+Speicher im Adapter (ab 0.19.0, Adapter 0.5.0): `info` enthält zusätzlich `"board"`, `"w"`, `"h"`, `"store":1`, `"fw":"PandaTouch"` und `"fresh":true`, solange es kein eigenes Layout gibt.
+
+| Richtung | Nachricht | Bedeutung |
+|---|---|---|
+| Adapter → Panel | `{"t":"store","hist":true,"bak":true,"last":<ms>,"slides":12,"fw":{"version","size","notes"},"fwOk":true}` | was der Adapter bietet; `fw` = `null`, wenn es nichts Neueres gibt |
+| Panel → Adapter | `{"t":"histq","req":1,"id":"…","h":24,"n":96}` | Verlauf anfordern |
+| Adapter → Panel | `{"t":"hist","req":1,"id":"…","h":24,"v":[21.5,null,…]}` | gleich lange Abschnitte, der letzte endet jetzt; `null` = Lücke |
+| Panel → Adapter | `{"t":"slideq","w":800,"h":480,"shuffle":true}` | nächstes Bild; Antwort als `POST /api/slide` oder `{"t":"slide","none":true}` |
+| Panel → Adapter | `{"t":"bak"}` | Einstellungen oder Dateien geändert |
+| Adapter → Panel | `{"t":"bakoffer","id":7,"name":"…","ts":<ms>,"same":false}` | Sicherung für ein frisches Panel; Bestätigung mit `{"t":"bakrestore","id":7}` |
+| Adapter → Panel | `{"t":"progress","text":"…","pct":40}` | Fortschrittsanzeige, `pct` -1 schließt sie |
+| Panel → Adapter | `{"t":"ev","list":[{"t":<ms>,"m":"…"}]}` | Ereignisse |
+| Panel → Adapter | `{"t":"fwcheck"}`, `{"t":"fwq"}` | auf GitHub nachsehen bzw. Firmware liefern (kommt als `POST /api/update`); Fehler: `{"t":"fwerr","msg"}` |
+| Web-UI ↔ Adapter | `{"t":"iobq","req","cmd":"backups\|backup\|restore\|picsave",…}` / `{"t":"iobr","to",…}` | über das Panel weitergereicht wie `objq`/`objr` |
+
 Werte werden immer als Text übertragen. Den Typ (Zahl/Bool) wandelt der Adapter anhand von `common.type` um.
 
 ## Layout-Format
@@ -227,7 +261,7 @@ Werte werden immer als Text übertragen. Den Typ (Zahl/Bool) wandelt der Adapter
 | `shutter` | `state` (Position), `target` (Sollposition), `up`/`down`/`stop` + `upValue`/`downValue`/`stopValue`, `invert` |
 | `color` | `state` (`#RRGGBB`), `ct` (Farbtemperatur), `ctMin`, `ctMax`, `ctMired` |
 | `thermostat` | `state` (Ist), `target` (Soll), `step`, `min`, `max`, `decimals`, `unit`, optional `power` (Ein/Aus) mit `powerOn`/`powerOff`, `mode` (Betriebsart) mit `modes` („OFF=Aus;HEAT=Heizen;AUTO=Auto“); Antippen öffnet ein Fenster mit allen Bedienelementen |
-| `chart` | `state`, `hours` (1/3/6/12/24/168/720), `unit`, `decimals`, `min`, `max`; Linie 1: `name`, `lineColor`; weitere Linien in `lines` (bis 4): `[{"state","name","unit","color":"#4fc3f7","axis":"r"}]`, `axis` `r` = rechte Skala mit `min2`/`max2` |
+| `chart` | `state`, `hours` (1/3/6/12/24/168/720/8760), `unit`, `decimals`, `min`, `max`; Linie 1: `name`, `lineColor`; weitere Linien in `lines` (bis 4): `[{"state","name","unit","color":"#4fc3f7","axis":"r"}]`, `axis` `r` = rechte Skala mit `min2`/`max2` |
 | `clock` | `bg` |
 | `text` | `text`, `bg` |
 
@@ -235,7 +269,7 @@ Seiten: `title`, `icon`, `bg` (Name eines Seitenbilds, `-` = keins, leer = allge
 
 Alle Kacheln: `col`, `row`, `w`, `h`, `label`, `icon` (eingebaut oder `u:name` für eigene), `color`, `labelSize` (s/m/l), `valueSize` (s/m/l/xl), `confirm`, `longAction` (wie `actions`).
 
-Außerdem auf oberster Ebene: `theme` (`mode` dark/light, `accent`, `bgImage`, `tileOpa`) `saver` (`mode` dim/clock/slides/matrix/mxclock, `state`, `label`, `unit`, `decimals`, für die Diashow `interval` in s, `shuffle`, `overlay` clock/none, `bright` in % (Diashow und Matrix), für den Matrix-Regen `mxAll` = auf allen Geräten) und `quick` (`tiles`: bis zu 4 Kacheln des Schnellmenüs, `row` 0, `h` 1, `col` 0–3).
+Außerdem auf oberster Ebene: `theme` (`mode` dark/light, `accent`, `bgImage`, `tileOpa`) `saver` (`mode` dim/clock/slides/matrix/mxclock, `state`, `label`, `unit`, `decimals`, für die Diashow `interval` in s, `shuffle`, `source` auto/sd/iobroker, `overlay` clock/none, `bright` in % (Diashow und Matrix), für den Matrix-Regen `mxAll` = auf allen Geräten) und `quick` (`tiles`: bis zu 4 Kacheln des Schnellmenüs, `row` 0, `h` 1, `col` 0–3).
 
 ## Entwicklung
 

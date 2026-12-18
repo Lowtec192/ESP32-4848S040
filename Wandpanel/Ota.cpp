@@ -3,6 +3,7 @@
 #include "Gui.h"
 #include "Net.h"
 #include "Sd.h"
+#include "Store.h"
 #include <SD.h>
 #include <vector>
 #include <WiFi.h>
@@ -49,6 +50,8 @@ static bool checkedOnce = false;
 static String latest, notes, binUrl, binSha, published, error;
 static size_t binSize = 0;
 static int pct = -1;
+static bool viaStore = false;       // Update liegt im ioBroker-Adapter bereit
+static uint32_t storeWait = 0;      // auf Antwort oder Abbild vom Adapter warten seit
 
 static void secureClient(NetworkClientSecure &c) {
   c.setCACertBundle(ca_bundle_start, ca_bundle_end - ca_bundle_start);
@@ -157,6 +160,7 @@ static bool checkOnce() {
   heap_caps_free(buf);
   if (e) { error = String("Antwort unlesbar: ") + e.c_str(); return false; }
 
+  viaStore = false;
   String tag = d["tag_name"] | "";
   latest = tag.startsWith("v") ? tag.substring(1) : tag;
   notes = d["body"] | "";
@@ -407,9 +411,42 @@ static bool doSdInstall(const String &path) {
 
 void begin() {}
 
+void offer(const String &version, size_t size, const String &txt) {
+  if (state == INSTALLING) return;
+  if (state == CHECKING || state == FAILED) state = IDLE;
+  storeWait = 0;
+  checkedOnce = true;
+  lastCheck = stampNow();
+  error = "";
+  if (!version.length()) {          // auf dem neuesten Stand
+    if (viaStore || !latest.length()) { latest = FW_VERSION; notes = ""; }
+    viaStore = false;
+    return;
+  }
+  viaStore = true;
+  latest = version;
+  notes = txt;
+  binSize = size;
+  published = binUrl = binSha = "";
+}
+
+void offerFailed(const String &msg) {
+  storeWait = 0;
+  bool inst = state == INSTALLING;
+  state = FAILED;
+  error = msg;
+  pct = -1;
+  if (!inst) return;
+  Gui::progress("", -1);
+  Gui::toast("Update fehlgeschlagen: " + msg, 5000);
+  Events::add("Online-Update fehlgeschlagen: %s", msg.c_str());
+}
+
+void uploadStarted() { storeWait = 0; }
+
 void requestCheck() { wantCheck = true; }
 void requestInstall() { wantInstall = true; }
-bool available() { return latest.length() && compareVersions(latest, FW_VERSION) > 0 && binUrl.length(); }
+bool available() { return latest.length() && compareVersions(latest, FW_VERSION) > 0 && (binUrl.length() || (viaStore && Store::firmware())); }
 String latestVersion() { return latest; }
 String releaseNotes() { return notes; }
 String lastError() { return error; }
@@ -432,12 +469,33 @@ void loop() {
     }
   }
   if (!Net::connected() || Net::apActive()) return;
-  // erste Prüfung 30 s nach dem Start, danach täglich
-  if (!checkedOnce && !lastCheck && millis() > 30000) wantCheck = true;
+  if (storeWait && millis() - storeWait > (state == INSTALLING ? 120000 : 30000)) offerFailed("ioBroker antwortet nicht");
+  if (Store::firmware()) {   // der Adapter sucht und lädt: spart dem Panel die speicherhungrige HTTPS-Verbindung
+    if (wantCheck) {
+      wantCheck = false;
+      state = CHECKING;
+      storeWait = stampNow();
+      Store::requestCheck();
+    }
+    if (wantInstall && viaStore) {
+      wantInstall = false;
+      state = INSTALLING;
+      error = "";
+      pct = 0;
+      storeWait = stampNow();
+      Gui::progress("Update auf " + latest, 0);
+      Store::requestFirmware();
+    }
+  } else if (checkedOnce && !binUrl.length() && viaStore) {   // Angebot hinfällig, wieder selbst suchen
+    viaStore = false;
+    wantCheck = true;
+  }
+  // erste Prüfung 45 s nach dem Start (meldet sich ein Adapter, sieht der für uns nach), danach täglich
+  if (!checkedOnce && !lastCheck && millis() > (Store::active() ? 120000 : 45000)) wantCheck = true;
   if (lastCheck && millis() - lastCheck > CHECK_INTERVAL) wantCheck = true;
   if (wantCheck) {
     wantCheck = false;
-    lastCheck = millis() | 1;
+    lastCheck = stampNow();
     state = doCheck() ? IDLE : FAILED;
     if (state == FAILED) Serial.printf("[ota] Prüfung fehlgeschlagen: %s\n", error.c_str());
   }
@@ -462,11 +520,12 @@ void toJson(JsonObject o) {
   o["checked"] = checkedOnce;
   if (latest.length()) {
     o["latest"] = latest;
-    o["available"] = compareVersions(latest, FW_VERSION) > 0 && binUrl.length();
+    o["available"] = available();
+    o["via"] = viaStore ? "iobroker" : "github";
     o["notes"] = notes;
     o["published"] = published;
     o["size"] = binSize;
-    o["verified"] = binSha.length() > 0;
+    o["verified"] = viaStore || binSha.length() > 0;   // der Adapter prüft die Prüfsumme selbst
   }
   if (pct >= 0) o["pct"] = pct;
   if (sdAvailable()) { o["sdVersion"] = sdVersion(); o["sdPath"] = sdPath(); }

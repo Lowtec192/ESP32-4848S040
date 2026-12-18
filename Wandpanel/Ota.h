@@ -18,6 +18,11 @@ namespace Ota {
   String lastError();
   int compareVersions(const String &a, const String &b);   // <0, 0, >0
 
+  // Firmware über den ioBroker-Adapter (Store.h): er sucht auf GitHub und lädt; installiert wird per /api/update
+  void offer(const String &version, size_t size, const String &notes);   // version leer = nichts Neueres
+  void offerFailed(const String &msg);
+  void uploadStarted();            // Abbild kommt gerade an
+
   // Passt dieses Abbild zu diesem Gerät? data = Anfang der Datei (mindestens IMAGE_HEAD Bytes).
   // Ein falsches Abbild würde das Display dunkel lassen; leerer Text = passt, sonst die Meldung.
   static const size_t IMAGE_HEAD = 320;

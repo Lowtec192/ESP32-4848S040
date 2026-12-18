@@ -127,6 +127,7 @@ bool chartPopupZoom(int dir);                  // false: Fenster nicht offen
 void chartsSecond();                           // jede Sekunde aus Gui::loop
 float chartCfgHours(Tile &t);
 float chartHours(Tile &t);
+float chartMaxHours(Tile &t);                  // größter Zeitraum, für den es Daten geben kann
 float chartZoomStep(Tile &t, float cur, int dir);
 String chartRangeText(float hours);
 bool chartSeries(Tile &t, size_t line, float hours, int n, std::vector<float> &out);

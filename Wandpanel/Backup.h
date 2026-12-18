@@ -15,8 +15,14 @@ namespace Backup {
   String newest();                                       // jüngste Sicherung oder ""
   bool readInfo(const String &name, JsonDocument &info);
 
-  void scheduleAuto();      // nach Änderungen: automatische Sicherung in einigen Sekunden
+  void scheduleAuto();      // nach Änderungen: automatische Sicherung in einigen Sekunden (Karte und ioBroker)
   void loop();
 
-  bool applyWifiTxt();      // /wifi.txt auf der Karte übernehmen (vor Net::begin aufrufen)
+  // Für die Sicherung im ioBroker-Adapter: Gerät, Einstellungen und Liste aller Dateien des internen Speichers
+  void manifest(JsonObject o, bool withSecrets);
+
+  // /wifi.txt übernehmen (vor Net::begin aufrufen): von der Karte immer, aus dem internen Speicher nur, wenn
+  // noch kein WLAN eingestellt ist – der interne Speicher übersteht das Neuaufspielen der factory-Datei
+  bool applyWifiTxt();
+  bool isWifiFile(const String &path);   // meint der Pfad die interne wifi.txt?
 }

@@ -12,6 +12,9 @@
 #include "Ota.h"
 #include "Sd.h"
 #include "Backup.h"
+#include "Store.h"
+#include "Slides.h"
+#include <esp_heap_caps.h>
 #include "Matrix.h"
 #include <SD.h>
 #include <vector>
@@ -119,6 +122,7 @@ static void apiStatus() {
   d["time"] = (uint32_t)time(nullptr);
   Ota::toJson(d["ota"].to<JsonObject>());
   Sd::toJson(d["sd"].to<JsonObject>());
+  Store::toJson(d["store"].to<JsonObject>());
   if (settings.relays) {
     JsonArray r = d["relays"].to<JsonArray>();
     for (int i = 0; i < RELAY_COUNT; i++) r.add(Board::relayGet(i));
@@ -548,6 +552,9 @@ static void apiFileGet() {
   fs::FS *f = pickFs(server.arg("fs"));
   String path = server.arg("path");
   if (!f || !safePath(path)) return sendErr("ungültig");
+  // WLAN-Passwort im Klartext: ohne Anmeldung käme sonst jeder im Netz heran
+  if (f == &FFat && Backup::isWifiFile(path) && !settings.webPass.length())
+    return sendErr("wifi.txt ist nur lesbar, wenn ein Web-Passwort gesetzt ist", 403);
   File e = f->open(path);
   if (!e || e.isDirectory()) return sendErr("nicht gefunden", 404);
   if (server.hasArg("dl")) server.sendHeader("Content-Disposition", "attachment; filename=\"" + baseName(path) + "\"");
@@ -613,6 +620,7 @@ static void apiFileOp() {
     String to = d["to"] | "";
     if (!safePath(to)) return sendErr("ungültiger Zielname");
     if (f->exists(to)) return sendErr("Ziel existiert bereits");
+    if (f == &FFat && Backup::isWifiFile(path) && !settings.webPass.length()) return sendErr("nur mit Web-Passwort möglich", 403);
     ok = f->rename(path, to);
   } else {
     return sendErr("unbekannte Aktion");
@@ -644,6 +652,50 @@ static void apiBackupGet() {
   d["auto"] = settings.autoBackup;
   Backup::list(d["list"].to<JsonArray>());
   sendJson(d);
+}
+
+// Für die Sicherung im ioBroker-Adapter. Passwörter nur, wenn die Anfrage sich ausgewiesen hat
+static void apiBackupManifest() {
+  if (!auth()) return;
+  bool known = (settings.apiKey.length() && server.header("X-API-Key") == settings.apiKey) ||
+               (settings.webPass.length() && server.authenticate(settings.webUser.c_str(), settings.webPass.c_str()));
+  JsonDocument d;
+  Backup::manifest(d.to<JsonObject>(), known);
+  Board::panelResync();
+  sendJson(d);
+}
+
+// Nächstes Bild der Diashow vom ioBroker-Adapter (roher Inhalt im Anfragetext)
+static uint8_t *slBuf = nullptr;
+static size_t slLen = 0, slCap = 0;
+static const size_t SLIDE_MAX = 1024 * 1024;
+
+static void slideRaw() {
+  HTTPRaw &raw = server.raw();
+  if (raw.status == RAW_START) {
+    if (slBuf) heap_caps_free(slBuf);
+    slBuf = nullptr;
+    slLen = 0;
+    int len = server.clientContentLength();
+    slCap = len > 0 && (size_t)len <= SLIDE_MAX ? (size_t)len : 0;
+    if (!Slides::active()) slCap = 0;   // Schoner ist inzwischen aus
+    if (slCap) slBuf = (uint8_t *)heap_caps_malloc(slCap, MALLOC_CAP_SPIRAM);
+  } else if (raw.status == RAW_WRITE) {
+    if (!slBuf || slLen + raw.currentSize > slCap) return;
+    memcpy(slBuf + slLen, raw.buf, raw.currentSize);
+    slLen += raw.currentSize;
+  } else if (raw.status == RAW_ABORTED) {
+    if (slBuf) heap_caps_free(slBuf);
+    slBuf = nullptr;
+  }
+}
+
+static void slideDone() {
+  bool ok = auth();
+  if (ok && slBuf && slLen == slCap && Slides::deliver(slBuf, slLen)) slBuf = nullptr;   // gehört jetzt der Diashow
+  if (slBuf) heap_caps_free(slBuf);
+  slBuf = nullptr;
+  if (ok) sendOk();   // auch wenn das Bild nicht mehr gebraucht wird
 }
 
 static void apiBackupPost() {
@@ -789,6 +841,7 @@ static void updateUpload() {
   static bool checked = false;
   if (up.status == UPLOAD_FILE_START) {
     if (!auth()) return;
+    Ota::uploadStarted();
     updateError = "";
     total = server.header("X-File-Size").toInt();
     lastPct = -1;
@@ -923,6 +976,8 @@ void begin() {
   server.on("/api/sd/mount", HTTP_POST, apiSdMount);
   server.on("/api/backup", HTTP_GET, apiBackupGet);
   server.on("/api/backup", HTTP_POST, apiBackupPost);
+  server.on("/api/backup/manifest", HTTP_GET, apiBackupManifest);
+  server.on("/api/slide", HTTP_POST, slideDone, slideRaw);
   server.on("/api/update/sd", HTTP_GET, apiSdUpdateGet);
   server.on("/api/update/sd", HTTP_POST, apiSdUpdatePost);
   server.on("/api/events", HTTP_GET, apiEvents);

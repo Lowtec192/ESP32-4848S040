@@ -152,7 +152,9 @@ namespace Events {
 
 static const int RING = 150, LEN = 112;
 static char (*ring)[LEN] = nullptr;
+static uint32_t at[RING];               // millis() je Eintrag
 static uint32_t seq = 0, written = 0;   // Anzahl aller Einträge / davon auf die Karte geschrieben
+static uint32_t reported = 0;           // davon an den ioBroker-Adapter gemeldet
 
 static void stamp(char *out, size_t n) {
   time_t now = time(nullptr);
@@ -192,13 +194,35 @@ void add(const char *fmt, ...) {
   va_start(ap, fmt);
   vsnprintf(msg, sizeof(msg), fmt, ap);
   va_end(ap);
+  // beim Abschneiden kein halbes UTF-8-Zeichen stehen lassen (wäre ungültiges JSON)
+  size_t n = strlen(msg), k = n;
+  while (k && ((uint8_t)msg[k - 1] & 0xC0) == 0x80) k--;
+  if (k && (uint8_t)msg[k - 1] >= 0xC0) {
+    uint8_t c = msg[k - 1];
+    size_t need = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : 2;
+    if (n - (k - 1) < need) msg[k - 1] = 0;
+  }
   char ts[24];
   stamp(ts, sizeof(ts));
   Serial.printf("[ereignis] %s\n", msg);
   if (!ring) return;
   snprintf(ring[seq % RING], LEN, "%s  %s", ts, msg);
+  at[seq % RING] = millis();
   seq++;
   flushToCard();
+}
+
+bool pending(JsonArray a, int max) {
+  time_t now = time(nullptr);
+  if (!ring || reported == seq || now < 1700000000) return false;   // Zeitpunkt erst mit gültiger Uhr berechenbar
+  if (seq - reported > (uint32_t)RING) reported = seq - RING;
+  for (; reported < seq && max > 0; reported++, max--) {
+    JsonObject o = a.add<JsonObject>();
+    const char *s = ring[reported % RING], *m = strstr(s, "  ");
+    o["t"] = (long long)now * 1000 - (long long)(millis() - at[reported % RING]);
+    o["m"] = m ? m + 2 : s;
+  }
+  return true;
 }
 
 void toJson(JsonArray a) {

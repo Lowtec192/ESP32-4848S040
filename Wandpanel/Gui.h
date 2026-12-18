@@ -37,6 +37,8 @@ namespace Gui {
   // Texte des Uhren-Schoners (für die Uhr aus Matrix-Zeichen)
   void saverInfo(String &time, String &date, String &val, uint32_t &accent);               // Fenster und Schnellmenü schließen (vor Vollbild-Anzeigen)
   void offerRestore();                // Sicherung von der SD-Karte anbieten (nur bei frischem Panel)
+  void offerStoreRestore(int id, const String &name, uint32_t time, bool same);   // Sicherung aus dem ioBroker-Adapter
+  void historyArrived(const String &state);   // Verlauf vom Adapter da: Diagramme neu zeichnen (leer = alle)
 
   String formatTileValue(const char *raw, int decimals, const char *unit, const char *map);
 }
