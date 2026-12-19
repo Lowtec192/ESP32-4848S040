@@ -4,6 +4,7 @@
 #include "Settings.h"
 #include "Layout.h"
 #include "Values.h"
+#include "Snap.h"
 #include "Gui.h"
 #include "Net.h"
 #include "Link.h"
@@ -108,6 +109,8 @@ static void apiStatus() {
   d["heapFree"] = ESP.getFreeHeap();
   d["heapMin"] = ESP.getMinFreeHeap();
   d["swipeMs"] = Gui::swipeFrameMs();
+  d["swipeFast"] = Gui::swipeFast();
+  d["swipePics"] = Snap::count();
   d["heapSize"] = ESP.getHeapSize();
   d["psramFree"] = ESP.getFreePsram();
   d["psramSize"] = ESP.getPsramSize();

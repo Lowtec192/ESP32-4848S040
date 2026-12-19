@@ -6,6 +6,7 @@
 #include "config.h"       // vor MatrixCore.h: legt die Bildschirmgröße fest
 #include "MatrixCore.h"
 #include "Settings.h"
+#include "Snap.h"
 #include "Board.h"
 #include "Gui.h"
 #include "Boot.h"
@@ -583,6 +584,7 @@ Params defaults() {
 }
 
 static void startWith(const Params &p, bool send, bool saver, bool clock = false) {
+  Snap::release();
   char id[9];
   randomId(id);
   uint32_t seed = esp_random();

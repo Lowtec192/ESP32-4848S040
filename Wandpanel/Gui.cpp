@@ -10,6 +10,8 @@
 #include "Matrix.h"
 #include "Boot.h"
 #include "Sd.h"
+#include "Snap.h"
+#include "Store.h"
 #include <time.h>
 
 namespace Gui {
@@ -114,6 +116,21 @@ static void updateBackground() {
   }
 }
 
+// dasselbe als Pixelzeilen, für die Seitenbilder (Snap.cpp)
+void pageBgRows(int page, int y, int h, uint16_t *out) {
+  JsonArray ps = Layout::doc()["pages"];
+  const char *b = page < (int)ps.size() ? (ps[page]["bg"] | "") : "";
+  if (th.bgImage && strcmp(b, "-")) {
+    if (*b && Assets::pageBackgroundRows(b, y, h, out)) return;
+    if ((Layout::doc()["theme"]["bgImage"] | false) || Picsum::image())
+      if (const lv_image_dsc_t *img = Assets::background()) {
+        memcpy(out, img->data + (size_t)y * SCREEN_W * 2, (size_t)h * SCREEN_W * 2);
+        return;
+      }
+  }
+  std::fill(out, out + (size_t)h * SCREEN_W, lv_color_to_u16(lv_color_hex(th.bg)));
+}
+
 static void pageChanged(lv_event_t *) {
   lv_obj_t *act = lv_tileview_get_tile_active(tv);
   for (size_t i = 0; i < pages.size(); i++)
@@ -154,9 +171,13 @@ static void updateClock() {
     snprintf(sdate, sizeof(sdate), "%.2s %d.%d.", WD[tm.tm_wday], tm.tm_mday, tm.tm_mon + 1);
   }
   if (scrMain) lv_label_set_text(hdrTime, hm);
+  static char lastHm[8] = "";
+  const bool minute = strcmp(hm, lastHm) != 0;
+  strcpy(lastHm, hm);
   for (auto &t : tiles)
     if (t.type == T_CLOCK) {
       clockTile(t, hm, date, sdate);
+      if (minute) Snap::dirty(pageOf(t.obj));
     }
   if (scrSaver && svTime) {
     lv_label_set_text(svTime, hm);
@@ -191,6 +212,7 @@ static const char *saverMode() { return Layout::doc()["saver"]["mode"] | "dim"; 
 
 static void showSaver() {
   if (scrSaver) return;
+  Snap::release();                 // Diashow und Matrix-Regen brauchen den Speicher
   JsonObject sv = Layout::doc()["saver"];
   bool slides = !strcmp(saverMode(), "slides") && Slides::start(sv["interval"] | 20, sv["shuffle"] | false, sv["source"] | "auto");
   bool overlay = strcmp(sv["overlay"] | "clock", "none") != 0;
@@ -265,10 +287,27 @@ static struct {
   uint32_t frames = 0, since = 0;  // Messung: Bilder seit Beginn des Wischens
   bool measure = false;
 } sw;
+// Wischen mit fertigen Seitenbildern (Snap.h): LVGL ruht, die Bilder werden direkt verschoben
+static struct {
+  bool on = false, want = false;   // läuft; LVGL hat das Wischen gerade erkannt
+  bool settle = false;             // Finger weg, Seite gleitet ans Ziel
+  int go = -1;                     // Seite ohne Finger wechseln (showPage)
+  int page = 0, target = 0;        // gezeigte Seite, Ziel
+  int off = 0, from = 0;           // Verschiebung in Pixeln, > 0: die nächste Seite kommt herein
+  uint32_t t0 = 0, dur = 0;
+  int8_t dir = 1;                  // letzte Richtung: diese Nachbarseite wird zuerst vorbereitet
+  uint32_t redrawAt = 0;           // danach zeichnet LVGL die Seite noch einmal selbst
+  bool last = false;               // letztes Wischen lief so
+} fast;
 static void swipeBegin(lv_event_t *e);
+static void fastEnd(bool drawn);
 
 // ---------------- Aufbau ----------------
 void rebuild() {
+  fast.on = fast.want = false;
+  fast.go = -1;
+  Snap::reset();
+  pressForget();
   closePopup();
   hideSaver();
   loadTheme();
@@ -323,6 +362,8 @@ void rebuild() {
   lv_obj_set_pos(tv, 0, 48);
   lv_obj_set_style_bg_opa(tv, LV_OPA_TRANSP, 0);
   lv_obj_set_scrollbar_mode(tv, LV_SCROLLBAR_MODE_OFF);
+  // Das Standard-Design färbt den (unsichtbaren) Rollbalken beim Wischen um – und zeichnet dafür die ganze Seite neu
+  lv_obj_remove_style(tv, nullptr, LV_PART_SCROLLBAR | LV_STATE_ANY);
   lv_obj_add_event_cb(tv, pageChanged, LV_EVENT_VALUE_CHANGED, nullptr);
   lv_obj_add_event_cb(tv, swipeBegin, LV_EVENT_SCROLL_BEGIN, nullptr);
 
@@ -385,6 +426,12 @@ void showMain() {
 
 void showPage(int p, bool anim) {
   if (!tv || p < 0 || p >= (int)pages.size()) return;
+  if (anim && abs(p - curPage) == 1 && !fast.on && lv_screen_active() == scrMain) {   // gleitend: macht loop()
+    fast.go = p;
+    return;
+  }
+  if (fast.on) fastEnd(false);
+  fast.go = -1;
   sw.target = p;
   lv_tileview_set_tile_by_index(tv, p, 0, anim ? LV_ANIM_ON : LV_ANIM_OFF);
   if (curPage != p) {
@@ -394,6 +441,8 @@ void showPage(int p, bool anim) {
     if (pageHandler) pageHandler(curPage);
   }
 }
+
+lv_obj_t *pageObj(int p) { return p >= 0 && p < (int)pages.size() ? pages[p] : nullptr; }
 
 int pageOf(lv_obj_t *tile) {
   lv_obj_t *p = tile ? lv_obj_get_parent(tile) : nullptr;
@@ -619,7 +668,8 @@ void remoteTouch(int x, int y, bool down) {
 static uint16_t swipeMs = 0;       // Zeit je Bild beim letzten Wischen, 0 = noch keins
 
 uint16_t swipeFrameMs() { return swipeMs; }
-bool swiping() { return sw.down || sw.measure; }
+bool swiping() { return sw.down || sw.measure || fast.on; }
+bool swipeFast() { return fast.last; }
 
 // Loslassen: blättern oder hierbleiben?
 static int swipeDir() {
@@ -648,7 +698,7 @@ static void swipeTrack(bool down, int16_t x) {
     sw.n = 0;
     sw.x0 = x;
     // schon beim nächsten Wischer, während die Seite noch gleitet: vom Ziel aus weiterzählen
-    sw.base = !tv ? 0 : lv_obj_is_scrolling(tv) ? sw.target : (lv_obj_get_scroll_x(tv) + SCREEN_W / 2) / SCREEN_W;
+    sw.base = !tv ? 0 : fast.on ? fast.target : lv_obj_is_scrolling(tv) ? sw.target : (lv_obj_get_scroll_x(tv) + SCREEN_W / 2) / SCREEN_W;
   }
   if (sw.n == SWIPE_N) {
     memmove(sw.x, sw.x + 1, sizeof(sw.x) - sizeof(sw.x[0]));
@@ -662,6 +712,13 @@ static void swipeTrack(bool down, int16_t x) {
 // Finger verschiebt eine Seite (LV_EVENT_SCROLL_BEGIN ohne Animation)
 static void swipeBegin(lv_event_t *e) {
   if (lv_event_get_param(e) || !lv_indev_active() || lv_indev_get_scroll_obj(indev) != tv) return;
+  if (!fast.on && Snap::count() >= 2 && lv_screen_active() == scrMain) {
+    // loop() übernimmt mit Seitenbildern, LVGL fängt gar nicht erst an zu schieben. Klappt das doch nicht, wechselt
+    // pageSwipeEnd() die Seite beim Loslassen
+    fast.want = true;
+    lv_indev_reset(indev, nullptr);
+    lv_indev_wait_release(indev);
+  }
   sw.scroll = true;
   sw.measure = true;
   sw.frames = 0;
@@ -677,7 +734,7 @@ static void pageSwipeEnd() {
   }
   if (sw.measure && !sw.scroll && !lv_obj_is_scrolling(tv)) {   // Messung endet mit der Animation
     sw.measure = false;
-    if (sw.frames >= 3) swipeMs = (millis() - sw.since) / sw.frames;
+    if (sw.frames >= 3) { swipeMs = (millis() - sw.since) / sw.frames; fast.last = false; }
   }
 }
 
@@ -701,6 +758,107 @@ static void touchPoll(bool force) {
   if (tqN && e.down == prev && (!e.down || prev2)) { tq[tqN - 1] = e; return; }   // Zwischenpunkte zusammenfassen
   if (tqN == 6) { memmove(tq, tq + 1, sizeof(tq) - sizeof(tq[0])); tqN--; }
   tq[tqN++] = e;
+}
+
+// ---------------- Wischen mit Seitenbildern ----------------
+static bool fastStart(int target) {
+  if (lv_screen_active() != scrMain || popupOpen() || menuIsOpen() || !pageObj(target)) return false;
+  lv_refr_now(disp);               // die angetippte Kachel ist wieder normal, offene Änderungen sind gezeichnet
+  if (!Snap::ready(target) && !Snap::renderNow(target, curPage)) return false;
+  if (!Snap::capture(curPage, target)) return false;
+  fast.on = true;
+  fast.settle = false;
+  fast.page = fast.target = curPage;
+  fast.off = 0;
+  fast.dir = target > curPage ? 1 : -1;
+  sw.measure = true;
+  sw.frames = 0;
+  sw.since = millis();
+  return true;
+}
+
+static void fastDraw(int off) {
+  if (off == fast.off) return;
+  fast.off = off;
+  if (off >= 0) Snap::compose(fast.page, fast.page + 1, off);
+  else Snap::compose(fast.page - 1, fast.page, SCREEN_W + off);
+  sw.frames++;
+}
+
+static void fastSettle(int target) {
+  fast.settle = true;
+  fast.target = Snap::ready(target) ? target : fast.page;
+  fast.from = fast.off;
+  fast.t0 = millis();
+  const int way = abs((fast.target - fast.page) * SCREEN_W - fast.off);
+  fast.dur = constrain(way * 280 / SCREEN_W, 80, 220);
+}
+
+// Zielseite übernehmen. Auf dem Bildschirm steht sie schon, deshalb muss LVGL sie nicht sofort neu zeichnen
+static void fastEnd(bool drawn) {
+  const bool moved = fast.target != fast.page;
+  fast.on = fast.settle = false;
+  lv_display_enable_invalidation(disp, false);
+  sw.target = fast.target;
+  lv_tileview_set_tile_by_index(tv, fast.target, 0, LV_ANIM_OFF);
+  lv_display_enable_invalidation(disp, true);
+  if (curPage != fast.target) {    // sonst schon über pageChanged()
+    curPage = fast.target;
+    updateHeader();
+    updateBackground();
+    if (pageHandler) pageHandler(curPage);
+  }
+  lv_area_t hdr = {0, 0, SCREEN_W - 1, Snap::HDR - 1};
+  if (moved) lv_obj_invalidate_area(scrMain, &hdr);
+  if (!drawn || Snap::stale(curPage) || toastLbl) lv_obj_invalidate(scrMain);
+  else fast.redrawAt = stampNow() + 1500;
+  sw.scroll = sw.ended = sw.measure = false;
+  if (sw.frames >= 3) { swipeMs = (millis() - sw.since) / sw.frames; fast.last = true; }
+}
+
+// true: LVGL bleibt in dieser Runde außen vor
+static bool fastLoop() {
+  if (fast.want) {
+    fast.want = false;
+    const int way = sw.n ? sw.x0 - sw.x[sw.n - 1] : 0;
+    if (way) fastStart(curPage + (way > 0 ? 1 : -1));
+  } else if (fast.go >= 0 && !fast.on && !sw.down) {
+    const int p = fast.go;
+    fast.go = -1;
+    if (p != curPage && fastStart(p)) {
+      fastSettle(p);
+    } else if (p != curPage) {     // ohne Seitenbilder wie bisher
+      sw.target = p;
+      lv_tileview_set_tile_by_index(tv, p, 0, LV_ANIM_ON);
+    }
+  }
+  if (!fast.on) return false;
+  const bool was = sw.down;
+  touchPoll(true);
+  tqN = 0;                         // LVGL bekommt davon nichts mit
+  if (!fast.settle) {
+    if (sw.down) {
+      lastActivity = millis();
+      int off = sw.x0 - sw.x[sw.n - 1];
+      const int other = fast.page + (off > 0 ? 1 : -1);
+      if (!Snap::ready(other) || !pageObj(other)) off = constrain(off / 4, -SCREEN_W / 8, SCREEN_W / 8);   // dort ist nichts
+      fastDraw(constrain(off, -SCREEN_W, SCREEN_W));
+      return true;
+    }
+    fastSettle(constrain(fast.page + sw.dir, 0, (int)pages.size() - 1));
+  }
+  const bool again = sw.down && !was;   // schon der nächste Wischer
+  float f = again ? 1 : min(1.0f, (millis() - fast.t0) / (float)fast.dur);
+  f = 1 - (1 - f) * (1 - f) * (1 - f);
+  fastDraw(fast.from + (int)lroundf(((fast.target - fast.page) * SCREEN_W - fast.from) * f));
+  if (f < 1) return true;
+  fastEnd(true);
+  if (again) {                     // LVGL: erst loslassen, dann neu aufsetzen
+    tq[0] = {sw.x0, tq[0].y, false};
+    tq[1] = {sw.x0, tq[0].y, true};
+    tqN = 2;
+  }
+  return false;
 }
 
 static void touchCb(lv_indev_t *, lv_indev_data_t *data) {
@@ -773,6 +931,7 @@ void begin() {
   if (!buf) buf = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
   lv_display_set_buffers(disp, buf, nullptr, bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
   lv_display_set_flush_cb(disp, flushCb);
+  Snap::begin((uint16_t *)buf, bytes / 2 / SCREEN_W);
   lv_display_add_event_cb(disp, [](lv_event_t *) { if (sw.measure) sw.frames++; }, LV_EVENT_RENDER_READY, nullptr);
 
   indev = lv_indev_create();
@@ -800,8 +959,16 @@ void loop() {
       lv_obj_remove_flag(svImg, LV_OBJ_FLAG_HIDDEN);
     }
   }
+  if (fastLoop()) return;          // nur Pixel verschieben, alles andere wartet die paar Zehntelsekunden
   lv_timer_handler();
+  pressTick(fast.want);
+  if (fast.want && fastLoop()) return;
   pageSwipeEnd();
+  if (tv && !sw.down && !sw.measure && !sleepLvl && lv_screen_active() == scrMain && !popupOpen() && !menuIsOpen() &&
+      !Boot::active() && !Matrix::running()) {
+    Snap::idle(curPage, pages.size(), fast.dir);
+    if (fast.redrawAt && (int32_t)(millis() - fast.redrawAt) >= 0) { fast.redrawAt = 0; lv_obj_invalidate(tv); }
+  }
   alarmTick();
   imageTick();
   if (millis() - lastSec >= 1000) {
@@ -828,6 +995,7 @@ void closeOverlays() {
 
 // neues picsum-Bild: nur den Hintergrund tauschen, ohne Neuaufbau
 void backgroundChanged() {
+  Snap::reset();
   updateBackground();
   if (bgObj) lv_obj_invalidate(bgObj);
 }

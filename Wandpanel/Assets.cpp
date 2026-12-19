@@ -7,6 +7,7 @@
 #include <FFat.h>
 #include <map>
 #include "Picsum.h"
+#include "Snap.h"
 
 namespace Gui {
 namespace Assets {
@@ -91,6 +92,7 @@ const lv_image_dsc_t *pageBackground(const char *name) {
     k = pageBgCache.erase(k);
   }
   pageBgShown = key;
+  if (ESP.getFreePsram() <= FULL + 600 * 1024) Snap::release();   // die Seitenbilder sind entbehrlich
   uint8_t *data = ESP.getFreePsram() > FULL + 600 * 1024 ? loadFile(pageBgPath(name).c_str(), FULL) : nullptr;
   lv_image_dsc_t *d = nullptr;
   if (data) {
@@ -105,6 +107,16 @@ const lv_image_dsc_t *pageBackground(const char *name) {
   }
   if (d) pageBgCache[key] = d;   // fehlte nur der Platz, klappt es vielleicht beim nächsten Mal
   return d;
+}
+
+bool pageBackgroundRows(const char *name, int y, int h, uint16_t *out) {
+  auto it = pageBgCache.find(name);
+  const size_t pos = (size_t)y * SCREEN_W * 2, len = (size_t)h * SCREEN_W * 2;
+  if (it != pageBgCache.end() && it->second) { memcpy(out, it->second->data + pos, len); return true; }
+  File f = FFat.open(pageBgPath(name));
+  bool ok = f && f.size() == FULL && f.seek(pos) && f.read((uint8_t *)out, len) == len;
+  f.close();
+  return ok;
 }
 
 // Nur zusammen mit Gui::rebuild() aufrufen: Zwischen Freigeben und Neuaufbau wird nicht gezeichnet,

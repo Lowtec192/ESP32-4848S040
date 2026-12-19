@@ -37,5 +37,8 @@ namespace Board {
   // Bildschirminhalt als 16-Bit-BMP (so gedreht wie angezeigt)
   size_t screenshotSize();
   void screenshotWrite(Print &out);
+  // fürs Wischen (Snap.cpp), logische Koordinaten, volle Breite: Zeilen lesen; zwei Seitenbilder nebeneinander ausgeben
+  void readRows(int y0, int h, uint16_t *out);
+  void drawPair(const uint16_t *a, const uint16_t *b, int off, int y0, int h, uint16_t empty, uint16_t *strip, int stripH);
   void screenBlock(int bx, int by, int blk, uint16_t *out);   // Bildausschnitt für die Live-Ansicht
 }

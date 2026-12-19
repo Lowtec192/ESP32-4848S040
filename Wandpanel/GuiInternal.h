@@ -89,6 +89,8 @@ void setSetHandler(std::function<void(const String &, const String &)> *h);
 void runActions(const char *actions);          // "id=wert" je Zeile oder mit ; getrennt, "page=2"
 void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int top);
 void refreshTile(Tile &t);
+void pressTick(bool end = false);               // Hervorhebung gedrückter Kacheln, aus Gui::loop
+void pressForget();                            // vor dem Neuaufbau: die Kachel gibt es gleich nicht mehr
 static const int NARROW_W = 106;               // px; ab 5 Spalten bei 480, ab 7 Spalten bei 800 Breite
 void clockTile(Tile &t, const char *hm, const char *date, const char *shortDate);   // Uhr-Kachel füllen
 void tilesTick();                              // Verlaufsdiagramme aufzeichnen (1 x pro Sekunde)
@@ -119,7 +121,9 @@ void imageBuild(Tile &t, const char *label, const lv_font_t *font);
 void imageRefresh(Tile &t);
 void imageValue(const String &id);             // neuer Wert: Bild neu laden
 void imageTick();                              // aus Gui::loop
-bool swiping();                                // Finger liegt auf oder eine Seite bewegt sich (Gui.cpp)
+// Für die Seitenbilder (Snap.cpp), alles in Gui.cpp
+lv_obj_t *pageObj(int page);
+void pageBgRows(int page, int y, int h, uint16_t *out);   // Hintergrund einer Seite, Bildschirmzeilen
 int pageOf(lv_obj_t *tile);                    // Seite einer Kachel, -1 = Schnellmenü (Gui.cpp)
 void emitOnly(const String &id, const String &val);   // senden, ohne den Wert gleich anzuzeigen
 
@@ -184,6 +188,7 @@ namespace Assets {
   const lv_image_dsc_t *icon(const char *name);   // eigenes Icon "u:name" (A8, 40x40)
   bool hasPageBackground(const char *name);                // gibt es das Bild? (ohne es zu laden)
   const lv_image_dsc_t *pageBackground(const char *name);   // Seiten-Hintergrund /bg/<name>.rgb565
+  bool pageBackgroundRows(const char *name, int y, int h, uint16_t *out);   // einzelne Zeilen, ohne das Bild zu laden
   void invalidate();                           // nach Upload/Löschen
 }
 

@@ -256,7 +256,13 @@ bool begin() {
   blPct = 100;
   writeBl(100);   // während des Starts volle Helligkeit
   createPanel();
-  if (!gfx->begin()) {
+  // Auf Kern 0 starten: Dort landet dann auch der Interrupt, der den Bounce-Buffer laufend aus dem PSRAM füllt
+  // (Panda Touch: gut 30 MB/s). Auf Kern 1 nähme er der Oberfläche einen großen Teil der Rechenzeit weg.
+  static volatile int8_t started = -1;
+  auto startFn = [](void *) { started = gfx->begin() ? 1 : 0; vTaskDelete(nullptr); };
+  if (xTaskCreatePinnedToCore(startFn, "display", 6144, nullptr, 5, nullptr, 0) != pdPASS) started = gfx->begin() ? 1 : 0;
+  while (started < 0) delay(5);
+  if (!started) {
     Serial.println("[gfx] begin fehlgeschlagen");
     return false;
   }
@@ -378,6 +384,45 @@ void screenshotWrite(Print &out) {
     out.write((uint8_t *)line, SCREEN_W * 2);
   }
   free(line);
+}
+
+void readRows(int y0, int h, uint16_t *out) {
+  const uint16_t *fb = gfx->getFramebuffer();
+  if (!fb) return;
+  if (rot == 0) { memcpy(out, fb + (size_t)y0 * SCREEN_W, (size_t)h * SCREEN_W * 2); return; }
+  for (int y = y0; y < y0 + h; y++, out += SCREEN_W) {
+    if (rot == 2) {
+      const uint16_t *p = fb + (size_t)(SCREEN_H - y) * SCREEN_W - 1;
+      for (int x = 0; x < SCREEN_W; x++) out[x] = *p--;
+    } else if (rot == 1) {
+      for (int x = 0; x < SCREEN_W; x++) out[x] = fb[(size_t)x * SCREEN_W + SCREEN_W - 1 - y];
+    } else {
+      for (int x = 0; x < SCREEN_W; x++) out[x] = fb[(size_t)(SCREEN_H - 1 - x) * SCREEN_W + y];
+    }
+  }
+}
+
+void drawPair(const uint16_t *a, const uint16_t *b, int off, int y0, int h, uint16_t empty, uint16_t *strip, int stripH) {
+  uint16_t *fb = gfx->getFramebuffer();
+  if (!fb) return;
+  const int na = SCREEN_W - off;   // Breite des linken Teils
+  auto row = [&](uint16_t *dst, int y) {
+    if (a) memcpy(dst, a + (size_t)y * SCREEN_W + off, na * 2);
+    else std::fill(dst, dst + na, empty);
+    if (b) memcpy(dst + na, b + (size_t)y * SCREEN_W, off * 2);
+    else std::fill(dst + na, dst + SCREEN_W, empty);
+  };
+  if (rot == 0) {
+    uint16_t *dst = fb + (size_t)y0 * SCREEN_W;
+    for (int y = 0; y < h; y++) row(dst + (size_t)y * SCREEN_W, y);
+    Cache_WriteBack_Addr((uint32_t)dst, (uint32_t)h * SCREEN_W * 2);
+    return;
+  }
+  for (int y = 0; y < h; y += stripH) {   // gedreht: über den Streifenpuffer, das Drehen macht Arduino_GFX
+    const int n = min(stripH, h - y);
+    for (int i = 0; i < n; i++) row(strip + (size_t)i * SCREEN_W, y + i);
+    gfx->draw16bitRGBBitmap(0, y0 + y, strip, SCREEN_W, n);
+  }
 }
 
 // Block (bx, by) in logischen Koordinaten lesen (Größe blk x blk, Drehung berücksichtigt)

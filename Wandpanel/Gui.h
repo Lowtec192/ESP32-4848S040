@@ -42,6 +42,8 @@ namespace Gui {
   void historyArrived(const String &state);   // Verlauf vom Adapter da: Diagramme neu zeichnen (leer = alle)
 
   uint16_t swipeFrameMs();            // Zeit je Bild beim letzten Wischen in ms, 0 = noch nicht gewischt
+  bool swipeFast();                   // … mit fertigen Seitenbildern (Snap.h)
+  bool swiping();                     // Finger liegt auf oder eine Seite bewegt sich
 
   // Bild-Kachel (GuiImage.cpp)
   void imageMessage(JsonDocument &d);                 // {"t":"img",..} vom Adapter

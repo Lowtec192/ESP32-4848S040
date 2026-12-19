@@ -9,6 +9,7 @@
 #include "Settings.h"
 #include "Matrix.h"
 #include "Sd.h"
+#include "Snap.h"
 #include "Gui.h"
 #include "StbJpeg.h"
 #include <WiFi.h>
@@ -102,7 +103,14 @@ static uint16_t *allocBack(void *) {
   return (uint16_t *)buf[i];
 }
 
+static volatile bool memWanted = false, memGiven = false;   // Task bittet, loop() gibt die Seitenbilder frei
+bool decoding() { return memWanted; }
+
 static bool decode(const uint8_t *jpg, size_t len) {
+  struct Mem {
+    Mem() { memGiven = false; memWanted = true; for (int i = 0; i < 500 && !memGiven; i++) vTaskDelay(pdMS_TO_TICKS(10)); }
+    ~Mem() { memWanted = false; }
+  } mem;
   uint32_t t0 = millis();
   int W = 0, H = 0;
   StbJpeg::Target t;
@@ -378,6 +386,7 @@ void begin() {
 }
 
 void loop() {
+  if (memWanted && !memGiven && !Gui::swiping()) { Snap::release(); memGiven = true; }
   if (evBuf[0]) {
     char m[96];
     portENTER_CRITICAL(&mux);

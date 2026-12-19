@@ -16,4 +16,5 @@ namespace Picsum {
   bool currentJpeg(const uint8_t *&data, size_t &len);
   void settingsChanged();               // nach Änderung von pxOn/pxBlur/pxGray/pxDark/pxChange
   void statusJson(JsonObject o);
+  bool decoding();                      // braucht gerade viel PSRAM, die Seitenbilder (Snap.h) bleiben so lange weg
 }

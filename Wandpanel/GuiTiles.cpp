@@ -10,6 +10,7 @@
 #include "Sd.h"
 #include "History.h"
 #include "Store.h"
+#include "Snap.h"
 #include <algorithm>
 #include <time.h>
 #include <map>
@@ -371,6 +372,7 @@ static bool locked(Tile &t) {
 static void refreshLock(Tile &t) {
   bool on = locked(t);
   if (on == (t.lockBox != nullptr)) return;
+  Snap::dirty(pageOf(t.obj));
   if (!on) {
     lv_obj_delete(t.lockBox);
     t.lockBox = nullptr;
@@ -644,6 +646,7 @@ int chartDraw(Tile &t, lv_obj_t *chart, float hours, int n, std::vector<std::vec
 
 static void refreshChart(Tile &t) {
   if (!t.ctrl) return;
+  Snap::dirty(pageOf(t.obj));
   std::vector<std::vector<float>> vals;
   chartDraw(t, t.ctrl, chartHours(t), CHART_PTS, vals);
   if (t.label) {
@@ -745,6 +748,7 @@ void tilesTick() {
 // ---------------- Aktualisieren ----------------
 void refreshTile(Tile &t) {
   JsonObject c = t.cfg;
+  if (t.type != T_ALARM && t.type != T_IMAGE) Snap::dirty(pageOf(t.obj));   // die beiden merken selbst, ob sich etwas ändert
   switch (t.type) {
     case T_VALUE: {
       String raw = Values::get(t.state, "");
@@ -783,6 +787,7 @@ void refreshTile(Tile &t) {
       String sig = v.text + "|" + v.sub + "|" + v.icon + "|" + String(v.color) + (v.alarm ? flash ? "A" : "a" : v.wait ? "w" : "");
       if (sig == t.sig) break;   // wird alle 500 ms aufgerufen, nur bei Änderung neu zeichnen
       t.sig = sig;
+      Snap::dirty(pageOf(t.obj));
       // Alarm: ganze Kachel rot, blinkend; Countdown: orange; sonst farbiges Icon auf normaler Kachel
       const bool fill = v.alarm || v.wait;
       const uint32_t bg = v.alarm ? (flash ? 0x7a1512 : 0xd32f2f) : 0xf0a030, fg = v.alarm ? 0xffffff : 0x14181d;
@@ -1202,6 +1207,29 @@ static TileType parseType(const char *type) {
   return T_VALUE;
 }
 
+// ---------------- Hervorhebung beim Drücken ----------------
+// Erst nach 60 ms: Beim Wischen ist der Finger dann schon unterwegs, und die Kachel muss nicht zweimal gezeichnet werden
+static lv_obj_t *prObj = nullptr;
+static uint32_t prSince = 0;
+
+static void pressed(lv_event_t *e) {
+  pressTick(true);
+  prObj = (lv_obj_t *)lv_event_get_current_target(e);
+  prSince = millis();
+}
+
+void pressTick(bool end) {
+  if (!prObj) return;
+  if (end || !lv_obj_has_state(prObj, LV_STATE_PRESSED)) {
+    lv_obj_remove_state(prObj, LV_STATE_USER_1);
+    prObj = nullptr;
+  } else if (millis() - prSince >= 60) {
+    lv_obj_add_state(prObj, LV_STATE_USER_1);
+  }
+}
+
+void pressForget() { prObj = nullptr; }
+
 // ---------------- Aufbau ----------------
 void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int top) {
   Tile t;
@@ -1255,7 +1283,10 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
   }
   if (t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE || t.type == T_COLOR || t.type == T_THERMO ||
       t.type == T_CHART || t.type == T_GOTO || t.type == T_ALARM || wheelPopup)
-    lv_obj_add_style(o, &stTilePr, LV_STATE_PRESSED);
+  {
+    lv_obj_add_style(o, &stTilePr, LV_STATE_USER_1);
+    lv_obj_add_event_cb(o, pressed, LV_EVENT_PRESSED, nullptr);
+  }
 
   // Standard-Aufbau: Icon oben links, Beschriftung unten links
   bool std = t.type == T_VALUE || t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE || t.type == T_COLOR ||

@@ -15,6 +15,7 @@
 #include "Values.h"
 #include "Link.h"
 #include "Store.h"
+#include "Snap.h"
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -74,6 +75,7 @@ static void show(Tile &t) {
   Pic *p = picOf(t);
   if (!p || !t.ctrl) return;
   if (p->data) {
+    Snap::dirty(pageOf(t.obj));
     t.sig = "";
     lv_image_set_src(t.ctrl, &p->dsc);
     lv_obj_remove_flag(t.ctrl, LV_OBJ_FLAG_HIDDEN);
@@ -93,6 +95,7 @@ static void show(Tile &t) {
   else if (p->err.length()) { s = p->err; bad = true; }
   else s = p->asked == p->rev ? "kein Bild" : "lädt …";
   if (s == t.sig) return;          // läuft zweimal je Sekunde
+  Snap::dirty(pageOf(t.obj));
   t.sig = s;
   lv_label_set_text(t.icon, iconGlyph(bad ? "image-off-outline" : "image-outline"));
   lv_label_set_text(t.value, s.c_str());
@@ -204,6 +207,7 @@ static bool room(size_t need, Pic *keep) {
       kv.second->asked = 0;
     }
   }
+  if (!enough()) Snap::release();  // fertige Seitenbilder fürs Wischen
   if (!enough()) drop(keep);       // das alte Bild dieser Kachel
   return enough();
 }
