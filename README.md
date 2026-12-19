@@ -24,6 +24,7 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/ioBroker.esp32-4848s040](https
 - Je Kachel: Schriftgröße für Beschriftung und Wert, Hintergrundfarbe, Rückfrage vor dem Auslösen, zweite Aktion bei langem Drücken
 - Helles oder dunkles Design, Akzentfarbe, Hintergrundbild mit halbtransparenten Kacheln
 - 126 Material-Design-Icons plus eigene Icons (PNG/SVG hochladen), Schrift Source Sans 3 mit Umlauten
+- **Startanimation**: Matrix-Regen, der den Panelnamen bildet und dann die Oberfläche freispült, Icon mit Fortschrittsring, eigenes Bild oder aus; Antippen überspringt sie, nach einem Absturz entfällt sie
 - Bildschirmschoner: abdunkeln oder große Uhr mit Datum und einem Wert (z. B. Außentemperatur); erste Berührung weckt nur auf
 - Optionaler Summer an einem freien GPIO für einen Klickton
 - **Schnellmenü** über die Kopfzeile (nach unten ziehen oder antippen): Helligkeit, Putzmodus (30 s Touch-Sperre), Bildschirm aus, Status (WLAN, IP, Adapter, Firmware), Hinweis auf neue Firmware mit Installieren-Knopf, bis zu 4 eigene Kacheln, WLAN-Wechsel mit Bildschirmtastatur
@@ -181,6 +182,8 @@ Ist ein Passwort gesetzt, gilt Basic-Auth oder der Header `X-API-Key`.
 | GET | `/api/screen.bmp` | Bildschirmfoto (blockiert das Panel ca. 1 s) |
 | GET | `/api/screen.diff?s=<id>[&full=1]` | Live-Ansicht: nur seit dem letzten Abruf dieser Ansicht geänderte 32×32-Blöcke, binär (`WPD1`, u16 Breite, u16 Höhe, u8 Blockgröße, u16 Anzahl, je Block u8 bx, u8 by, RGB565 LE) |
 | GET/POST | `/api/bg` | Hintergrundbild (Bildschirmgröße, RGB565, multipart), `POST /api/bg/delete` |
+| GET/POST | `/api/boot/img` | Bild der Startanimation: 8 Byte Kopf (`WB`, Breite, Höhe, Hintergrundfarbe, je 16 Bit little endian), dann RGB565; höchstens Bildschirmgröße. `POST /api/boot/img/delete` |
+| POST | `/api/boot/test` | Startanimation einmal zeigen, Angaben wie `boot` im Layout |
 | GET | `/api/bgs` | Seitenbilder; `GET/POST /api/bgs/<name>` (Bildschirmgröße, RGB565), `POST /api/bgs/<name>/delete` |
 | GET | `/api/files?fs=sd\|int&path=/` | Dateiliste; `GET /api/files/get?fs&path[&dl=1]`, `POST /api/files/upload?fs&path` (multipart), `POST /api/files/op` (`{"op":"delete\|mkdir\|rename","fs","path","to"}`) |
 | POST | `/api/sd/mount` | SD-Karte neu einbinden |
@@ -276,7 +279,7 @@ Alle Kacheln: `col`, `row`, `w`, `h`, `label`, `icon` (eingebaut oder `u:name` f
 - **Farben:** `#RRGGBB`. Ohne `textColor` wählt das Panel dunkle oder helle Schrift, wenn die normale auf `color` kaum lesbar wäre.
 - **Sperren:** Solange der Datenpunkt `lock` den Wert `lockValue` hat (ohne Angabe: `true`/`1`/`on`), ist die Kachel abgedunkelt, trägt ein Schloss und reagiert nicht. Ohne bekannten Wert ist sie frei. Das ist eine Bediensperre am Panel, kein Zugriffsschutz: Der Datenpunkt lässt sich über ioBroker und die Web-Oberfläche weiter setzen.
 
-Außerdem auf oberster Ebene: `theme` (`mode` dark/light, `accent`, `bgImage`, `tileOpa`) `saver` (`mode` dim/clock/slides/matrix/mxclock, `state`, `label`, `unit`, `decimals`, für die Diashow `interval` in s, `shuffle`, `source` auto/sd/iobroker, `overlay` clock/none, `bright` in % (Diashow und Matrix), für den Matrix-Regen `mxAll` = auf allen Geräten) und `quick` (`tiles`: bis zu 4 Kacheln des Schnellmenüs, `row` 0, `h` 1, `col` 0–3).
+Außerdem auf oberster Ebene: `theme` (`mode` dark/light, `accent`, `bgImage`, `tileOpa`), `boot` (Startanimation: `mode` matrix/logo/image/off, ohne Angabe matrix; `text`, ohne Angabe der Name des Panels; `icon` für logo), `saver` (`mode` dim/clock/slides/matrix/mxclock, `state`, `label`, `unit`, `decimals`, für die Diashow `interval` in s, `shuffle`, `source` auto/sd/iobroker, `overlay` clock/none, `bright` in % (Diashow und Matrix), für den Matrix-Regen `mxAll` = auf allen Geräten) und `quick` (`tiles`: bis zu 4 Kacheln des Schnellmenüs, `row` 0, `h` 1, `col` 0–3).
 
 ## Entwicklung
 

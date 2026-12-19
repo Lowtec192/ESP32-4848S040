@@ -105,12 +105,12 @@ def main():
         f.write(f"#define MX_GLYPHS {len(chars)}\n\n")
         f.write("// 4 Bit je Pixel, zwei Pixel je Byte, zeilenweise\n")
         for cw, ch_, bw, bh in SIZES:
-            f.write(f"static const uint8_t MX_GLYPH_{cw}x{ch_}[MX_GLYPHS][{cw * ch_ // 2}] = {{\n")
+            f.write(f"inline const uint8_t MX_GLYPH_{cw}x{ch_}[MX_GLYPHS][{cw * ch_ // 2}] = {{\n")
             for c, mirror, box in chars:
                 f.write("  {" + ",".join(str(b) for b in pack4(render(fp, c, mirror, box, cw, ch_, bw, bh))) + "},\n")
             f.write("};\n\n")
         f.write("// Zeichen für den Text (txt): Unicode -> Index\n")
-        f.write("static const struct { uint16_t cp; uint8_t idx; } MX_TEXTMAP[] = {\n")
+        f.write("inline const struct { uint16_t cp; uint8_t idx; } MX_TEXTMAP[] = {\n")
         for i, (c, _, _) in enumerate(chars):
             if i >= len(KATAKANA):
                 f.write(f"  {{0x{ord(c):04x}, {i}}},\n")
@@ -124,8 +124,8 @@ def main():
             rows = []
             for y in range(h):
                 rows += pack4(im.crop((0, y, adv, y + 1)))
-            f.write(f"static const uint8_t MX_CLK_{name}[] = {{" + ",".join(str(b) for b in rows) + "};\n")
-        f.write("static const struct { char c; uint8_t w; const uint8_t *bits; } MX_CLOCK[] = {\n")
+            f.write(f"inline const uint8_t MX_CLK_{name}[] = {{" + ",".join(str(b) for b in rows) + "};\n")
+        f.write("inline const struct { char c; uint8_t w; const uint8_t *bits; } MX_CLOCK[] = {\n")
         for c, adv, im in digits:
             name = "colon" if c == ":" else c
             f.write(f"  {{'{c}', {adv}, MX_CLK_{name}}},\n")

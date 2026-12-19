@@ -121,7 +121,7 @@
           <p class="muted small">Leeres Feld anklicken = neue Kachel · ziehen = verschieben · Ecke unten rechts = Größe</p>
         </div>
         <div class="card dins">
-          <div id="insTabs" class="itabs"><a data-ins="props">Seite</a><a data-ins="design">Design</a><a data-ins="saver">Bildschirmschoner</a><a data-ins="more">Mehr</a></div>
+          <div id="insTabs" class="itabs"><a data-ins="props">Seite</a><a data-ins="design">Design</a><a data-ins="saver">Start und Schoner</a><a data-ins="more">Mehr</a></div>
 
           <div id="props" class="ins"></div>
 
@@ -181,6 +181,27 @@
           </div>
 
           <div id="insSaver" class="ins">
+            <div class="igrp">
+              <h4>Startanimation</h4>
+              <label>Art<select id="btMode"><option value="matrix">Matrix-Regen mit Namen</option><option value="logo">Icon mit Fortschrittsring</option><option value="image">eigenes Bild</option><option value="off">aus (Startschritte als Text)</option></select></label>
+              <label id="btTextBox">Text<input id="btText" maxlength="32"></label>
+              <div id="btIconBox"><label>Icon</label><div class="icsel" id="btIcon"></div></div>
+              <div id="btImgBox">
+                <div id="btBox" class="bgbox"></div>
+                <div class="row2">
+                  <label>Größe<select id="btSize"><option value="0.4">klein</option><option value="0.65" selected>mittel</option><option value="1">bildschirmfüllend</option></select></label>
+                  <label>Hintergrundfarbe<input type="color" id="btBg" value="#000000"></label>
+                </div>
+                <div class="btnrow">
+                  <button id="btPick" class="small ghost">Hochladen …</button>
+                  <button id="btDel" class="small ghost danger">Entfernen</button>
+                  <input type="file" id="btFile" accept="image/*" class="hidden">
+                </div>
+                <div class="hint">Größe und Farbe gelten für das nächste hochgeladene Bild. Bei PNG mit Transparenz scheint die Farbe durch.</div>
+              </div>
+              <div class="btnrow" id="btTestBox"><button id="btTest" class="small ghost">Am Panel abspielen</button><span class="muted small" id="btMsg"></span></div>
+              <div class="hint" id="btHint">Läuft beim Einschalten, bis die Werte aus ioBroker da sind, höchstens etwa 5 Sekunden. Antippen überspringt sie.</div>
+            </div>
             <div class="igrp">
               <h4>Bildschirmschoner</h4>
               <label>Art<select id="svMode"><option value="dim">nur abdunkeln</option><option value="clock">Uhr anzeigen</option><option value="slides">Diashow</option><option value="matrix">Matrix-Regen</option><option value="mxclock">Uhr aus Matrix-Zeichen</option></select></label>

@@ -8,6 +8,7 @@
 #include "Values.h"
 #include "Slides.h"
 #include "Matrix.h"
+#include "Boot.h"
 #include "Sd.h"
 #include <time.h>
 
@@ -333,6 +334,7 @@ void rebuild() {
   updateStatusIcons();
   if (!scrSetup || lv_screen_active() != scrSetup) lv_screen_load(scrMain);
   if (old) lv_obj_delete(old);
+  Boot::remember();
 }
 
 void showSetup(const String &apSsid, const String &ip) {
@@ -420,6 +422,7 @@ void progress(const String &title, int pct) {
     return;
   }
   if (!progBox) {
+    Boot::abort();
     closePopup();
     hideSaver();
     progBox = lv_obj_create(lv_layer_top());
@@ -472,6 +475,7 @@ static void updateSleep() {
   if (forcedOff) lvl = 2;
   if (cleaningUntil) lvl = 0;
   if (progBox) lvl = 0;
+  if (Boot::active()) { lvl = 0; lastActivity = millis(); }
   if (scrSetup && lv_screen_active() == scrSetup) lvl = 0;   // Einrichtung nie abdunkeln
   if (Matrix::running() && !Matrix::saverRunning()) {          // Regen für alle: hell lassen
     lvl = 0;
@@ -503,8 +507,10 @@ static void updateSleep() {
 
 // ---------------- LVGL-Anbindung ----------------
 static void flushCb(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
-  Matrix::onFlush(a->x1, a->y1, a->x2, a->y2);
-  Board::gfx->draw16bitRGBBitmap(a->x1, a->y1, (uint16_t *)px, lv_area_get_width(a), lv_area_get_height(a));
+  if (!Boot::capture(a->x1, a->y1, a->x2, a->y2, (const uint16_t *)px)) {
+    Matrix::onFlush(a->x1, a->y1, a->x2, a->y2);
+    Board::gfx->draw16bitRGBBitmap(a->x1, a->y1, (uint16_t *)px, lv_area_get_width(a), lv_area_get_height(a));
+  }
   lv_display_flush_ready(d);
 }
 
@@ -606,6 +612,10 @@ static void touchCb(lv_indev_t *, lv_indev_data_t *data) {
     }
     data->state = LV_INDEV_STATE_RELEASED;
     return;
+  }
+  if (down && Boot::active()) {   // Berührung kürzt die Startanimation ab
+    Boot::skip();
+    swallowTouch = true;
   }
   if (down && !swallowTouch && sleepLvl == 0 && Matrix::running() && !Matrix::saverRunning()) {
     Matrix::stopLocal();   // Berührung beendet den Regen hier (die anderen laufen weiter)

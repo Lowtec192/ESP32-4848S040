@@ -8,6 +8,7 @@
 #include "Settings.h"
 #include "Board.h"
 #include "Gui.h"
+#include "Boot.h"
 #include "Sd.h"
 #include "GuiInternal.h"
 #include <WiFi.h>
@@ -252,6 +253,7 @@ static void beginRun(const char *id, int64_t t0, bool epoch, const Params &p, co
     Serial.println("[matrix] kein Speicher");
     return;
   }
+  Boot::abort();
   if (!saver) Gui::wake();   // weckt auf; ein laufender Schoner-Regen wird dabei beendet
   run = Run();
   run.on = true;

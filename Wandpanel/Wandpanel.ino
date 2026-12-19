@@ -21,6 +21,7 @@
 #include "Store.h"
 #include "Slides.h"
 #include "Matrix.h"
+#include "Boot.h"
 #include <WiFi.h>
 
 // LVGL, JSON und Webserver laufen alle in loop(): 8 kB Standard-Stack reichen nicht sicher
@@ -29,12 +30,13 @@ SET_LOOP_TASK_STACK_SIZE(24 * 1024);
 // Startschritt ins Protokoll und (sobald das Display läuft) auf den Bildschirm
 static bool gfxOk = false;
 static int bootLine = 0;
+static bool bootQuiet = false;   // Startanimation: Schritte nur auf der seriellen Konsole
 static void bootStep(const char *txt) {
   Serial.printf("[boot] %s  (intern frei %u kB, groesster Block %u kB, PSRAM frei %u kB)\n", txt,
                 heap_caps_get_free_size(MALLOC_CAP_INTERNAL) >> 10, heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >> 10,
                 heap_caps_get_free_size(MALLOC_CAP_SPIRAM) >> 10);
   Serial.flush();
-  if (!gfxOk) return;
+  if (!gfxOk || bootQuiet) return;
   Board::gfx->setTextColor(RGB565_WHITE, RGB565_BLACK);
   Board::gfx->setTextSize(2);
   Board::gfx->setCursor(20, 60 + bootLine * 26);
@@ -66,8 +68,13 @@ void setup() {
   WiFi.mode(WIFI_STA);
   bootStep("Display starten");
   gfxOk = Board::begin();
+  // nach Absturz oder Wächter-Neustart keine Animation: schnell wieder bedienbar, Startschritte sichtbar
+  const bool crashed = rr == ESP_RST_PANIC || rr == ESP_RST_INT_WDT || rr == ESP_RST_TASK_WDT || rr == ESP_RST_WDT ||
+                       rr == ESP_RST_CPU_LOCKUP;
   Board::setBacklight(settings.brightness);   // sofort Licht, nicht erst nach dem Start
-  if (gfxOk) {
+  if (gfxOk && Boot::still(crashed)) {
+    bootQuiet = true;
+  } else if (gfxOk) {
     Board::gfx->setTextColor(0x7E08 /* grün */);
     Board::gfx->setTextSize(3);
     Board::gfx->setCursor(20, 20);
@@ -115,6 +122,7 @@ void setup() {
   Web::begin();
   Link::begin();
   Picsum::begin();
+  if (!crashed) Boot::begin();
   Gui::offerRestore();   // neues Panel + Sicherung auf der Karte: Übernehmen anbieten
   Serial.printf("[boot] fertig, freier Stack loop: %u Bytes\n", uxTaskGetStackHighWaterMark(nullptr));
   Serial.printf("[mem] Heap frei %lu, PSRAM frei %lu\n", (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getFreePsram());
@@ -134,6 +142,7 @@ void loop() {
   Matrix::loop();
   Picsum::loop();
   Gui::loop();
+  Boot::loop();
   if (millis() - lastStatus > 1000) {
     lastStatus = millis();
     Gui::setStatus(Net::connected(), Net::rssi(), Link::adapterConnected());

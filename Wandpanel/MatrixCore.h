@@ -30,7 +30,7 @@ struct MxGrid {
   const uint8_t *glyphs;        // MX_GLYPHS Zeichen, je cw*ch/2 Byte
   uint16_t bytes;
 };
-static const MxGrid MX_GRIDS[3] = {
+inline const MxGrid MX_GRIDS[3] = {
   {16, 20, SCREEN_W / 16, SCREEN_H / 20, &MX_GLYPH_16x20[0][0], 160},   // groß
   {12, 15, SCREEN_W / 12, SCREEN_H / 15, &MX_GLYPH_12x15[0][0], 90},    // mittel
   {10, 12, SCREEN_W / 10, SCREEN_H / 12, &MX_GLYPH_10x12[0][0], 60},    // klein

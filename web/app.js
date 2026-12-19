@@ -374,7 +374,7 @@ function renderDesigner() {
   $('#svInterval').value = String(sv.interval || 20); $('#svOverlay').value = sv.overlay || 'clock'; $('#svShuffle').checked = !!sv.shuffle; $('#svSource').value = sv.source || 'auto';
   $('#svMxAll').value = sv.mxAll ? '1' : '0';
   $('#svBright').value = sv.bright || 0; $('#vSvBright').textContent = sv.bright ? sv.bright + ' %' : 'wie gedimmt';
-  saverVis();
+  saverVis(); bootFill();
   renderPageBgs();
   renderUserIcons();
   fitPreview(); renderPageList(); renderPreview(); renderProps(); setDirty();
@@ -456,6 +456,67 @@ function saverVis() {
     : 'Tempo, Dichte, Farbe und Text wie unter Übersicht → Matrix-Regen. Läuft, bis jemand das Panel berührt; „auf allen Geräten“ stoppt dann auch die anderen.';
   $('#svOpts').classList.toggle('hidden', !(m === 'clock' || m === 'mxclock' || (m === 'slides' && (sv.overlay || 'clock') !== 'none')));
 }
+// ---- Startanimation (layout.boot), ohne Angabe Matrix-Regen; Bild in /boot.img ----
+const BOOT_HEAD = 0x4257;
+function boot() { return S.layout.boot || (S.layout.boot = {}); }
+function bootClean() { if (S.layout.boot && !Object.keys(S.layout.boot).length) delete S.layout.boot; }   // unverändert = nichts speichern
+function bootFill() {
+  const b = S.layout.boot || {}, m = b.mode || 'matrix';
+  $('#btMode').value = m;
+  $('#btTextBox').classList.toggle('hidden', m !== 'matrix' && m !== 'logo');
+  if (document.activeElement !== $('#btText')) $('#btText').value = b.text || '';
+  $('#btText').placeholder = S.settings?.name || 'Name des Panels';
+  $('#btIconBox').classList.toggle('hidden', m !== 'logo');
+  $('#btIcon').innerHTML = `${ico(b.icon || 'home')}<button type="button" class="small ghost">${esc(b.icon || 'home')}</button>`;
+  $('#btIcon button').onclick = () => pickIcon(n => { if (n && n !== 'home') boot().icon = n; else delete boot().icon; bootClean(); renderDesigner(); });
+  $('#btImgBox').classList.toggle('hidden', m !== 'image');
+  $('#btBox').style.backgroundImage = S.bootUrl ? `url(${S.bootUrl})` : '';
+  $('#btBox').textContent = S.bootUrl ? '' : 'noch kein Bild';
+  $('#btDel').disabled = !S.bootUrl;
+  $('#btTestBox').classList.toggle('hidden', m === 'off');
+  $('#btTest').disabled = m === 'image' && !S.bootUrl;
+  $('#btHint').classList.toggle('hidden', m === 'off');
+}
+async function loadBootImg() {
+  try {
+    const r = await fetch('/api/boot/img'); S.bootUrl = null; if (!r.ok) return;
+    const u = new Uint16Array(await r.arrayBuffer()); if (u[0] !== BOOT_HEAD) return;
+    const [, w, h, bg] = u, c = document.createElement('canvas'), css = p => [(p >> 11) * 255 / 31, ((p >> 5) & 63) * 255 / 63, (p & 31) * 255 / 31].map(Math.round);
+    c.width = SCR.W; c.height = SCR.H;
+    const x = c.getContext('2d'), d = x.createImageData(w, h);
+    x.fillStyle = `rgb(${css(bg)})`; x.fillRect(0, 0, SCR.W, SCR.H);
+    for (let i = 0; i < w * h; i++) { const q = css(u[4 + i]); d.data.set([q[0], q[1], q[2], 255], i * 4); }
+    x.putImageData(d, (SCR.W - w) >> 1, (SCR.H - h) >> 1); S.bootUrl = c.toDataURL('image/png');
+  } catch (e) { S.bootUrl = null; }
+}
+$('#btMode').onchange = e => { if (e.target.value === 'matrix') delete boot().mode; else boot().mode = e.target.value; bootClean(); bootFill(); setDirty(); };
+$('#btText').oninput = e => { const v = e.target.value.trim(); if (v) boot().text = v; else delete boot().text; bootClean(); setDirty(); };
+$('#btPick').onclick = () => $('#btFile').click();
+$('#btFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const img = await loadImg(f), k = +$('#btSize').value, s = Math.min(SCR.W * k / img.width, SCR.H * k / img.height);
+    const w = Math.max(1, Math.min(SCR.W, Math.round(img.width * s))), h = Math.max(1, Math.min(SCR.H, Math.round(img.height * s)));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const x = c.getContext('2d'), col = $('#btBg').value, p565 = (r, g, b) => ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+    x.imageSmoothingQuality = 'high'; x.fillStyle = col; x.fillRect(0, 0, w, h); x.drawImage(img, 0, 0, w, h);
+    const d = x.getImageData(0, 0, w, h).data, out = new Uint16Array(4 + w * h);
+    out.set([BOOT_HEAD, w, h, p565(...[1, 3, 5].map(i => parseInt(col.slice(i, i + 2), 16)))]);
+    for (let i = 0; i < w * h; i++) out[4 + i] = p565(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]);
+    $('#btBox').style.backgroundImage = ''; $('#btBox').textContent = 'lädt hoch …';
+    await uploadBlob('/api/boot/img', new Blob([out.buffer]));
+    await loadBootImg(); renderDesigner();
+  } catch (x) { alert('Hochladen fehlgeschlagen: ' + x.message); bootFill(); }
+};
+$('#btDel').onclick = async () => {
+  if (!confirm('Bild der Startanimation vom Panel löschen?')) return;
+  await api('/api/boot/img/delete', { method: 'POST' }); S.bootUrl = null; renderDesigner();
+};
+$('#btTest').onclick = async () => {
+  try { await api('/api/boot/test', { json: S.layout.boot || {} }); $('#btMsg').textContent = 'läuft am Panel'; }
+  catch (e) { $('#btMsg').textContent = e.message; }
+  setTimeout(() => $('#btMsg').textContent = '', 4000);
+};
 $('#svMode').onchange = e => { saver().mode = e.target.value; saverVis(); setDirty(); };
 $('#svInterval').onchange = e => { saver().interval = +e.target.value; setDirty(); };
 $('#svOverlay').onchange = e => { if (e.target.value === 'none') saver().overlay = 'none'; else delete saver().overlay; saverVis(); setDirty(); };
@@ -1418,10 +1479,10 @@ window.addEventListener('beforeunload', e => { if (S.layout && JSON.stringify(S.
 
 let assetsLoaded = false;
 async function loadLayout() {
-  if (!assetsLoaded) { assetsLoaded = true; await Promise.all([loadBg(), loadUserIcons(), loadPageBgs()]); }
+  if (!assetsLoaded) { assetsLoaded = true; await Promise.all([loadBg(), loadUserIcons(), loadPageBgs(), loadBootImg()]); }
   const l = await api('/api/layout');
-  S.saved = JSON.stringify(l);
-  S.layout = JSON.parse(S.saved);
+  S.layout = l; theme(); saver();   // leere Bereiche anlegen, bevor verglichen wird
+  S.saved = JSON.stringify(S.layout);
   renderDesigner(); renderValues(); renderPageBtns();
 }
 

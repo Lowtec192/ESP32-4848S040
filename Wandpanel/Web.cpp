@@ -16,6 +16,7 @@
 #include "Slides.h"
 #include <esp_heap_caps.h>
 #include "Matrix.h"
+#include "Boot.h"
 #include <SD.h>
 #include <vector>
 #include <WebServer.h>
@@ -366,7 +367,8 @@ static File upFile;
 static String upError;
 static size_t upExpect = 0, upGot = 0;
 
-static void rawUpload(const String &path, size_t expect) {
+// expect = 0: Größe frei, dann muss valid() die fertige Datei gutheißen
+static void rawUpload(const String &path, size_t expect, bool (*valid)(const String &) = nullptr) {
   HTTPUpload &up = server.upload();
   if (up.status == UPLOAD_FILE_START) {
     upError = "";
@@ -381,7 +383,8 @@ static void rawUpload(const String &path, size_t expect) {
     upGot += up.currentSize;
   } else if (up.status == UPLOAD_FILE_END) {
     if (upFile) upFile.close();
-    if (!upError.length() && upGot != upExpect) upError = "falsche Größe (" + String(upGot) + " statt " + String(upExpect) + " Bytes)";
+    if (!upError.length() && valid && !valid(path + ".tmp")) upError = "kein gültiges Bild";
+    if (!upError.length() && upExpect && upGot != upExpect) upError = "falsche Größe (" + String(upGot) + " statt " + String(upExpect) + " Bytes)";
     if (upError.length()) FFat.remove(path + ".tmp");
     else { FFat.remove(path); FFat.rename(path + ".tmp", path); }
   } else if (up.status == UPLOAD_FILE_ABORTED) {
@@ -928,6 +931,29 @@ void begin() {
     FFat.remove(BG_FILE);
     Board::panelResync();
     Gui::reloadAssets();
+    sendOk();
+  });
+  server.on("/api/boot/img", HTTP_GET, []() { sendFile(BOOT_IMG); });
+  server.on("/api/boot/img", HTTP_POST, []() {
+    Board::panelResync();
+    if (!auth()) return;
+    if (upError.length()) return sendErr(upError);
+    Boot::remember();
+    Backup::scheduleAuto();
+    sendOk();
+  }, []() { rawUpload(BOOT_IMG, 0, Boot::validImage); });
+  server.on("/api/boot/img/delete", HTTP_POST, []() {
+    if (!auth()) return;
+    FFat.remove(BOOT_IMG);
+    Boot::remember();
+    Board::panelResync();
+    sendOk();
+  });
+  server.on("/api/boot/test", HTTP_POST, []() {   // Startanimation einmal zeigen, Angaben wie layout.boot
+    if (!auth()) return;
+    JsonDocument d;
+    if (!bodyJson(d)) return;
+    if (!Boot::test(d.as<JsonObjectConst>())) return sendErr("gerade nicht möglich (läuft schon etwas oder ausgeschaltet)");
     sendOk();
   });
   server.on("/api/icons", HTTP_GET, apiIconList);
