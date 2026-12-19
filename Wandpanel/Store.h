@@ -37,6 +37,9 @@ namespace Store {
   // Diashow
   int slides();                                  // Anzahl Bilder im Adapter
 
+  // Bild-Kacheln (GuiImage.cpp)
+  bool images();                                 // Adapter kann Bilder liefern (ab 0.6.0)
+
   // Firmware
   bool firmware();                               // Adapter kümmert sich um die Suche nach Updates
   void requestCheck();

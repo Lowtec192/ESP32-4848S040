@@ -15,6 +15,7 @@ namespace Store {
 static bool on = false, hist = false, bak = false, fwOk = false;
 static uint32_t last = 0;
 static int nSlides = 0;
+static bool img = false;
 
 // ---------------- Verläufe ----------------
 struct Entry {
@@ -107,6 +108,7 @@ bool message(const char *t, JsonDocument &d) {
     bak = d["bak"] | false;
     last = (uint32_t)((d["last"] | 0LL) / 1000);
     nSlides = d["slides"] | 0;
+    img = d["img"] | false;
     fwOk = d["fwOk"] | false;
     if (d["fw"].is<JsonObject>()) Ota::offer(d["fw"]["version"] | "", d["fw"]["size"] | 0, d["fw"]["notes"] | "");
     else if (fwOk) Ota::offer("", 0, "");
@@ -118,6 +120,7 @@ bool message(const char *t, JsonDocument &d) {
     if (d["error"].is<const char *>()) Serial.printf("[diashow] ioBroker: %s\n", d["error"].as<const char *>());
     return true;
   }
+  if (!strcmp(t, "img")) { Gui::imageMessage(d); return true; }
   if (!strcmp(t, "bakoffer")) {
     Gui::offerStoreRestore(d["id"] | 0, d["name"] | "", (uint32_t)((d["ts"] | 0LL) / 1000), d["same"] | false);
     return true;
@@ -137,6 +140,7 @@ bool active() { return on; }
 bool backup() { return on && bak; }
 uint32_t lastBackup() { return last; }
 int slides() { return on ? nSlides : 0; }
+bool images() { return on && img; }
 bool firmware() { return on && fwOk; }
 
 static void simple(const char *t) {

@@ -63,6 +63,8 @@ static const IconEntry ICONS[] = {
   {"home-export-outline", "\xF3\xB0\xBE\x9B"},
   {"home-import-outline", "\xF3\xB0\xBE\x9C"},
   {"home-outline", "\xF3\xB0\x9A\xA1"},
+  {"image-off-outline", "\xF3\xB1\x87\x91"},
+  {"image-outline", "\xF3\xB0\xA5\xB6"},
   {"information", "\xF3\xB0\x8B\xBC"},
   {"information-outline", "\xF3\xB0\x8B\xBD"},
   {"lamp", "\xF3\xB0\x9A\xB5"},

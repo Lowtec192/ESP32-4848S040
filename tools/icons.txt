@@ -22,3 +22,5 @@ shield-alert
 shield-outline
 shield-sync
 backspace-outline
+image-outline
+image-off-outline

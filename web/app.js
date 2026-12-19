@@ -336,7 +336,7 @@ function renderPageBtns() {
 $('#toastBtn').onclick = async () => { const t = $('#toastText').value.trim(); if (!t) return; await api('/api/display', { json: { toast: t } }); $('#toastText').value = ''; };
 
 // ---------------- Designer ----------------
-const TYPES = { value: 'Wert', switch: 'Schalter', button: 'Taster', scene: 'Szene', goto: 'Seite öffnen', alarm: 'Alarmanlage', slider: 'Schieberegler', shutter: 'Rollladen',
+const TYPES = { value: 'Wert', switch: 'Schalter', button: 'Taster', scene: 'Szene', goto: 'Seite öffnen', alarm: 'Alarmanlage', image: 'Bild', slider: 'Schieberegler', shutter: 'Rollladen',
   color: 'Farbe / Farbtemperatur', wheel: 'Farbkreis', thermostat: 'Thermostat', chart: 'Verlauf', clock: 'Uhr', text: 'Text' };
 const PV = { W: 480, H: 480, HDR: 48, GAP: 8, TOP: 6 };
 const LBL_PX = { s: 16, m: 20, l: 28 }, VAL_PX = { s: 20, m: 28, l: 48, xl: 96 };
@@ -570,6 +570,25 @@ function tileColors(t) {
   const icon = t.iconColor || txt;
   return { txt, icon, iconOff: t.iconOffColor || icon, own: !!t.iconColor };
 }
+// Vorschaubild einer Bild-Kachel über den Adapter holen. Schlüssel mit Wert: ändert er sich, wird neu geladen
+const PICS = new Map();
+function tilePic(t, w, h) {
+  if (!t.state) return { text: 'Datenpunkt fehlt' };
+  if (!S.status?.adapter) return { text: 'keine Verbindung zu ioBroker' };
+  const bg = /^#[0-9a-f]{6}$/i.test(t.color || '') ? t.color : theme().mode === 'light' ? '#ffffff' : '#262a33';
+  const key = [t.state, w, h, t.fit, bg, S.values[t.state]].join('|');
+  let p = PICS.get(key);
+  if (!p) {
+    if (PICS.size > 60) PICS.delete(PICS.keys().next().value);
+    PICS.set(key, p = { text: 'lädt …' });
+    const k = Math.min(1, 340 / Math.max(w, h));   // klein genug für eine WebSocket-Nachricht
+    iob('tileimg', { id: t.state, w: Math.round(w * k), h: Math.round(h * k), fit: t.fit || 'contain', bg }, 45000)
+      .then(r => { if (r.img) p.url = 'data:image/jpeg;base64,' + r.img; else p.text = 'kein Bild'; })
+      .catch(e => { p.err = /unbekannte Anfrage/.test(e.message) ? 'Adapter ab 0.6.0 nötig' : e.message; setTimeout(() => PICS.delete(key), 30000); })
+      .finally(renderPreview);
+  }
+  return p;
+}
 function isLocked(t) {
   const raw = t.lock ? S.values[t.lock] : null;
   return raw != null && raw !== '' && (t.lockValue ? String(raw) === t.lockValue : isTrue(raw));
@@ -618,6 +637,15 @@ function tileHtml(t, G) {
       fill = a.fill ? `background:${a.fill};color:${a.fg};` : '';
       inner = `<div class="al" style="color:${a.fill ? a.fg : a.color};width:${t.h >= 2 ? 40 : 24}px">${ico(a.icon)}</div><div class="alsub" style="color:${a.fill ? a.fg : a.subColor}">${esc(a.sub)}</div>
         <div class="alst" style="font-size:${px}px;bottom:${10 + (t.label ? lbPx * 1.25 : 0)}px">${esc(a.text)}</div>${label}`;
+      break;
+    }
+    case 'image': {   // Maße wie imageBuild() in GuiImage.cpp
+      const cover = t.fit === 'cover', lh = t.label ? Math.round(lbPx * 1.25) + 4 : 0, pad = cover ? 0 : 8;
+      const p = tilePic(t, w - 2 * pad, h - 2 * pad - (cover ? 0 : lh));
+      const box = `position:absolute;left:${pad}px;right:${pad}px;top:${pad}px;bottom:${cover ? 0 : pad + lh}px;`;
+      inner = p.url ? `<img src="${p.url}" alt="" draggable="false" style="${box}width:${w - 2 * pad}px;height:${h - 2 * pad - (cover ? 0 : lh)}px;object-fit:${cover ? 'cover' : 'contain'}">`
+        : `<div class="noimg" style="${box}"><span>${ico(p.err ? 'image-off-outline' : 'image-outline')}</span>${esc(p.err || p.text)}</div>`;
+      inner += !t.label ? '' : cover ? `<div class="imlb" style="font-size:${lbPx}px;${t.textColor ? '' : 'color:#fff'}">${esc(t.label)}</div>` : label;
       break;
     }
     case 'goto': {   // ohne eigene Angaben: Icon und Titel der Zielseite
@@ -882,6 +910,10 @@ function renderProps() {
       '<div class="hint">Antippen öffnet die Seite. Ohne eigene Beschriftung oder Icon gelten Titel und Icon der Seite.</div>'; break;
     case 'alarm': h += field('state', 'Befehl', { ph: 'ID, die scharf/unscharf schaltet' }) + field('fb', 'Rückmeldung: Zustand', { ph: 'ID, die den Zustand meldet' }) +
       (t.fb && t.fb === t.state ? '<div class="hint warn">Befehl und Rückmeldung sind derselbe Datenpunkt. Zum Ausprobieren geht das, eine echte Bestätigung der Anlage ist es nicht.</div>' : '') + alarmHtml(t); break;
+    case 'image': h += field('state', 'Datenpunkt mit dem Bild', { ph: 'ID, z. B. …deviceImageURL', hint: 'Enthält eine Adresse (<code>https://…/bild.png</code>), eine Datei in ioBroker (<code>/vis.0/main/bild.png</code>) oder das Bild selbst (<code>data:image/…</code>). JPEG und PNG.' }) +
+      field('fit', 'Darstellung', { options: { '': 'ganz zeigen', cover: 'Kachel ausfüllen (Ränder abschneiden)' } }) +
+      field('every', 'Neu laden alle … Sekunden', { num: 1, ph: 'nur bei Änderung', hint: 'Für Kameras und Karten, deren Adresse gleich bleibt. Mindestens 5, geladen wird nur, solange das Bild zu sehen ist.' }) +
+      '<div class="hint">Das Bild holt der ioBroker-Adapter (ab 0.6.0) und schickt es passend verkleinert ans Panel.</div>'; break;
     case 'slider': h += field('state', 'Datenpunkt', { ph: ID }) +
       `<div class="row2">${field('min', 'Minimum', { num: 1, ph: '0' })}${field('max', 'Maximum', { num: 1, ph: '100' })}</div>
        <div class="row2">${field('step', 'Schritt', { num: 1, ph: '1' })}${field('decimals', 'Nachkomma', { num: 1, ph: 'auto' })}</div>` + field('unit', 'Einheit', { ph: '%' }); break;
@@ -919,7 +951,7 @@ function renderProps() {
   }
   // ---- Aussehen ----
   let look = '';
-  const hasIcon = !['clock', 'text', 'chart', 'wheel', 'alarm'].includes(t.type);
+  const hasIcon = !['clock', 'text', 'chart', 'wheel', 'alarm', 'image'].includes(t.type);
   const iconBtn = (id, v, none) => `<div class="icsel">${v ? ico(v) : ''}<button type="button" class="small ghost" id="${id}">${esc(v || 'wählen')}</button>${v ? `<button type="button" class="small ghost" id="${id}X" title="Icon entfernen">✕</button>` : `<span class="muted small">${none}</span>`}</div>`;
   if (hasIcon) look += `<label>${stateful && t.iconOff ? 'Icon bei „an“' : 'Icon'}</label>${iconBtn('tIcon', t.icon, t.type === 'goto' ? 'wie die Seite' : 'keins')}`;
   if (stateful) look += `<label>Icon bei „aus“</label>${iconBtn('tIconOff', t.iconOff, 'dasselbe')}`;
@@ -961,6 +993,7 @@ function renderProps() {
         if (!S.layout.pages[t.page - 1] && S.layout.pages.length > 1) t.page = S.page === 0 ? 2 : 1;
       }
       if (k === 'type' && v === 'alarm') { if (t.label === 'Neu') t.label = 'Alarmanlage'; delete t.icon; delete t.iconOff; }
+      if (k === 'type' && v === 'image') { if (t.label === 'Neu') delete t.label; delete t.icon; delete t.iconOff; }
       if (k === 'page') renderProps();
       if (k === 'type' || (REDRAW_KEYS.includes(k) && !!v !== !!inp.dataset.had)) renderProps();
       renderPreview(); setDirty();
@@ -1148,7 +1181,7 @@ function expectFor(type, key) {
     'shutter.target': { type: 'number', write: true }, 'color.ct': { type: 'number', write: true },
     'thermostat.state': { type: 'number' }, 'shutter.state': { type: 'number' }, 'chart.state': { type: 'number' },
     'color.state': { type: 'string', write: true }, 'wheel.state': { type: 'string', write: true }, 'wheel.target': { type: 'number', write: true }, 'wheel.power': { type: 'boolean', write: true }, 'thermostat.mode': W, 'button.state': W,
-    'alarm.state': W, 'alarm.rest': { type: 'number' }, 'alarm.trig': { type: 'boolean' },
+    'image.state': { type: 'string' }, 'alarm.state': W, 'alarm.rest': { type: 'number' }, 'alarm.trig': { type: 'boolean' },
     'shutter.up': W, 'shutter.down': W, 'shutter.stop': W,
   };
   return m[type + '.' + key] || {};

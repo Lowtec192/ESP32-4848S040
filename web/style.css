@@ -144,6 +144,8 @@ button:disabled{opacity:.5;cursor:default}
 .tile .st{position:absolute;right:10px;top:10px;font-size:16px}
 .tile .rs{position:absolute;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;background:linear-gradient(135deg,transparent 50%,rgba(255,255,255,.35) 50%)}
 .tile.clock,.tile.text{background:transparent}
+.noimg{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-size:16px;line-height:1.2;opacity:.7;overflow:hidden}.noimg span{width:24px;height:24px;flex:none}
+.imlb{position:absolute;left:6px;bottom:6px;max-width:calc(100% - 12px);box-sizing:border-box;padding:2px 8px;border-radius:8px;background:rgba(0,0,0,.5);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tile.text .tx{position:absolute;inset:10px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:18px;opacity:.67}
 .th-top{position:absolute;left:10px;right:10px;top:8px;display:flex;align-items:center;gap:6px;font-size:20px;font-weight:600}
 .th-top .ist{margin-left:auto;white-space:nowrap}

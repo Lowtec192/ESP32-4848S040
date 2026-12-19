@@ -34,10 +34,13 @@ static bool restartPending = false, reconnectPending = false;
 static uint32_t pendingAt = 0;
 static String updateError;
 
+static bool authOk() {
+  return !settings.webPass.length() || (settings.apiKey.length() && server.header("X-API-Key") == settings.apiKey) ||
+         server.authenticate(settings.webUser.c_str(), settings.webPass.c_str());
+}
+
 static bool auth() {
-  if (!settings.webPass.length()) return true;
-  if (settings.apiKey.length() && server.header("X-API-Key") == settings.apiKey) return true;
-  if (server.authenticate(settings.webUser.c_str(), settings.webPass.c_str())) return true;
+  if (authOk()) return true;
   server.requestAuthentication(BASIC_AUTH, FW_NAME);
   return false;
 }
@@ -706,6 +709,66 @@ static void slideDone() {
   if (ok) sendOk();   // auch wenn das Bild nicht mehr gebraucht wird
 }
 
+// Bild für eine Bild-Kachel vom ioBroker-Adapter, siehe GuiImage.cpp. Bei Rohdaten wertet der Webserver die Parameter
+// der Adresse nicht aus, deshalb stehen die Angaben in den ersten 64 Byte: "WPI1 <n> <w> <h> <cf> <tag>", mit
+// Leerzeichen aufgefüllt
+static const size_t TI_HEAD = 64;
+static char tiHead[TI_HEAD + 1];
+static struct { int n, w, h; char cf[8], tag[20]; } ti;
+static uint8_t *tiBuf = nullptr;
+static size_t tiGot = 0, tiCap = 0;   // Byte insgesamt empfangen, davon Bilddaten erwartet
+static String tiErr;
+
+static void tileImgStart() {
+  tiHead[TI_HEAD] = 0;
+  if (sscanf(tiHead, "WPI1 %d %d %d %7s %19s", &ti.n, &ti.w, &ti.h, ti.cf, ti.tag) != 5) { tiErr = "Kopf fehlt"; return; }
+  tiErr = Gui::imageExpect(ti.n, tiCap);
+  if (tiErr.length()) return;
+  tiBuf = (uint8_t *)heap_caps_malloc(tiCap, MALLOC_CAP_SPIRAM);
+  if (!tiBuf) tiErr = "zu wenig Speicher auf dem Panel";
+}
+
+static void tileImgRaw() {
+  HTTPRaw &raw = server.raw();
+  if (raw.status == RAW_START) {
+    heap_caps_free(tiBuf);
+    tiBuf = nullptr;
+    tiGot = 0;
+    size_t len = server.clientContentLength();
+    tiCap = len > TI_HEAD && len < 4 * 1024 * 1024 ? len - TI_HEAD : 0;
+    tiErr = authOk() ? "" : "Anmeldung nötig";
+  } else if (raw.status == RAW_WRITE) {
+    const uint8_t *p = raw.buf;
+    size_t n = raw.currentSize;
+    if (tiGot < TI_HEAD) {
+      size_t k = min(n, TI_HEAD - tiGot);
+      memcpy(tiHead + tiGot, p, k);
+      tiGot += k;
+      p += k;
+      n -= k;
+      if (tiGot == TI_HEAD && !tiErr.length()) tileImgStart();
+    }
+    if (n && tiBuf && tiGot - TI_HEAD + n <= tiCap) memcpy(tiBuf + (tiGot - TI_HEAD), p, n);
+    tiGot += n;
+  } else if (raw.status == RAW_ABORTED) {
+    heap_caps_free(tiBuf);
+    tiBuf = nullptr;
+  }
+}
+
+static void tileImgDone() {
+  if (!auth()) return;   // dann wurde auch nichts angenommen
+  if (tiBuf && tiGot == TI_HEAD + tiCap) {
+    if (!Gui::imageDeliver(ti.n, ti.w, ti.h, ti.cf, ti.tag, tiBuf, tiCap)) tiErr = "Bild passt nicht";
+  } else {
+    heap_caps_free(tiBuf);
+    if (!tiErr.length()) tiErr = "Übertragung unvollständig";
+  }
+  tiBuf = nullptr;
+  if (tiErr.length()) return sendErr(tiErr);
+  sendOk();
+}
+
 static void apiBackupPost() {
   if (!auth()) return;
   JsonDocument d;
@@ -1025,6 +1088,7 @@ void begin() {
   server.on("/api/backup", HTTP_POST, apiBackupPost);
   server.on("/api/backup/manifest", HTTP_GET, apiBackupManifest);
   server.on("/api/slide", HTTP_POST, slideDone, slideRaw);
+  server.on("/api/tileimg", HTTP_POST, tileImgDone, tileImgRaw);
   server.on("/api/update/sd", HTTP_GET, apiSdUpdateGet);
   server.on("/api/update/sd", HTTP_POST, apiSdUpdatePost);
   server.on("/api/events", HTTP_GET, apiEvents);

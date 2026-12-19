@@ -684,6 +684,7 @@ void loop() {
   }
   lv_timer_handler();
   alarmTick();
+  imageTick();
   if (millis() - lastSec >= 1000) {
     lastSec = millis();
     updateClock();

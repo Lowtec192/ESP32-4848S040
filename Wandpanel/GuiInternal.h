@@ -26,7 +26,7 @@ struct Theme {
 extern Theme th;
 
 enum TileType : uint8_t { T_VALUE, T_SWITCH, T_BUTTON, T_THERMO, T_CLOCK, T_TEXT,
-                          T_SLIDER, T_SHUTTER, T_COLOR, T_CHART, T_SCENE, T_WHEEL, T_GOTO, T_ALARM };
+                          T_SLIDER, T_SHUTTER, T_COLOR, T_CHART, T_SCENE, T_WHEEL, T_GOTO, T_ALARM, T_IMAGE };
 
 // Eine Linie im Verlaufsdiagramm (bis zu 5 je Kachel)
 struct ChartLine {
@@ -60,7 +60,8 @@ struct Tile {
   bool iconOwn = false;                // iconCol ist im Designer festgelegt
   String lock;                         // Datenpunkt, der die Kachel sperrt
   lv_obj_t *lockBox = nullptr;         // Abdeckung, solange gesperrt
-  String sig;                          // Alarmanlage: zuletzt gezeichneter Stand
+  String sig;                          // Alarmanlage, Bild: zuletzt gezeichneter Stand
+  String pic;                          // Bild: Schlüssel in GuiImage.cpp
 };
 
 extern std::vector<Tile> tiles;
@@ -112,6 +113,12 @@ void alarmTick();                              // alle 500 ms: Blinken, Zeitübe
 bool alarmRinging();
 void openAlarm(size_t tileIdx);
 void alarmPopupClosed();
+
+// Bild-Kachel (GuiImage.cpp)
+void imageBuild(Tile &t, const char *label, const lv_font_t *font);
+void imageRefresh(Tile &t);
+void imageValue(const String &id);             // neuer Wert: Bild neu laden
+void imageTick();                              // aus Gui::loop
 int pageOf(lv_obj_t *tile);                    // Seite einer Kachel, -1 = Schnellmenü (Gui.cpp)
 void emitOnly(const String &id, const String &val);   // senden, ohne den Wert gleich anzuzeigen
 

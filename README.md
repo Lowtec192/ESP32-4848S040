@@ -44,6 +44,7 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/ioBroker.esp32-4848s040](https
 - Optionale PIN (bis 8 Ziffern) für WLAN-Wechsel und Update am Panel; ein neues WLAN wird erst getestet und bei Fehlschlag nach 20 s auf das alte zurückgestellt
 - **Farben je Kachel** für Hintergrund, Schrift und Icon, das Icon bei „aus“ getrennt einstellbar
 - **Alarmanlage** scharf und unscharf schalten: Kachel mit Rückmeldung, Countdown, offenen Meldern und Störung, eigene PIN mit Sperre nach Fehlversuchen; bei Alarm wacht das Panel auf und zeigt die Kachel
+- **Bilder** aus ioBroker-Datenpunkten (Adresse, Datei oder `data:`-URL), auf Wunsch regelmäßig neu geladen, z. B. für Kameras
 - **Kacheln sperren** über einen Datenpunkt, z. B. im Urlaub oder wenn niemand da ist
 - Web-Oberfläche im USB-Gate-Design: Übersicht, Seiten-Designer mit Live-Vorschau, Einstellungen, System
 - **Zufälliges Hintergrundbild am Panel** von [picsum.photos](https://picsum.photos) (Designer → Hintergrundbild): das Panel lädt das Bild selbst, wechselt alle 15 min bis täglich oder nur auf Knopfdruck, Unschärfe, schwarz-weiß und Abdunkeln einstellbar; das letzte Bild bleibt über einen Neustart erhalten. Gefällt eins, speichert „In die Diashow“ es auf der Karte oder in ioBroker
@@ -192,6 +193,7 @@ Ist ein Passwort gesetzt, gilt Basic-Auth oder der Header `X-API-Key`.
 | GET/POST | `/api/backup` | Sicherungen auflisten; `{"action":"create"}`, `{"action":"restore","name","files","settings","wifi","identity"}`, `{"action":"delete","name"}` |
 | GET | `/api/backup/manifest` | für den ioBroker-Adapter: Gerät, Einstellungen und Dateiliste des internen Speichers; Passwörter nur, wenn sich die Anfrage mit API-Schlüssel oder Web-Passwort ausweist |
 | POST | `/api/slide` | nächstes Bild der Diashow vom Adapter (JPEG, roh); wird verworfen, wenn gerade keins erwartet wird |
+| POST | `/api/tileimg` | Bild für eine Bild-Kachel vom Adapter: 64 Byte Kopf `WPI1 <n> <w> <h> <565\|565a8\|jpg> <tag>`, dann die Bilddaten; wird abgelehnt, wenn das Panel es nicht angefragt hat |
 | GET/POST | `/api/update/sd` | Firmware-Dateien auf der Karte; `{"path":"/Wandpanel-x.y.z.bin"}` installiert |
 | GET | `/api/events` | Ereignisprotokoll (letzte 150 Einträge) |
 | GET | `/api/touch` | aktuelle Touch-Punkte (`n`, `large`, `maxSize`, `points` mit `x`,`y`,`s`) |
@@ -240,6 +242,7 @@ Speicher im Adapter (ab 0.19.0, Adapter 0.5.0): `info` enthält zusätzlich `"bo
 | Panel → Adapter | `{"t":"histq","req":1,"id":"…","h":24,"n":96}` | Verlauf anfordern |
 | Adapter → Panel | `{"t":"hist","req":1,"id":"…","h":24,"v":[21.5,null,…]}` | gleich lange Abschnitte, der letzte endet jetzt; `null` = Lücke |
 | Panel → Adapter | `{"t":"slideq","w":800,"h":480,"shuffle":true}` | nächstes Bild; Antwort als `POST /api/slide` oder `{"t":"slide","none":true}` |
+| Panel → Adapter | `{"t":"imgq","n":7,"id":"…","w":212,"h":166,"fit":"contain","tag":"…"}` | Bild für eine Kachel; Antwort als `POST /api/tileimg` oder `{"t":"img","n":7,"none"\|"same":true}` bzw. `"error":"…"` |
 | Panel → Adapter | `{"t":"bak"}` | Einstellungen oder Dateien geändert |
 | Adapter → Panel | `{"t":"bakoffer","id":7,"name":"…","ts":<ms>,"same":false}` | Sicherung für ein frisches Panel; Bestätigung mit `{"t":"bakrestore","id":7}` |
 | Adapter → Panel | `{"t":"progress","text":"…","pct":40}` | Fortschrittsanzeige, `pct` -1 schließt sie |
@@ -267,6 +270,7 @@ Werte werden immer als Text übertragen. Den Typ (Zahl/Bool) wandelt der Adapter
 | `scene` | `actions` (je Zeile `ID=Wert`, `page=2`), `fb`, `fbValue`, `iconOff` (mit `fb`: Icon bei „aus“) |
 | `goto` | `page` (Zielseite, 1 = erste); ohne `label`/`icon` gelten Titel und Icon der Zielseite |
 | `alarm` | `state` (Befehl), `fb` (gemeldeter Zustand), `alarmModes` (Liste aus `k` off/away/home/night, `cmd` gesendeter Wert, `fb` zugehöriger Zustand, ohne Angabe wie `cmd`, mehrere mit Komma, `label`, `pin`), optional `trig` (Alarm), `rest` (Restzeit in s), `arming` (Zustandswert „wird scharf“, Vorgabe 9), `open` (offene Melder: Anzahl oder Text), `fault` (Störung), `stay` (bei Alarm nicht auf die Seite springen) |
+| `image` | `state` (Datenpunkt mit Adresse, ioBroker-Datei oder `data:`-Bild), `fit` (`cover` = Kachel ausfüllen, sonst ganz zeigen), `every` (neu laden alle … Sekunden, mindestens 5) – braucht den ioBroker-Adapter ab 0.6.0 |
 | `slider` | `state`, `min`, `max`, `step`, `unit`, `decimals` |
 | `shutter` | `state` (Position), `target` (Sollposition), `up`/`down`/`stop` + `upValue`/`downValue`/`stopValue`, `invert` |
 | `color` | `state` (`#RRGGBB`), `ct` (Farbtemperatur), `ctMin`, `ctMax`, `ctMired` |

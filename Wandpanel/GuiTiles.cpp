@@ -900,12 +900,14 @@ void refreshTile(Tile &t) {
       }
       break;
     }
+    case T_IMAGE: imageRefresh(t); break;
     default:
       break;
   }
 }
 
 void onValue(const String &id, const String &val) {
+  imageValue(id);
   for (auto &t : tiles)
     if (t.state == id || t.target == id || t.fb == id || t.ct == id || t.mode == id || t.power == id ||
         (t.type == T_CHART && chartHasState(t, id)) || alarmHas(t, id)) {
@@ -1188,7 +1190,8 @@ static TileType parseType(const char *type) {
   static const struct { const char *n; TileType t; } M[] = {
       {"switch", T_SWITCH}, {"button", T_BUTTON}, {"thermostat", T_THERMO}, {"clock", T_CLOCK},
       {"text", T_TEXT}, {"slider", T_SLIDER}, {"shutter", T_SHUTTER}, {"color", T_COLOR}, {"wheel", T_WHEEL},
-      {"chart", T_CHART}, {"scene", T_SCENE}, {"goto", T_GOTO}, {"alarm", T_ALARM}};
+      {"chart", T_CHART}, {"scene", T_SCENE}, {"goto", T_GOTO}, {"alarm", T_ALARM},
+      {"image", T_IMAGE}};
   for (auto &m : M)
     if (!strcmp(type, m.n)) return m.t;
   return T_VALUE;
@@ -1596,6 +1599,7 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
       }
       break;
     }
+    case T_IMAGE: imageBuild(t, label, labelFont(c, &font_text_16)); break;
     case T_TEXT: {
       lv_obj_set_style_bg_opa(o, c["bg"] | false ? th.tileOpa : LV_OPA_TRANSP, 0);
       t.value = mkLabel(o, labelFont(c, big ? &font_text_20 : &font_text_16), c["text"] | "");
