@@ -39,6 +39,7 @@ void Settings::load() {
   webPass = prefs.getString("wweb", webPass);
   apiKey = prefs.getString("apikey", apiKey);
   menuPin = prefs.getString("mpin", menuPin);
+  alarmPin = prefs.getString("apin", alarmPin);
   brightness = prefs.getUChar("bri", brightness);
   dimBrightness = prefs.getUChar("dimbri", dimBrightness);
   dimAfter = prefs.getUShort("dimaft", dimAfter);
@@ -102,6 +103,7 @@ void Settings::save() {
   prefs.putString("wweb", webPass);
   prefs.putString("apikey", apiKey);
   prefs.putString("mpin", menuPin);
+  prefs.putString("apin", alarmPin);
   prefs.putUChar("bri", brightness);
   prefs.putUChar("dimbri", dimBrightness);
   prefs.putUShort("dimaft", dimAfter);
@@ -210,11 +212,13 @@ void Settings::toJson(JsonObject o, bool withSecrets) const {
   o["webPassSet"] = webPass.length() > 0;
   o["apiKeySet"] = apiKey.length() > 0;
   o["menuPinSet"] = menuPin.length() > 0;
+  o["alarmPinSet"] = alarmPin.length() > 0;
   if (withSecrets) {   // nur für die Sicherung auf der SD-Karte
     o["apiKey"] = apiKey;
     o["wifiPass"] = wifiPass;
     o["webPass"] = webPass;
     o["menuPin"] = menuPin;
+    o["alarmPin"] = alarmPin;
   }
 }
 
@@ -245,12 +249,15 @@ bool Settings::fromJson(JsonObjectConst o) {
   if (o["wifiPass"].is<const char *>()) { wifiPass = o["wifiPass"].as<const char *>(); netChanged = true; }
   if (o["webPass"].is<const char *>()) webPass = o["webPass"].as<const char *>();
   if (o["apiKey"].is<const char *>()) apiKey = o["apiKey"].as<const char *>();
-  if (o["menuPin"].is<const char *>()) {
-    String p = o["menuPin"].as<const char *>();
+  auto takePin = [&](const char *k, String &dst) {
+    if (!o[k].is<const char *>()) return;
+    String p = o[k].as<const char *>();
     bool ok = p.length() <= 8;
     for (char ch : p) ok &= isdigit((unsigned char)ch);
-    if (ok) menuPin = p;   // nur Ziffern, leer = aus
-  }
+    if (ok) dst = p;   // nur Ziffern, leer = aus
+  };
+  takePin("menuPin", menuPin);
+  takePin("alarmPin", alarmPin);
   takeStr(o, "webUser", webUser);
   if (!webUser.length()) webUser = "admin";
   takeStr(o, "ntp", ntp);

@@ -307,7 +307,7 @@ function iob(cmd, extra, timeout = 60000) {
 // ---------------- Übersicht ----------------
 function layoutIds() {
   const ids = new Set();
-  for (const p of S.layout?.pages || []) for (const t of p.tiles || []) for (const k of ['state', 'target', 'fb', 'lock']) if (t[k]) ids.add(t[k]);
+  for (const p of S.layout?.pages || []) for (const t of p.tiles || []) for (const k of ['state', 'target', 'fb', 'lock', 'trig', 'rest', 'open', 'fault']) if (t[k]) ids.add(t[k]);
   return ids;
 }
 function renderValues() {
@@ -336,7 +336,7 @@ function renderPageBtns() {
 $('#toastBtn').onclick = async () => { const t = $('#toastText').value.trim(); if (!t) return; await api('/api/display', { json: { toast: t } }); $('#toastText').value = ''; };
 
 // ---------------- Designer ----------------
-const TYPES = { value: 'Wert', switch: 'Schalter', button: 'Taster', scene: 'Szene', goto: 'Seite öffnen', slider: 'Schieberegler', shutter: 'Rollladen',
+const TYPES = { value: 'Wert', switch: 'Schalter', button: 'Taster', scene: 'Szene', goto: 'Seite öffnen', alarm: 'Alarmanlage', slider: 'Schieberegler', shutter: 'Rollladen',
   color: 'Farbe / Farbtemperatur', wheel: 'Farbkreis', thermostat: 'Thermostat', chart: 'Verlauf', clock: 'Uhr', text: 'Text' };
 const PV = { W: 480, H: 480, HDR: 48, GAP: 8, TOP: 6 };
 const LBL_PX = { s: 16, m: 20, l: 28 }, VAL_PX = { s: 20, m: 28, l: 48, xl: 96 };
@@ -575,7 +575,8 @@ function isLocked(t) {
 }
 function tileHtml(t, G) {
   const w = G.w(t.w), h = G.h(t.h), big = t.w >= 2 || t.h >= 2, v = S.values, narrow = w < NARROW_W, fixed = !!t.valueSize;
-  let inner = '', cls = 'tile ' + t.type;
+  let inner = '', fill = '', cls = 'tile ' + t.type;
+  const tc = tileColors(t);
   const lbPx = fsz(LBL_PX, t.labelSize, 16);
   const label = `<div class="lb" style="font-size:${lbPx}px">${esc(t.label || '')}</div>`;
   const vpx = def => fsz(VAL_PX, t.valueSize, def);
@@ -608,6 +609,14 @@ function tileHtml(t, G) {
       let on = false;
       if (t.fb) { const raw = v[t.fb]; on = t.fbValue ? raw === t.fbValue : isTrue(raw); if (on) cls += ' on'; }
       inner = `<div class="ic">${ico(t.iconOff && t.fb && !on ? t.iconOff : t.icon)}</div>${label}`;
+      break;
+    }
+    case 'alarm': {
+      const a = alarmView(t, tc.txt); if (a.brief && w < 150) a.text = a.brief;
+      const px = fitPx(a.text, vpx(t.h >= 2 || w >= 300 ? 28 : 20), w - 20, fixed)[0];
+      fill = a.fill ? `background:${a.fill};color:${a.fg};` : '';
+      inner = `<div class="al" style="color:${a.fill ? a.fg : a.color};width:${t.h >= 2 ? 40 : 24}px">${ico(a.icon)}</div><div class="alsub" style="color:${a.fill ? a.fg : a.subColor}">${esc(a.sub)}</div>
+        <div class="alst" style="font-size:${px}px;bottom:${10 + (t.label ? lbPx * 1.25 : 0)}px">${esc(a.text)}</div>${label}`;
       break;
     }
     case 'goto': {   // ohne eigene Angaben: Icon und Titel der Zielseite
@@ -718,12 +727,12 @@ function tileHtml(t, G) {
       inner = `<div class="tx" style="font-size:${fsz(LBL_PX, t.labelSize, big ? 20 : 16)}px">${esc(t.text || '')}</div>`;
       break;
   }
-  const on = cls.includes(' on'), tc = tileColors(t), stateful = t.type === 'switch' || ((t.type === 'button' || t.type === 'scene') && t.fb);
+  const on = cls.includes(' on'), stateful = t.type === 'switch' || ((t.type === 'button' || t.type === 'scene') && t.fb);
   const ic = on ? (tc.own ? `--ic:${tc.icon};` : '') : `--ic:${stateful ? tc.iconOff : tc.icon};`;
   let bg = '';
   if (t.color && !cls.includes(' on')) bg = `background:${t.color};`;
   else if ((t.type === 'clock' || t.type === 'text') && !t.bg) bg = 'background:transparent;box-shadow:none;';
-  return `<div class="${cls}" style="left:${G.x(t.col)}px;top:${G.y(t.row)}px;width:${w}px;height:${h}px;${bg}${on ? '' : `color:${tc.txt};`}${ic}">${inner}${isLocked(t) ? `<div class="lk">${ico('lock')}</div>` : ''}<div class="rs"></div></div>`;
+  return `<div class="${cls}" style="left:${G.x(t.col)}px;top:${G.y(t.row)}px;width:${w}px;height:${h}px;${bg}${on ? '' : `color:${tc.txt};`}${ic}${fill}">${inner}${isLocked(t) ? `<div class="lk">${ico('lock')}</div>` : ''}<div class="rs"></div></div>`;
 }
 
 function hexRgba(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
@@ -817,14 +826,14 @@ function field(key, label, opt = {}) {
   if (ID_KEYS.includes(key) && !opt.num) return `<label>${label}<span class="idrow"><input data-k="${key}" value="${esc(v)}" placeholder="${esc(opt.ph || '')}"><button type="button" class="small ghost" data-pick="${key}" title="Datenpunkt aus ioBroker auswählen">Auswählen</button></span></label>${hint}`;
   return `<label>${label}<input data-k="${key}" ${opt.num ? 'type="number" step="any"' : ''} value="${esc(v)}" placeholder="${esc(opt.ph || '')}"></label>${hint}`;
 }
-const ID_KEYS = ['state', 'target', 'fb', 'ct', 'mode', 'power', 'up', 'down', 'stop', 'lock'];
+const ID_KEYS = ['state', 'target', 'fb', 'ct', 'mode', 'power', 'up', 'down', 'stop', 'lock', 'trig', 'rest', 'open', 'fault'];
 const REDRAW_KEYS = ['mode', 'power', 'fb', 'lock'];   // weitere Felder hängen davon ab, ob etwas eingetragen ist
 const MODE_PRESETS = {
   'Alexa/Smart Home': 'OFF=Aus;HEAT=Heizen;AUTO=Auto;ECO=Eco',
   'Zigbee': 'off=Aus;heat=Heizen;auto=Auto',
   'Homematic IP': '0=Auto;1=Manuell;2=Urlaub',
 };
-const VALUE_SIZED = ['value', 'switch', 'thermostat', 'slider', 'shutter', 'chart', 'clock'];
+const VALUE_SIZED = ['value', 'switch', 'thermostat', 'slider', 'shutter', 'chart', 'clock', 'alarm'];
 function renderProps() {
   const box = $('#props'), p = curPage();
   if (S.tile < 0 || !p.tiles[S.tile]) S.tile = -1;
@@ -870,6 +879,8 @@ function renderProps() {
       field('fb', 'Rückmeldung (optional)', { ph: 'ID, die „aktiv“ anzeigt' }) + field('fbValue', 'Aktiv bei Wert', { ph: 'true' }); break;
     case 'goto': h += field('page', 'Seite', { options: { ...(S.layout.pages[t.page - 1] ? {} : { '': 'bitte wählen …' }), ...Object.fromEntries(S.layout.pages.map((x, i) => [i + 1, `${i + 1}. ${esc(x.title || 'Seite')}`])) } }) +
       '<div class="hint">Antippen öffnet die Seite. Ohne eigene Beschriftung oder Icon gelten Titel und Icon der Seite.</div>'; break;
+    case 'alarm': h += field('state', 'Befehl', { ph: 'ID, die scharf/unscharf schaltet' }) + field('fb', 'Rückmeldung: Zustand', { ph: 'ID, die den Zustand meldet' }) +
+      (t.fb && t.fb === t.state ? '<div class="hint warn">Befehl und Rückmeldung sind derselbe Datenpunkt. Zum Ausprobieren geht das, eine echte Bestätigung der Anlage ist es nicht.</div>' : '') + alarmHtml(t); break;
     case 'slider': h += field('state', 'Datenpunkt', { ph: ID }) +
       `<div class="row2">${field('min', 'Minimum', { num: 1, ph: '0' })}${field('max', 'Maximum', { num: 1, ph: '100' })}</div>
        <div class="row2">${field('step', 'Schritt', { num: 1, ph: '1' })}${field('decimals', 'Nachkomma', { num: 1, ph: 'auto' })}</div>` + field('unit', 'Einheit', { ph: '%' }); break;
@@ -907,7 +918,7 @@ function renderProps() {
   }
   // ---- Aussehen ----
   let look = '';
-  const hasIcon = !['clock', 'text', 'chart', 'wheel'].includes(t.type);
+  const hasIcon = !['clock', 'text', 'chart', 'wheel', 'alarm'].includes(t.type);
   const iconBtn = (id, v, none) => `<div class="icsel">${v ? ico(v) : ''}<button type="button" class="small ghost" id="${id}">${esc(v || 'wählen')}</button>${v ? `<button type="button" class="small ghost" id="${id}X" title="Icon entfernen">✕</button>` : `<span class="muted small">${none}</span>`}</div>`;
   if (hasIcon) look += `<label>${stateful && t.iconOff ? 'Icon bei „an“' : 'Icon'}</label>${iconBtn('tIcon', t.icon, t.type === 'goto' ? 'wie die Seite' : 'keins')}`;
   if (stateful) look += `<label>Icon bei „aus“</label>${iconBtn('tIconOff', t.iconOff, 'dasselbe')}`;
@@ -921,6 +932,10 @@ function renderProps() {
   look += `<h5>Schriftgröße</h5><div class="row2">${field('labelSize', t.type === 'clock' ? 'Datum' : t.type === 'text' ? 'Text' : 'Beschriftung', { options: SIZE_LBL })}${VALUE_SIZED.includes(t.type) ? field('valueSize', t.type === 'clock' ? 'Uhrzeit' : 'Wert', { options: SIZE_VAL }) : ''}</div>`;
   // ---- Bedienung ----
   let use = '';
+  if (t.type === 'alarm') use += (S.settings?.alarmPinSet ? '<div class="hint">Unscharf schalten verlangt die Alarm-PIN. Nach 5 falschen Eingaben sperrt das Panel, erst 1 Minute, dann immer länger.</div>'
+    : '<div class="hint warn">Noch keine Alarm-PIN gesetzt: Jeder am Panel kann unscharf schalten. Einrichten unter <a data-tabgo="settings">Einstellungen</a> → Zugang.</div>') +
+    (S.settings?.webPassSet ? '' : '<div class="hint warn">Ohne Passwort für die Web-Oberfläche kann jeder im Netz die PIN ändern.</div>') +
+    field('pinArm', 'PIN auch zum Scharfschalten', { type: 'check' }) + field('stay', 'Bei Alarm nicht auf diese Seite springen', { type: 'check' });
   if (twoIcons) use += field('confirm', 'Vor dem Auslösen nachfragen', { type: 'check' });
   use += field('longAction', 'Langes Drücken', { area: 2, ph: 'page=1\noder ID=Wert', hint: 'Optional, je Zeile <code>ID=Wert</code> oder <code>page=2</code>.' });
   use += field('lock', 'Sperren über Datenpunkt', { ph: 'ID, z. B. 0_userdata.0.urlaub' }) +
@@ -941,15 +956,18 @@ function renderProps() {
         if (t.icon === 'lightbulb') delete t.icon;
         if (!S.layout.pages[t.page - 1] && S.layout.pages.length > 1) t.page = S.page === 0 ? 2 : 1;
       }
+      if (k === 'type' && v === 'alarm') { if (t.label === 'Neu') t.label = 'Alarmanlage'; delete t.icon; delete t.iconOff; }
       if (k === 'page') renderProps();
       if (k === 'type' || (REDRAW_KEYS.includes(k) && !!v !== !!inp.dataset.had)) renderProps();
       renderPreview(); setDirty();
     };
     if (inp.value) inp.dataset.had = '1';
-    inp.oninput = REDRAW_KEYS.includes(k) ? null : upd; inp.onchange = upd;
+    inp.oninput = REDRAW_KEYS.includes(k) ? null : upd;
+    inp.onchange = t.type === 'alarm' && (k === 'state' || k === 'fb') ? () => { upd(); renderProps(); } : upd;   // Hinweis „derselbe Datenpunkt“
   });
   box.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => openPicker(t, b.dataset.pick, b.closest('label').firstChild.textContent.trim()));
   if (t.type === 'chart') bindChartLines(box, t);
+  if (t.type === 'alarm') bindAlarm(box, t);
   box.querySelectorAll('[data-preset]').forEach(a => a.onclick = () => { t.modes = MODE_PRESETS[a.dataset.preset]; renderProps(); renderPreview(); setDirty(); });
   const q = s => box.querySelector(s);
   if (q('#tIcon')) q('#tIcon').onclick = () => pickIcon(n => { t.icon = n; renderProps(); renderPreview(); setDirty(); });
@@ -979,6 +997,56 @@ function chartLines(t) {
   return L;
 }
 function chartRight(t) { return (t.lines || []).some(l => l.axis === 'r'); }
+// ---- Alarmanlage: Schaltzustände mit Befehl, Rückmeldung und Text (wie alarmModes() in GuiAlarm.cpp) ----
+const ALARM_KINDS = { off: 'unscharf', away: 'extern scharf', home: 'intern scharf', night: 'Nacht' };
+const ALARM_TEXT = { off: 'Unscharf', away: 'Extern scharf', home: 'Intern scharf', night: 'Nachtruhe' };
+const ALARM_ICON = { off: 'shield-off-outline', away: 'shield-lock', home: 'shield-home', night: 'shield-moon' };
+const alarmDefault = () => [{ k: 'off', cmd: '0' }, { k: 'away', cmd: '1' }, { k: 'home', cmd: '2' }, { k: 'night', cmd: '3' }];
+function alarmModes(t) {
+  let m = (t.alarmModes || []).filter(x => (x.cmd ?? '') !== ''); if (!m.length) m = alarmDefault();
+  return m.map(x => ({ kind: x.k || 'away', cmd: String(x.cmd), fb: String(x.fb || x.cmd), label: x.label || ALARM_TEXT[x.k || 'away'] }));
+}
+const inList = (list, v) => String(list || '').split(',').some(p => p.trim() && p.trim().toLowerCase() === String(v).toLowerCase());
+function alarmListText(raw, one) {
+  const v = String(raw ?? '').trim(); if (!v || ['false', 'null', '[]', '-', '–', 'keine', 'none', 'nein'].includes(v.toLowerCase())) return '';
+  const n = toNum(v); if (n != null) return n ? `${Math.trunc(n)} ${one}` : ''; return isTrue(v) ? one : v;
+}
+function alarmView(t, txt) {
+  const v = S.values, raw = String(v[t.fb] ?? '').trim(), rest = Math.max(0, toNum(v[t.rest]) || 0), m = raw ? alarmModes(t).find(x => inList(x.fb, raw)) : null;
+  const fault = alarmListText(v[t.fault], 'Störung'), open = alarmListText(v[t.open], 'offen'), red = '#d9534f', wait = '#f0a030';
+  const r = { icon: 'shield-outline', color: txt, text: '–', sub: fault ? 'Störung' : open ? (open.length <= 10 ? open : 'offen') : '', subColor: fault ? red : wait };
+  if (t.trig && isTrue(v[t.trig])) return { ...r, icon: 'shield-alert', text: 'ALARM', sub: '', fill: '#d32f2f', fg: '#ffffff' };
+  if (!t.fb) { r.text = 'Rückmeldung fehlt'; r.brief = 'einrichten'; }
+  else if ((raw && inList(t.arming, raw)) || (m && m.kind === 'off' && rest)) Object.assign(r, { icon: 'shield-sync', text: rest ? `scharf in ${Math.trunc(rest)} s` : 'wird scharf …', fill: wait, fg: '#14181d' });
+  else if (m && rest) Object.assign(r, { icon: 'shield-alert', text: `noch ${Math.trunc(rest)} s`, fill: wait, fg: '#14181d' });
+  else if (m) Object.assign(r, { icon: ALARM_ICON[m.kind] || ALARM_ICON.away, text: m.label, color: m.kind === 'off' ? '#5cb85c' : red });
+  else if (raw) r.text = 'Zustand ' + raw;
+  return r;
+}
+function alarmHtml(t) {
+  const list = t.alarmModes || alarmDefault();
+  return `<h4 class="sub">Schaltzustände</h4>
+    ${list.map((m, i) => `<div class="almode"><select data-am="${i}" data-f="k" title="Art">${Object.entries(ALARM_KINDS).map(([k, n]) => `<option value="${k}" ${k === m.k ? 'selected' : ''}>${n}</option>`).join('')}</select>` +
+    `<input data-am="${i}" data-f="label" title="Text auf der Kachel" value="${esc(m.label || '')}" placeholder="${esc(ALARM_TEXT[m.k])}"><button type="button" class="small ghost" data-amdel="${i}" title="Zustand entfernen" ${list.length < 2 ? 'disabled' : ''}>✕</button>` +
+    `<label>Befehl<input data-am="${i}" data-f="cmd" value="${esc(m.cmd ?? '')}"></label><label>Rückmeldung<input data-am="${i}" data-f="fb" value="${esc(m.fb || '')}" placeholder="${esc(m.cmd ?? '')}"></label></div>`).join('')}
+    ${list.length < 6 ? '<button type="button" class="small ghost" id="amAdd">+ Zustand</button>' : ''}
+    <div class="hint">„Befehl“ wird gesendet, an „Rückmeldung“ erkennt die Kachel den Zustand (leer = derselbe Wert, mehrere mit Komma).</div>
+    ${list.some(m => m.k === 'off') ? '' : '<div class="hint warn">Es gibt keinen Zustand „unscharf“.</div>'}
+    <h4 class="sub">Weitere Rückmeldungen (optional)</h4>
+    ${field('trig', 'Alarm ausgelöst', { ph: 'ID, true = Alarm' })}${field('rest', 'Restzeit in Sekunden', { ph: 'ID, Countdown beim Gehen und Kommen' })}
+    ${field('arming', 'Zustandswert „wird scharf“', { ph: 'falls die Anlage das meldet' })}
+    ${field('open', 'Offene Melder', { ph: 'ID, Anzahl oder Namen' })}${field('fault', 'Störung', { ph: 'ID, true, Anzahl oder Text' })}`;
+}
+function bindAlarm(box, t) {
+  const list = () => t.alarmModes || (t.alarmModes = alarmDefault());
+  box.querySelectorAll('[data-am]').forEach(i => i.onchange = () => {
+    const m = list()[+i.dataset.am], f = i.dataset.f; if (!m) return;
+    if (i.value.trim() === '' && f !== 'cmd') delete m[f]; else m[f] = i.value.trim();
+    renderProps(); renderPreview(); setDirty();
+  });
+  box.querySelectorAll('[data-amdel]').forEach(b => b.onclick = () => { list().splice(+b.dataset.amdel, 1); renderProps(); renderPreview(); setDirty(); });
+  const add = box.querySelector('#amAdd'); if (add) add.onclick = () => { list().push({ k: 'away', cmd: '' }); renderProps(); renderPreview(); setDirty(); };
+}
 function chartLinesHtml(t, ID) {
   const extra = t.lines || [];
   const col1 = t.lineColor || accentColor();
@@ -1044,6 +1112,7 @@ function expectFor(type, key) {
     'shutter.target': { type: 'number', write: true }, 'color.ct': { type: 'number', write: true },
     'thermostat.state': { type: 'number' }, 'shutter.state': { type: 'number' }, 'chart.state': { type: 'number' },
     'color.state': { type: 'string', write: true }, 'wheel.state': { type: 'string', write: true }, 'wheel.target': { type: 'number', write: true }, 'wheel.power': { type: 'boolean', write: true }, 'thermostat.mode': W, 'button.state': W,
+    'alarm.state': W, 'alarm.rest': { type: 'number' }, 'alarm.trig': { type: 'boolean' },
     'shutter.up': W, 'shutter.down': W, 'shutter.stop': W,
   };
   return m[type + '.' + key] || {};
@@ -1535,7 +1604,8 @@ async function loadSettings() {
     $('#s_hostname').placeholder = s.hostnameDefault;
     $('#s_wifiPass').value = ''; $('#s_webPass').value = ''; $('#s_apiKey').value = '';
     $('#webPassInfo').textContent = s.webPassSet ? 'Ein Passwort ist gesetzt. Leer lassen = unverändert, ein Leerzeichen = Passwort entfernen.' : 'Kein Passwort gesetzt – die Oberfläche ist im Netz frei erreichbar.';
-    $('#s_menuPin').value = '';
+    $('#s_menuPin').value = ''; $('#s_alarmPin').value = '';
+    $('#alarmPinInfo').textContent = s.alarmPinSet ? 'Eine PIN ist gesetzt. Ein Leerzeichen eintragen = PIN entfernen. Vergessene PIN einfach überschreiben.' : 'Keine PIN – jeder am Panel kann unscharf schalten. Nur Ziffern, bis 8 Stellen.';
     $('#menuPinInfo').textContent = s.menuPinSet ? 'Eine PIN ist gesetzt. Ein Leerzeichen eintragen = PIN entfernen.' : 'Keine PIN – WLAN und Update sind am Panel frei zugänglich. Nur Ziffern, bis 8 Stellen.';
     $('#apiKeyInfo').textContent = s.apiKeySet ? 'Ein Schlüssel ist gesetzt. Ein Leerzeichen eintragen = Schlüssel entfernen.' : 'Kein Schlüssel gesetzt – der Adapter verbindet sich ohne.';
     $('#userBox').classList.toggle('hidden', !s.webPassSet);
@@ -1607,7 +1677,7 @@ $('#scanBtn').onclick = async () => {
 $('#setSave').onclick = async () => {
   const o = {};
   for (const k of SET_FIELDS) { const el = $('#s_' + k); if (!el) continue; o[k] = el.type === 'checkbox' ? el.checked : (el.value === 'true' || el.value === 'false') ? el.value === 'true' : (el.type === 'number' || el.type === 'range' || (el.tagName === 'SELECT' && !el.dataset.str)) ? +el.value : el.value; }
-  for (const k of ['wifiPass', 'webPass', 'apiKey', 'menuPin']) { const v = $('#s_' + k).value; if (v !== '') o[k] = v.trim() === '' ? '' : v; }
+  for (const k of ['wifiPass', 'webPass', 'apiKey', 'menuPin', 'alarmPin']) { const v = $('#s_' + k).value; if (v !== '') o[k] = v.trim() === '' ? '' : v; }
   try {
     const r = await api('/api/settings', { json: o });
     $('#setMsg').innerHTML = '<span class="ok">Gespeichert.</span>' + (r.restart ? ' Das Panel startet wegen der Bildausgabe neu …' : r.reconnect ? ' WLAN verbindet neu – die Seite ist evtl. kurz nicht erreichbar.' : '');

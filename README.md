@@ -43,6 +43,7 @@ Der passende ioBroker-Adapter liegt in [Lowtec192/ioBroker.esp32-4848s040](https
 - Beleuchtung mit gleichmäßiger Kennlinie, weichem Überblenden und Abgleich des nutzbaren Bereichs (PWM-Frequenz, Unter-/Obergrenze) unter **Einstellungen → Anzeige**
 - Optionale PIN (bis 8 Ziffern) für WLAN-Wechsel und Update am Panel; ein neues WLAN wird erst getestet und bei Fehlschlag nach 20 s auf das alte zurückgestellt
 - **Farben je Kachel** für Hintergrund, Schrift und Icon, das Icon bei „aus“ getrennt einstellbar
+- **Alarmanlage** scharf und unscharf schalten: Kachel mit Rückmeldung, Countdown, offenen Meldern und Störung, eigene PIN mit Sperre nach Fehlversuchen; bei Alarm wacht das Panel auf und zeigt die Kachel
 - **Kacheln sperren** über einen Datenpunkt, z. B. im Urlaub oder wenn niemand da ist
 - Web-Oberfläche im USB-Gate-Design: Übersicht, Seiten-Designer mit Live-Vorschau, Einstellungen, System
 - **Zufälliges Hintergrundbild am Panel** von [picsum.photos](https://picsum.photos) (Designer → Hintergrundbild): das Panel lädt das Bild selbst, wechselt alle 15 min bis täglich oder nur auf Knopfdruck, Unschärfe, schwarz-weiß und Abdunkeln einstellbar; das letzte Bild bleibt über einen Neustart erhalten. Gefällt eins, speichert „In die Diashow“ es auf der Karte oder in ioBroker
@@ -264,6 +265,7 @@ Werte werden immer als Text übertragen. Den Typ (Zahl/Bool) wandelt der Adapter
 | `button` | `state`, `value`, `fb`, `fbValue`, `iconOff` (mit `fb`: Icon bei „aus“) |
 | `scene` | `actions` (je Zeile `ID=Wert`, `page=2`), `fb`, `fbValue`, `iconOff` (mit `fb`: Icon bei „aus“) |
 | `goto` | `page` (Zielseite, 1 = erste); ohne `label`/`icon` gelten Titel und Icon der Zielseite |
+| `alarm` | `state` (Befehl), `fb` (gemeldeter Zustand), `alarmModes` (Liste aus `k` off/away/home/night, `cmd` gesendeter Wert, `fb` zugehöriger Zustand, ohne Angabe wie `cmd`, mehrere mit Komma, `label`), optional `trig` (Alarm), `rest` (Restzeit in s), `arming` (Zustandswert „wird scharf“), `open` (offene Melder: Anzahl oder Text), `fault` (Störung), `pinArm` (PIN auch zum Scharfschalten), `stay` (bei Alarm nicht auf die Seite springen) |
 | `slider` | `state`, `min`, `max`, `step`, `unit`, `decimals` |
 | `shutter` | `state` (Position), `target` (Sollposition), `up`/`down`/`stop` + `upValue`/`downValue`/`stopValue`, `invert` |
 | `color` | `state` (`#RRGGBB`), `ct` (Farbtemperatur), `ctMin`, `ctMax`, `ctMired` |
@@ -278,6 +280,7 @@ Alle Kacheln: `col`, `row`, `w`, `h`, `label`, `icon` (eingebaut oder `u:name` f
 
 - **Farben:** `#RRGGBB`. Ohne `textColor` wählt das Panel dunkle oder helle Schrift, wenn die normale auf `color` kaum lesbar wäre.
 - **Sperren:** Solange der Datenpunkt `lock` den Wert `lockValue` hat (ohne Angabe: `true`/`1`/`on`), ist die Kachel abgedunkelt, trägt ein Schloss und reagiert nicht. Ohne bekannten Wert ist sie frei. Das ist eine Bediensperre am Panel, kein Zugriffsschutz: Der Datenpunkt lässt sich über ioBroker und die Web-Oberfläche weiter setzen.
+- **Alarmanlage:** Das Panel ist nur das Bedienteil, Überwachung und Verzögerungen laufen in ioBroker. Angezeigt wird nur der gemeldete Zustand, nie der eigene Befehl; ohne Bestätigung innerhalb von 8 s steht dort „keine Rückmeldung“. Die PIN steht in den Einstellungen (`alarmPin`), nicht im Layout. Nach 5 falschen Eingaben sperrt sie 1 Minute, dann jeweils doppelt so lang (höchstens 15 Minuten), auch über einen Neustart. Den Befehls-Datenpunkt kann die Web-Oberfläche nicht direkt setzen; ohne Web-Passwort lassen sich dort aber PIN und Layout ändern. In der Sicherung auf der SD-Karte fehlt die PIN.
 
 Außerdem auf oberster Ebene: `theme` (`mode` dark/light, `accent`, `bgImage`, `tileOpa`), `boot` (Startanimation: `mode` matrix/logo/image/off, ohne Angabe matrix; `text`, ohne Angabe der Name des Panels; `icon` für logo), `saver` (`mode` dim/clock/slides/matrix/mxclock, `state`, `label`, `unit`, `decimals`, für die Diashow `interval` in s, `shuffle`, `source` auto/sd/iobroker, `overlay` clock/none, `bright` in % (Diashow und Matrix), für den Matrix-Regen `mxAll` = auf allen Geräten) und `quick` (`tiles`: bis zu 4 Kacheln des Schnellmenüs, `row` 0, `h` 1, `col` 0–3).
 

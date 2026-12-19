@@ -11,6 +11,7 @@ namespace Layout {
   bool set(const String &json, String &err);   // prüfen, speichern, übernehmen
   void resetToDefault();
   uint32_t revision();                // zählt bei jeder Änderung hoch
+  bool isAlarmCommand(const String &id);
   std::vector<String> ids();          // alle verwendeten ioBroker-IDs (ohne relay:)
   bool customized();                  // eigenes Layout gespeichert (nicht die Vorgabe)
   bool fsOk();

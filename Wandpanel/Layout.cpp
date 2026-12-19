@@ -52,7 +52,7 @@ static const char DEFAULT_LAYOUT[] PROGMEM = R"JSON({
 ]})JSON";
 
 static const char *TYPES[] = {"value", "switch", "button", "thermostat", "clock", "text",
-                              "slider", "shutter", "color", "wheel", "chart", "scene", "goto"};
+                              "slider", "shutter", "color", "wheel", "chart", "scene", "goto", "alarm"};
 
 static bool knownType(const char *t) {
   if (!t) return false;
@@ -171,7 +171,7 @@ std::vector<String> ids() {
   for (JsonObject p : layoutDoc["pages"].as<JsonArray>())
     for (JsonObject t : p["tiles"].as<JsonArray>())
     {
-      for (const char *k : {"state", "target", "fb", "ct", "mode", "power", "lock"}) {
+      for (const char *k : {"state", "target", "fb", "ct", "mode", "power", "lock", "trig", "rest", "open", "fault"}) {
         const char *v = t[k];
         if (v && *v && strncmp(v, "relay:", 6) != 0) s.insert(String(v));
       }
@@ -181,7 +181,7 @@ std::vector<String> ids() {
       }
     }
   for (JsonObject t : layoutDoc["quick"]["tiles"].as<JsonArray>()) {
-    for (const char *k : {"state", "target", "fb", "ct", "mode", "power", "lock"}) {
+    for (const char *k : {"state", "target", "fb", "ct", "mode", "power", "lock", "trig", "rest", "open", "fault"}) {
       const char *v = t[k];
       if (v && *v && strncmp(v, "relay:", 6) != 0) s.insert(String(v));
     }
@@ -193,6 +193,19 @@ std::vector<String> ids() {
   const char *sv = layoutDoc["saver"]["state"];
   if (sv && *sv) s.insert(String(sv));
   return std::vector<String>(s.begin(), s.end());
+}
+
+// Befehls-Datenpunkt einer Alarmanlage? Den darf die Web-Oberfläche nicht direkt setzen
+bool isAlarmCommand(const String &id) {
+  auto in = [&](JsonArray a) {
+    for (JsonObject t : a)
+      if (!strcmp(t["type"] | "", "alarm") && id == (t["state"] | "")) return true;
+    return false;
+  };
+  if (!id.length()) return false;
+  for (JsonObject p : layoutDoc["pages"].as<JsonArray>())
+    if (in(p["tiles"])) return true;
+  return in(layoutDoc["quick"]["tiles"]);
 }
 
 bool customized() { return fsMounted && FFat.exists(LAYOUT_FILE); }

@@ -26,7 +26,7 @@ struct Theme {
 extern Theme th;
 
 enum TileType : uint8_t { T_VALUE, T_SWITCH, T_BUTTON, T_THERMO, T_CLOCK, T_TEXT,
-                          T_SLIDER, T_SHUTTER, T_COLOR, T_CHART, T_SCENE, T_WHEEL, T_GOTO };
+                          T_SLIDER, T_SHUTTER, T_COLOR, T_CHART, T_SCENE, T_WHEEL, T_GOTO, T_ALARM };
 
 // Eine Linie im Verlaufsdiagramm (bis zu 5 je Kachel)
 struct ChartLine {
@@ -60,6 +60,7 @@ struct Tile {
   bool iconOwn = false;                // iconCol ist im Designer festgelegt
   String lock;                         // Datenpunkt, der die Kachel sperrt
   lv_obj_t *lockBox = nullptr;         // Abdeckung, solange gesperrt
+  String sig;                          // Alarmanlage: zuletzt gezeichneter Stand
 };
 
 extern std::vector<Tile> tiles;
@@ -94,6 +95,26 @@ void initTileStyles();
 void applyThemeToStyles();
 void feedback();                               // Klickton
 
+// Alarmanlage (GuiAlarm.cpp)
+struct AlarmMode { String kind, cmd, fb, label; };   // kind: off, home, away, night
+struct AlarmView {
+  String text, sub, kind;              // Zustand, Hinweis oben rechts, bestätigter Modus
+  const char *brief = nullptr;         // kürzerer Text für schmale Kacheln
+  const char *icon = "";
+  uint32_t color = 0, subColor = 0;
+  bool alarm = false, wait = false, entry = false;   // Alarm ausgelöst; Countdown; Eingangsverzögerung
+};
+std::vector<AlarmMode> alarmModes(JsonObject c);
+AlarmView alarmView(Tile &t);
+bool alarmHas(Tile &t, const String &id);      // gehört der Datenpunkt zu dieser Kachel?
+void alarmValue(Tile &t, const String &id);    // neuer Wert
+void alarmTick();                              // alle 500 ms: Blinken, Zeitüberschreitung, Verbindung
+bool alarmRinging();
+void openAlarm(size_t tileIdx);
+void alarmPopupClosed();
+int pageOf(lv_obj_t *tile);                    // Seite einer Kachel, -1 = Schnellmenü (Gui.cpp)
+void emitOnly(const String &id, const String &val);   // senden, ohne den Wert gleich anzuzeigen
+
 // Fenster (GuiPopup.cpp)
 void confirm(const String &text, std::function<void()> yes);
 void openColorPicker(size_t tileIdx);
@@ -118,6 +139,8 @@ void menuOpen();
 void menuClose(bool anim = true);
 bool menuIsOpen();
 void menuTick();                               // 1 x pro Sekunde
+// Zifferntastatur; check liefert "" = richtig, sonst die Meldung
+void pinPad(const char *title, std::function<String(const String &)> check, std::function<void()> ok);
 void askPin(std::function<void()> ok);         // fragt die PIN, falls eingestellt
 void openWifi();
 void openUpdate();

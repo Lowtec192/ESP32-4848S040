@@ -86,6 +86,10 @@ void emitSet(const String &id, const String &val) {
   if (setHandlerPtr && *setHandlerPtr) (*setHandlerPtr)(id, val);
 }
 
+void emitOnly(const String &id, const String &val) {
+  if (id.length() && setHandlerPtr && *setHandlerPtr) (*setHandlerPtr)(id, val);
+}
+
 void runActions(const char *actions) {
   if (!actions) return;
   String a = actions;
@@ -772,6 +776,27 @@ void refreshTile(Tile &t) {
       }
       break;
     }
+    case T_ALARM: {
+      AlarmView v = alarmView(t);
+      if (v.brief && t.pxW < 150) v.text = v.brief;
+      const bool flash = v.alarm && (millis() / 500) % 2;
+      String sig = v.text + "|" + v.sub + "|" + v.icon + "|" + String(v.color) + (v.alarm ? flash ? "A" : "a" : v.wait ? "w" : "");
+      if (sig == t.sig) break;   // wird alle 500 ms aufgerufen, nur bei Änderung neu zeichnen
+      t.sig = sig;
+      // Alarm: ganze Kachel rot, blinkend; Countdown: orange; sonst farbiges Icon auf normaler Kachel
+      const bool fill = v.alarm || v.wait;
+      const uint32_t bg = v.alarm ? (flash ? 0x7a1512 : 0xd32f2f) : 0xf0a030, fg = v.alarm ? 0xffffff : 0x14181d;
+      const bool own = c["color"].is<const char *>();
+      lv_obj_set_style_bg_color(t.obj, lv_color_hex(fill ? bg : own ? parseColor(c["color"], th.tile) : th.tile), 0);
+      lv_obj_set_style_bg_opa(t.obj, fill ? LV_OPA_COVER : th.tileOpa, 0);
+      lv_obj_set_style_text_color(t.obj, lv_color_hex(fill ? fg : t.txt), 0);
+      lv_label_set_text(t.icon, iconGlyph(v.icon));
+      lv_obj_set_style_text_color(t.icon, lv_color_hex(fill ? fg : v.color), 0);
+      lv_label_set_text(t.sub, v.sub.c_str());
+      lv_obj_set_style_text_color(t.sub, lv_color_hex(fill ? fg : v.subColor), 0);
+      setFit(t.value, v.text.c_str(), valueFont(c, v.text, false, t.h >= 2 || t.pxW >= 300 ? &font_text_28 : &font_text_20), t.pxW - 20, fixedSize(c));
+      break;
+    }
     case T_THERMO: {
       int dec = c["decimals"] | 1;
       const char *unit = c["unit"] | "°C";
@@ -883,7 +908,8 @@ void refreshTile(Tile &t) {
 void onValue(const String &id, const String &val) {
   for (auto &t : tiles)
     if (t.state == id || t.target == id || t.fb == id || t.ct == id || t.mode == id || t.power == id ||
-        (t.type == T_CHART && chartHasState(t, id))) {
+        (t.type == T_CHART && chartHasState(t, id)) || alarmHas(t, id)) {
+      if (t.type == T_ALARM) alarmValue(t, id);
       refreshTile(t);
       if (t.type == T_THERMO) thermoPopupRefresh(&t - &tiles[0]);
     }
@@ -974,6 +1000,7 @@ static void primaryAction(size_t i) {
     case T_SHUTTER: if (t.target.length()) openPositionPicker(i); return;
     case T_THERMO: openThermoPicker(i); return;
     case T_CHART: openChartPicker(i); return;
+    case T_ALARM: openAlarm(i); return;
     default: return;
   }
   feedback();
@@ -1161,7 +1188,7 @@ static TileType parseType(const char *type) {
   static const struct { const char *n; TileType t; } M[] = {
       {"switch", T_SWITCH}, {"button", T_BUTTON}, {"thermostat", T_THERMO}, {"clock", T_CLOCK},
       {"text", T_TEXT}, {"slider", T_SLIDER}, {"shutter", T_SHUTTER}, {"color", T_COLOR}, {"wheel", T_WHEEL},
-      {"chart", T_CHART}, {"scene", T_SCENE}, {"goto", T_GOTO}};
+      {"chart", T_CHART}, {"scene", T_SCENE}, {"goto", T_GOTO}, {"alarm", T_ALARM}};
   for (auto &m : M)
     if (!strcmp(type, m.n)) return m.t;
   return T_VALUE;
@@ -1211,7 +1238,7 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
 
   bool wheelPopup = t.type == T_WHEEL && ((c["popup"] | false) || t.w < 2 || t.h < 2);
   bool primary = wheelPopup || t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE || t.type == T_COLOR ||
-                 t.type == T_GOTO || (t.type == T_SHUTTER && t.target.length()) || t.type == T_THERMO || t.type == T_CHART;
+                 t.type == T_GOTO || (t.type == T_SHUTTER && t.target.length()) || t.type == T_THERMO || t.type == T_CHART || t.type == T_ALARM;
   bool longAct = c["longAction"].is<const char *>() && strlen(c["longAction"]);
   if (primary || longAct) {
     lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
@@ -1219,7 +1246,7 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
     lv_obj_add_event_cb(o, tileEvent, LV_EVENT_LONG_PRESSED, (void *)idx);
   }
   if (t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE || t.type == T_COLOR || t.type == T_THERMO ||
-      t.type == T_CHART || t.type == T_GOTO || wheelPopup)
+      t.type == T_CHART || t.type == T_GOTO || t.type == T_ALARM || wheelPopup)
     lv_obj_add_style(o, &stTilePr, LV_STATE_PRESSED);
 
   // Standard-Aufbau: Icon oben links, Beschriftung unten links
@@ -1291,6 +1318,24 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
       lv_obj_align(t.value, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
       if (t.w < 2) lv_obj_add_flag(t.value, LV_OBJ_FLAG_HIDDEN);
       break;
+    case T_ALARM: {
+      t.icon = mkLabel(o, t.h >= 2 ? &font_icon_40 : &font_icon_24, iconGlyph("shield-outline"));
+      lv_obj_align(t.icon, LV_ALIGN_TOP_LEFT, 0, 0);
+      t.sub = mkLabel(o, &font_text_16, "");
+      lv_obj_align(t.sub, LV_ALIGN_TOP_RIGHT, 0, 2);
+      const lv_font_t *f = labelFont(c, &font_text_16);
+      const int lh = *label ? lv_font_get_line_height(f) : 0;
+      t.label = mkLabel(o, f, label);
+      lv_obj_set_size(t.label, w - 20, lh);
+      lv_label_set_long_mode(t.label, LV_LABEL_LONG_MODE_DOTS);
+      lv_obj_set_style_text_opa(t.label, 190, 0);
+      lv_obj_align(t.label, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+      t.value = mkLabel(o, &font_text_20, "");
+      lv_obj_set_width(t.value, w - 20);
+      lv_label_set_long_mode(t.value, LV_LABEL_LONG_MODE_CLIP);
+      lv_obj_align(t.value, LV_ALIGN_BOTTOM_LEFT, 0, -lh);
+      break;
+    }
     case T_THERMO: {
       t.icon = mkIcon(o, icon, false);
       lv_obj_align(t.icon, LV_ALIGN_TOP_LEFT, 0, 0);
@@ -1564,7 +1609,7 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
     default:
       break;
   }
-  if (t.type != T_WHEEL) setIconColor(t.icon, t.iconCol);   // dort ist es der Ein/Aus-Knopf
+  if (t.type != T_WHEEL && t.type != T_ALARM) setIconColor(t.icon, t.iconCol);   // dort ist es der Ein/Aus-Knopf
   tiles.push_back(t);
   refreshTile(tiles.back());
   refreshLock(tiles.back());

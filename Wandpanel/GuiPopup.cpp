@@ -25,6 +25,7 @@ void closePopup() {
   thBox = nullptr;
   cpBox = nullptr;
   wpBox = nullptr;
+  alarmPopupClosed();
   pendingYes = nullptr;
 }
 

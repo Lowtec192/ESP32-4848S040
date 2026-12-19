@@ -87,6 +87,7 @@ bool create(const String &nameIn, String &err) {
   if (t > 1700000000) info["time"] = (long long)t;
   JsonDocument st;
   settings.toJson(st.to<JsonObject>(), true);
+  st.remove("alarmPin");   // die Karte lässt sich am Panel herausziehen; beim Wiederherstellen bleibt die PIN des Panels
   int files = 0;
   bool ok = writeJson(dir + "/info.json", info) && writeJson(dir + "/settings.json", st) &&
             copyTree(FFat, "/", SD, dir + "/daten", files);
@@ -175,7 +176,7 @@ bool restore(const String &name, const Options &o, String &err) {
   f.close();
   if (!ok) { err = "settings.json unlesbar"; return false; }
   JsonObject so = st.as<JsonObject>();
-  for (const char *k : {"hostnameDefault", "wifiPassSet", "webPassSet", "apiKeySet", "menuPinSet"}) so.remove(k);
+  for (const char *k : {"hostnameDefault", "wifiPassSet", "webPassSet", "apiKeySet", "menuPinSet", "alarmPinSet"}) so.remove(k);
   if (!o.settings) {
     // nur WLAN und/oder Name übernehmen
     JsonDocument keep;

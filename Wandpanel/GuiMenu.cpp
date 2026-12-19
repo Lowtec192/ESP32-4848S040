@@ -344,6 +344,7 @@ void menuTick() {
 
 // ---------------- PIN ----------------
 static std::function<void()> pinOk;
+static std::function<String(const String &)> pinCheck;
 static lv_obj_t *pinTa, *pinMsg;
 
 static void pinKey(lv_event_t *e) {
@@ -352,22 +353,28 @@ static void pinKey(lv_event_t *e) {
   if (!k) return;
   if (!strcmp(k, LV_SYMBOL_BACKSPACE)) lv_textarea_delete_char(pinTa);
   else if (!strcmp(k, "OK")) {
-    if (settings.menuPin == lv_textarea_get_text(pinTa)) {
+    String msg = pinCheck(lv_textarea_get_text(pinTa));
+    if (!msg.length()) {
       auto f = pinOk;
       closePopup();
       if (f) f();
     } else {
       lv_textarea_set_text(pinTa, "");
-      lv_label_set_text(pinMsg, "PIN falsch");
+      lv_label_set_text(pinMsg, msg.c_str());
     }
   } else lv_textarea_add_text(pinTa, k);
 }
 
 void askPin(std::function<void()> ok) {
   if (!settings.menuPin.length()) { ok(); return; }
-  pinOk = ok;
+  pinPad("PIN eingeben", [](const String &p) { return p == settings.menuPin ? String("") : String("PIN falsch"); }, ok);
+}
+
+void pinPad(const char *title, std::function<String(const String &)> check, std::function<void()> ok) {
   lv_obj_t *box = popupBox(320, 420);
-  lv_obj_t *t = mkLabel(box, &font_text_20, "PIN eingeben");
+  pinOk = ok;
+  pinCheck = check;
+  lv_obj_t *t = mkLabel(box, &font_text_20, title);
   lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 0);
   pinMsg = mkLabel(box, &font_text_16, "");
   lv_obj_set_style_text_color(pinMsg, lv_color_hex(th.red), 0);
@@ -375,6 +382,7 @@ void askPin(std::function<void()> ok) {
   pinTa = lv_textarea_create(box);
   lv_textarea_set_one_line(pinTa, true);
   lv_textarea_set_password_mode(pinTa, true);
+  lv_textarea_set_password_show_time(pinTa, 0);   // Ziffern auch nicht kurz zeigen
   lv_textarea_set_max_length(pinTa, 8);
   lv_obj_set_style_text_font(pinTa, &font_text_28, 0);
   lv_obj_set_style_text_align(pinTa, LV_TEXT_ALIGN_CENTER, 0);

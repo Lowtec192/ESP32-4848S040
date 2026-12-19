@@ -147,6 +147,7 @@ static void handle(uint8_t num, const char *payload, size_t len) {
       applyValue(kv.key().c_str(), kv.value().as<String>());
   } else if (!strcmp(t, "set")) {           // Web-UI bedient wie am Panel
     String id = d["id"] | "", val = d["val"].as<String>();
+    if (Layout::isAlarmCommand(id)) { Events::add("Alarmanlage: Schalten über die Web-Oberfläche abgelehnt"); return; }
     applyValue(id, val);
     if (!id.startsWith("relay:")) sendSet(id, val);
   } else if (!strcmp(t, "page")) {

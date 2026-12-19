@@ -376,6 +376,12 @@ void showPage(int p, bool anim) {
   }
 }
 
+int pageOf(lv_obj_t *tile) {
+  lv_obj_t *p = tile ? lv_obj_get_parent(tile) : nullptr;
+  for (size_t i = 0; i < pages.size(); i++)
+    if (pages[i] == p) return i;
+  return -1;
+}
 int page() { return curPage; }
 int pageCount() { return pages.size(); }
 void onSet(SetHandler h) { setHandler = h; }
@@ -475,7 +481,7 @@ static void updateSleep() {
   if (forcedOff) lvl = 2;
   if (cleaningUntil) lvl = 0;
   if (progBox) lvl = 0;
-  if (Boot::active()) { lvl = 0; lastActivity = millis(); }
+  if (Boot::active() || (alarmRinging() && !forcedOff)) { lvl = 0; lastActivity = millis(); }   // Alarm: hell lassen
   if (scrSetup && lv_screen_active() == scrSetup) lvl = 0;   // Einrichtung nie abdunkeln
   if (Matrix::running() && !Matrix::saverRunning()) {          // Regen für alle: hell lassen
     lvl = 0;
@@ -677,6 +683,7 @@ void loop() {
     }
   }
   lv_timer_handler();
+  alarmTick();
   if (millis() - lastSec >= 1000) {
     lastSec = millis();
     updateClock();
