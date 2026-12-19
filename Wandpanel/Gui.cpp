@@ -249,6 +249,23 @@ static void hideSaver() {
 }
 
 static bool saverClock() { return strcmp(saverMode(), "dim") != 0; }
+// ---------------- Wischen zwischen den Seiten ----------------
+// Ob geblättert wird, entscheidet nicht LVGL, sondern pageSwipeEnd(): LVGL berechnet den Schwung nur aus den letzten
+// 99 ms. Dauert ein Bild 60 ms oder länger, gilt ein schneller Wischer damit als Stillstand, und die Seite springt zurück.
+static const int SWIPE_N = 12;
+static struct {
+  int16_t x[SWIPE_N];
+  uint32_t t[SWIPE_N];
+  uint8_t n = 0;                   // Messpunkte seit dem Aufsetzen, die letzten SWIPE_N liegen in x und t
+  bool down = false;               // Finger liegt auf
+  int16_t x0 = 0;                  // hier hat er aufgesetzt
+  int base = 0, target = 0;        // Seite beim Aufsetzen, Ziel der laufenden Animation
+  int8_t dir = 0;                  // Ergebnis beim Loslassen: Seite zurück, bleiben, weiter
+  bool scroll = false, ended = false;   // LVGL verschiebt gerade eine Seite; Loslassen ist verarbeitet
+  uint32_t frames = 0, since = 0;  // Messung: Bilder seit Beginn des Wischens
+  bool measure = false;
+} sw;
+static void swipeBegin(lv_event_t *e);
 
 // ---------------- Aufbau ----------------
 void rebuild() {
@@ -307,6 +324,7 @@ void rebuild() {
   lv_obj_set_style_bg_opa(tv, LV_OPA_TRANSP, 0);
   lv_obj_set_scrollbar_mode(tv, LV_SCROLLBAR_MODE_OFF);
   lv_obj_add_event_cb(tv, pageChanged, LV_EVENT_VALUE_CHANGED, nullptr);
+  lv_obj_add_event_cb(tv, swipeBegin, LV_EVENT_SCROLL_BEGIN, nullptr);
 
   JsonArray ps = d["pages"];
   int n = ps.size();
@@ -367,6 +385,7 @@ void showMain() {
 
 void showPage(int p, bool anim) {
   if (!tv || p < 0 || p >= (int)pages.size()) return;
+  sw.target = p;
   lv_tileview_set_tile_by_index(tv, p, 0, anim ? LV_ANIM_ON : LV_ANIM_OFF);
   if (curPage != p) {
     curPage = p;
@@ -512,11 +531,13 @@ static void updateSleep() {
 }
 
 // ---------------- LVGL-Anbindung ----------------
+static void touchPoll(bool force);
 static void flushCb(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
   if (!Boot::capture(a->x1, a->y1, a->x2, a->y2, (const uint16_t *)px)) {
     Matrix::onFlush(a->x1, a->y1, a->x2, a->y2);
     Board::gfx->draw16bitRGBBitmap(a->x1, a->y1, (uint16_t *)px, lv_area_get_width(a), lv_area_get_height(a));
   }
+  touchPoll(false);
   lv_display_flush_ready(d);
 }
 
@@ -594,9 +615,103 @@ void remoteTouch(int x, int y, bool down) {
   remCount++;
 }
 
+// ---------------- Wischen zwischen den Seiten (Daten: sw, oben) ----------------
+static uint16_t swipeMs = 0;       // Zeit je Bild beim letzten Wischen, 0 = noch keins
+
+uint16_t swipeFrameMs() { return swipeMs; }
+bool swiping() { return sw.down || sw.measure; }
+
+// Loslassen: blättern oder hierbleiben?
+static int swipeDir() {
+  const int e = sw.n - 1;
+  if (e < 1) return 0;
+  int k = e - 1;   // Geschwindigkeit über die letzten 150 ms
+  while (k > 0 && sw.t[e] - sw.t[k - 1] <= 150) k--;
+  const float dt = sw.t[e] - sw.t[k], v = dt > 0 ? (sw.x[k] - sw.x[e]) / dt : 0;   // Pixel je ms
+  const float way = (float)(sw.x0 - sw.x[e]) / SCREEN_W;   // Anteil der Seite
+  const float fast = SCREEN_W / 3000.0f;                   // langsamer als eine Seite in 3 s ist kein Schwung
+  if (fabsf(v) >= fast) return (v > 0) != (way > 0) ? 0 : v > 0 ? 1 : -1;   // zurückgeschoben: hierbleiben
+  return fabsf(way) >= 0.3f ? (way > 0 ? 1 : -1) : 0;
+}
+
+static void swipeTrack(bool down, int16_t x) {
+  if (!down) {
+    if (sw.down) {
+      sw.down = false;
+      if (millis() - sw.t[sw.n - 1] > 100) sw.dir = fabsf((float)(sw.x0 - sw.x[sw.n - 1])) >= SCREEN_W * 0.3f ? (sw.x0 > sw.x[sw.n - 1] ? 1 : -1) : 0;
+      else sw.dir = swipeDir();
+    }
+    return;
+  }
+  if (!sw.down) {
+    sw.down = true;
+    sw.n = 0;
+    sw.x0 = x;
+    // schon beim nächsten Wischer, während die Seite noch gleitet: vom Ziel aus weiterzählen
+    sw.base = !tv ? 0 : lv_obj_is_scrolling(tv) ? sw.target : (lv_obj_get_scroll_x(tv) + SCREEN_W / 2) / SCREEN_W;
+  }
+  if (sw.n == SWIPE_N) {
+    memmove(sw.x, sw.x + 1, sizeof(sw.x) - sizeof(sw.x[0]));
+    memmove(sw.t, sw.t + 1, sizeof(sw.t) - sizeof(sw.t[0]));
+    sw.n--;
+  }
+  sw.x[sw.n] = x;
+  sw.t[sw.n++] = millis();
+}
+
+// Finger verschiebt eine Seite (LV_EVENT_SCROLL_BEGIN ohne Animation)
+static void swipeBegin(lv_event_t *e) {
+  if (lv_event_get_param(e) || !lv_indev_active() || lv_indev_get_scroll_obj(indev) != tv) return;
+  sw.scroll = true;
+  sw.measure = true;
+  sw.frames = 0;
+  sw.since = millis();
+}
+
+// Nach lv_timer_handler(): LVGL hat das Loslassen schon verarbeitet und seine eigene Animation gestartet, diese hier ersetzt sie
+static void pageSwipeEnd() {
+  if (sw.ended) {
+    sw.ended = false;
+    sw.target = constrain(sw.base + sw.dir, 0, (int)pages.size() - 1);
+    lv_tileview_set_tile_by_index(tv, sw.target, 0, LV_ANIM_ON);
+  }
+  if (sw.measure && !sw.scroll && !lv_obj_is_scrolling(tv)) {   // Messung endet mit der Animation
+    sw.measure = false;
+    if (sw.frames >= 3) swipeMs = (millis() - sw.since) / sw.frames;
+  }
+}
+
+// ---------------- Touch ----------------
+// Der Finger wird auch zwischen zwei Streifen eines Bildes abgefragt (flushCb). Sonst gäbe es nur einen Messpunkt je
+// Bild, und ein kurzer Wischer ginge verloren oder zählte als Antippen. Weitergegeben werden Anfang und Ende der Bewegung.
+struct TouchEv { int16_t x, y; bool down; };
+static TouchEv tq[6];
+static uint8_t tqN = 0;
+static bool tqDown = false;        // zuletzt an LVGL gemeldet
+static uint32_t lastPoll = 0;
+
+static void touchPoll(bool force) {
+  if (!force && millis() - lastPoll < 10) return;
+  lastPoll = millis();
+  TouchEv e = {0, 0, false};
+  e.down = Board::touchRead(e.x, e.y);
+  if (e.down || sw.down) swipeTrack(e.down, e.x);
+  const bool prev = tqN ? tq[tqN - 1].down : tqDown;             // Zustand vor diesem Ereignis
+  const bool prev2 = tqN > 1 ? tq[tqN - 2].down : tqN ? tqDown : false;
+  if (tqN && e.down == prev && (!e.down || prev2)) { tq[tqN - 1] = e; return; }   // Zwischenpunkte zusammenfassen
+  if (tqN == 6) { memmove(tq, tq + 1, sizeof(tq) - sizeof(tq[0])); tqN--; }
+  tq[tqN++] = e;
+}
+
 static void touchCb(lv_indev_t *, lv_indev_data_t *data) {
-  int16_t x, y;
-  bool down = Board::touchRead(x, y);
+  touchPoll(true);
+  TouchEv e = tq[0];
+  tqN--;
+  memmove(tq, tq + 1, tqN * sizeof(tq[0]));
+  tqDown = e.down;
+  data->continue_reading = tqN > 0;
+  int16_t x = e.x, y = e.y;
+  bool down = e.down;
   bool remote = false;
   if (!down && (remCount || remActive)) {   // echte Berührung hat Vorrang
     if (remCount) {
@@ -611,6 +726,8 @@ static void touchCb(lv_indev_t *, lv_indev_data_t *data) {
     down = remCur.down;
     remote = true;
   }
+  if (remote) swipeTrack(down, x);
+  if (!down && sw.scroll) { sw.scroll = false; sw.ended = true; }
   if (palmHold) {   // die Hand liegt noch: weder aufwecken noch bedienen
     if (!down) {
       palmHold = false;
@@ -646,16 +763,17 @@ void begin() {
   lv_init();
   lv_tick_set_cb([]() -> uint32_t { return millis(); });
   disp = lv_display_create(SCREEN_W, SCREEN_H);
-  // Zeichenpuffer: 2 x 24 Zeilen bei 480 Breite (zusammen 45 kB), bei breiteren Displays entsprechend
-  // weniger Zeilen, damit der Rest des internen RAM für WLAN bleibt
-  const uint32_t lines = 24 * 480 / SCREEN_W;
+  // Zeichenpuffer: 48 Zeilen bei 480 Breite (45 kB), bei breiteren Displays entsprechend weniger Zeilen, damit der
+  // Rest des internen RAM für WLAN bleibt. Ein großer statt zwei halber: flushCb() kopiert sofort, ein zweiter Puffer
+  // bringt nichts, aber mit doppelt so hohen Streifen muss LVGL die Kacheln nur halb so oft durchgehen.
+  const uint32_t lines = 48 * 480 / SCREEN_W;
   size_t bytes = SCREEN_W * lines * 2;
-  void *b1 = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-  void *b2 = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-  if (!b1) b1 = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
-  if (!b2) b2 = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
-  lv_display_set_buffers(disp, b1, b2, bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
+  void *buf = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (!buf) buf = heap_caps_malloc(bytes /= 2, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);   // zerstückelt: halb so groß
+  if (!buf) buf = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
+  lv_display_set_buffers(disp, buf, nullptr, bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
   lv_display_set_flush_cb(disp, flushCb);
+  lv_display_add_event_cb(disp, [](lv_event_t *) { if (sw.measure) sw.frames++; }, LV_EVENT_RENDER_READY, nullptr);
 
   indev = lv_indev_create();
   lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
@@ -683,6 +801,7 @@ void loop() {
     }
   }
   lv_timer_handler();
+  pageSwipeEnd();
   alarmTick();
   imageTick();
   if (millis() - lastSec >= 1000) {

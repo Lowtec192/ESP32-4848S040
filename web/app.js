@@ -151,7 +151,7 @@ function renderStatus() {
   const rows = [['Name', s.name], ['IP-Adresse', s.ip], ['WLAN', s.ssid ? `${esc(s.ssid)} (${s.rssi} dBm)` : '–'], ['Gerät', esc(s.boardName || '')], ['Firmware', s.version],
     ['Seriennummer', s.serial], ['Adapter', s.adapter ? 'verbunden' : 'nicht verbunden'], ['Web-Verbindungen', s.clients], ['Layout-Revision', s.layoutRev]];
   $('#statusTbl').innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
-  $('#devTbl').innerHTML = [['Firmware', s.version], ['MAC', s.mac], ['Hostname', s.hostname], ['Heap min.', kb(s.heapMin)], ['Laufzeit', uptime(s.uptime)]]
+  $('#devTbl').innerHTML = [['Firmware', s.version], ['MAC', s.mac], ['Hostname', s.hostname], ['Heap min.', kb(s.heapMin)], ['Wischen', s.swipeMs ? `${Math.round(1000 / s.swipeMs)} Bilder/s (${s.swipeMs} ms je Bild)` : 'noch nicht gewischt'], ['Laufzeit', uptime(s.uptime)]]
     .map(([k, v]) => `<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join('');
   if (S.layout) renderPageBtns();
   renderOta(s.ota);

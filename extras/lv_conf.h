@@ -293,7 +293,7 @@
 /** Maximum shadow size to buffer, where shadow size is `shadow_width + radius`.
  *  Costs this value squared in RAM; 0 disables caching.
  */
-#define LV_DRAW_SW_SHADOW_CACHE_SIZE 0
+#define LV_DRAW_SW_SHADOW_CACHE_SIZE 32   /* Wandpanel: Schatten der hellen Kacheln nicht je Streifen neu rechnen */
 
 /** The circumference of a 1/4 circle is cached for anti-aliasing, costing
  *  radius * 4 bytes per circle. Set to 0 to disable caching.
@@ -678,6 +678,10 @@
 /** Slow-down applied after releasing a scroll. Greater value means faster slow-down. */
 #define LV_INDEV_DEF_SCROLL_THROW 10
 
+/* Wandpanel: Seiten rasten schneller ein (LVGL-Vorgabe 200 bis 400 ms, siehe lv_obj_scroll.c) */
+#define SCROLL_ANIM_TIME_MIN 120
+#define SCROLL_ANIM_TIME_MAX 220
+
 /** Scrolling past the edge of a scrollable widget is slower by this factor. */
 #define LV_INDEV_DEF_SCROLL_ELASTIC_FACTOR 4
 
@@ -691,7 +695,7 @@
 #define LV_INDEV_DEF_DOUBLE_CLICK_TIME 400
 
 /** Distance the pointer needs to travel before a gesture is detected. */
-#define LV_INDEV_DEF_GESTURE_LIMIT 50
+#define LV_INDEV_DEF_GESTURE_LIMIT 30   /* Wandpanel: Schnellmenü folgt früher */
 
 /** Minimum pointer velocity at release to report a swipe. */
 #define LV_INDEV_DEF_GESTURE_MIN_VELOCITY 3

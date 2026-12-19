@@ -119,6 +119,7 @@ void imageBuild(Tile &t, const char *label, const lv_font_t *font);
 void imageRefresh(Tile &t);
 void imageValue(const String &id);             // neuer Wert: Bild neu laden
 void imageTick();                              // aus Gui::loop
+bool swiping();                                // Finger liegt auf oder eine Seite bewegt sich (Gui.cpp)
 int pageOf(lv_obj_t *tile);                    // Seite einer Kachel, -1 = Schnellmenü (Gui.cpp)
 void emitOnly(const String &id, const String &val);   // senden, ohne den Wert gleich anzuzeigen
 

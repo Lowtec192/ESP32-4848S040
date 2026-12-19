@@ -1154,8 +1154,13 @@ void applyThemeToStyles() {
   } else {
     lv_style_set_shadow_width(&stTile, 0);
   }
+  // Gedrückt: heller und mit feinem Rand (auch auf Kacheln mit eigener Farbe), nicht verkleinert: Das Verkleinern kostet so viel wie mehrere ganze Bilder und ließ jeden
+  // Wischer, der auf einer Kachel beginnt, erst einmal hängen
   lv_style_set_bg_color(&stTilePr, lv_color_hex(th.tilePr));
-  lv_style_set_transform_scale(&stTilePr, 245);
+  lv_style_set_outline_width(&stTilePr, 2);
+  lv_style_set_outline_pad(&stTilePr, -2);
+  lv_style_set_outline_color(&stTilePr, lv_color_hex(th.text));
+  lv_style_set_outline_opa(&stTilePr, 110);
   lv_style_set_bg_color(&stTileOn, lv_color_hex(th.accent));
   lv_style_set_bg_opa(&stTileOn, LV_OPA_COVER);
   lv_style_set_text_color(&stTileOn, lv_color_hex(th.onText));

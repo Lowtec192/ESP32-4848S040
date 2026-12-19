@@ -41,6 +41,8 @@ namespace Gui {
   void offerStoreRestore(int id, const String &name, uint32_t time, bool same);   // Sicherung aus dem ioBroker-Adapter
   void historyArrived(const String &state);   // Verlauf vom Adapter da: Diagramme neu zeichnen (leer = alle)
 
+  uint16_t swipeFrameMs();            // Zeit je Bild beim letzten Wischen in ms, 0 = noch nicht gewischt
+
   // Bild-Kachel (GuiImage.cpp)
   void imageMessage(JsonDocument &d);                 // {"t":"img",..} vom Adapter
   String imageExpect(int n, size_t len);              // Übertragung beginnt; "" = annehmen, sonst Fehlertext

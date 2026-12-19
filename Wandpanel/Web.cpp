@@ -107,6 +107,7 @@ static void apiStatus() {
   d["uptime"] = millis() / 1000;
   d["heapFree"] = ESP.getFreeHeap();
   d["heapMin"] = ESP.getMinFreeHeap();
+  d["swipeMs"] = Gui::swipeFrameMs();
   d["heapSize"] = ESP.getHeapSize();
   d["psramFree"] = ESP.getFreePsram();
   d["psramSize"] = ESP.getPsramSize();

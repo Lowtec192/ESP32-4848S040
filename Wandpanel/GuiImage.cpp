@@ -401,7 +401,7 @@ void imageTick() {
     if (!Link::adapterConnected()) ask.n = 0;
     else if (millis() - ask.at > ANSWER_MS) { ask.n = 0; failed(ask.p, ask.rev, "Adapter antwortet nicht"); }
   }
-  if (ask.n || job.state || !Store::images() || sleepLevel()) return;
+  if (ask.n || job.state || !Store::images() || sleepLevel() || swiping()) return;   // Übertragungen halten die Anzeige kurz an
   for (auto &t : tiles)
     if (t.type == T_IMAGE && onScreen(t)) {
       Pic *p = picOf(t);

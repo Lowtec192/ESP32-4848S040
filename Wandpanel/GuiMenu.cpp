@@ -44,7 +44,7 @@ void menuOpen() {
   lv_anim_set_var(&a, menu);
   lv_anim_set_exec_cb(&a, animY);
   lv_anim_set_values(&a, lv_obj_get_y(menu), 0);
-  lv_anim_set_duration(&a, 220);
+  lv_anim_set_duration(&a, 180);
   lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
   lv_anim_start(&a);
 }
@@ -62,8 +62,8 @@ void menuClose(bool anim) {
   lv_anim_set_var(&a, menu);
   lv_anim_set_exec_cb(&a, animY);
   lv_anim_set_values(&a, lv_obj_get_y(menu), -MENU_H);
-  lv_anim_set_duration(&a, 200);
-  lv_anim_set_path_cb(&a, lv_anim_path_ease_in);
+  lv_anim_set_duration(&a, 160);
+  lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
   lv_anim_set_completed_cb(&a, [](lv_anim_t *) { if (!open_ && menu) lv_obj_add_flag(menu, LV_OBJ_FLAG_HIDDEN); });
   lv_anim_start(&a);
 }
