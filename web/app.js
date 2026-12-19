@@ -1011,6 +1011,9 @@ function alarmModes(t) {
   return m.map(x => ({ kind: x.k || 'away', cmd: String(x.cmd), fb: String(x.fb || x.cmd), label: x.label || ALARM_TEXT[x.k || 'away'] }));
 }
 const inList = (list, v) => String(list || '').split(',').some(p => p.trim() && p.trim().toLowerCase() === String(v).toLowerCase());
+// „wird scharf“: eigener Wert oder die Vorgabe 9, solange kein Schaltzustand die 9 selbst benutzt
+const ALARM_ARMING = '9';
+const isArming = (t, raw, m) => !!raw && (t.arming ? inList(t.arming, raw) : !m && raw === ALARM_ARMING);
 function alarmListText(raw, one) {
   const v = String(raw ?? '').trim(); if (!v || ['false', 'null', '[]', '-', '–', 'keine', 'none', 'nein'].includes(v.toLowerCase())) return '';
   const n = toNum(v); if (n != null) return n ? `${Math.trunc(n)} ${one}` : ''; return isTrue(v) ? one : v;
@@ -1021,7 +1024,7 @@ function alarmView(t, txt) {
   const r = { icon: 'shield-outline', color: txt, text: '–', sub: fault ? 'Störung' : open ? (open.length <= 10 ? open : 'offen') : '', subColor: fault ? red : wait };
   if (t.trig && isTrue(v[t.trig])) return { ...r, icon: 'shield-alert', text: 'ALARM', sub: '', fill: '#d32f2f', fg: '#ffffff' };
   if (!t.fb) { r.text = 'Rückmeldung fehlt'; r.brief = 'einrichten'; }
-  else if ((raw && inList(t.arming, raw)) || (m && m.kind === 'off' && rest)) Object.assign(r, { icon: 'shield-sync', text: rest ? `scharf in ${Math.trunc(rest)} s` : 'wird scharf …', fill: wait, fg: '#14181d' });
+  else if (isArming(t, raw, m) || (m && m.kind === 'off' && rest)) Object.assign(r, { icon: 'shield-sync', text: rest ? `scharf in ${Math.trunc(rest)} s` : 'wird scharf …', fill: wait, fg: '#14181d' });
   else if (m && rest) Object.assign(r, { icon: 'shield-alert', text: `noch ${Math.trunc(rest)} s`, fill: wait, fg: '#14181d' });
   else if (m) Object.assign(r, { icon: ALARM_ICON[m.kind] || ALARM_ICON.away, text: m.label, color: m.kind === 'off' ? '#5cb85c' : red });
   else if (raw) r.text = 'Zustand ' + raw;
@@ -1052,12 +1055,13 @@ function alarmHtml(t) {
     `<input data-am="${i}" data-f="label" title="Text auf der Kachel" value="${esc(m.label || '')}" placeholder="${esc(ALARM_TEXT[m.k])}"><button type="button" class="small ghost" data-amdel="${i}" title="Zustand entfernen" ${list.length < 2 ? 'disabled' : ''}>✕</button>` +
     `<label>Befehl<input data-am="${i}" data-f="cmd" value="${esc(m.cmd ?? '')}"></label><label>Rückmeldung<input data-am="${i}" data-f="fb" value="${esc(m.fb || '')}" placeholder="${esc(m.cmd ?? '')}"></label>` +
     alarmPinHtml(t, m, i) + `</div>`).join('')}
+    <div class="almode arming"><b>wird scharf</b><label>Rückmeldung<input data-k="arming" value="${esc(t.arming || '')}" placeholder="${ALARM_ARMING}"></label>
+      <div class="hint">Meldet die Anlage während der Zeit zum Verlassen. Wird nur angezeigt, deshalb ohne Befehl und PIN.</div></div>
     ${list.length < 6 ? '<button type="button" class="small ghost" id="amAdd">+ Zustand</button>' : ''}
     <div class="hint">„Befehl“ wird gesendet, an „Rückmeldung“ erkennt die Kachel den Zustand (leer = derselbe Wert, mehrere mit Komma).</div>
     ${list.some(m => m.k === 'off') ? '' : '<div class="hint warn">Es gibt keinen Zustand „unscharf“.</div>'}
     <h4 class="sub">Weitere Rückmeldungen (optional)</h4>
     ${field('trig', 'Alarm ausgelöst', { ph: 'ID, true = Alarm' })}${field('rest', 'Restzeit in Sekunden', { ph: 'ID, Countdown beim Gehen und Kommen' })}
-    ${field('arming', 'Zustandswert „wird scharf“', { ph: 'falls die Anlage das meldet' })}
     ${field('open', 'Offene Melder', { ph: 'ID, Anzahl oder Namen' })}${field('fault', 'Störung', { ph: 'ID, true, Anzahl oder Text' })}`;
 }
 function bindAlarm(box, t) {

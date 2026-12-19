@@ -4,7 +4,7 @@
 // „wird geschaltet …“; bleibt die Bestätigung aus, „keine Rückmeldung“. Ohne Verbindung ist der Zustand unbekannt.
 //
 // Felder: state = Befehl, fb = Zustand, trig = Alarm, rest = Restzeit in s, open = offene Melder, fault = Störung,
-// arming = Zustandswerte für „wird scharf“, alarmModes = [{"k":"off|home|away|night","cmd","fb","label","pin"}],
+// arming = Zustandswerte für „wird scharf“ (ohne Angabe 9), alarmModes = [{"k":"off|home|away|night","cmd","fb","label","pin"}],
 // stay = bei Alarm nicht auf die Seite springen. pin ist nur ein Verweis, siehe AlarmPins.h.
 #include "GuiInternal.h"
 #include "Gui.h"
@@ -74,6 +74,12 @@ static bool inList(const String &list, const String &val) {
   return false;
 }
 
+// „wird scharf“: eigener Wert oder die Vorgabe 9, solange kein Schaltzustand die 9 selbst benutzt
+static bool isArming(Tile &t, const String &raw, bool isMode) {
+  String own = cfgStr(t, "arming");
+  return raw.length() && (own.length() ? inList(own, raw) : !isMode && raw == "9");
+}
+
 // Text aus „offene Melder“ bzw. „Störung“: leer, wenn nichts anliegt. Erlaubt sind Anzahl, Ja/Nein und Text
 static String listText(const String &raw, const char *one) {
   String v = raw;
@@ -117,7 +123,7 @@ AlarmView alarmView(Tile &t) {
   const AlarmMode *m = nullptr;
   for (auto &a : modes)
     if (raw.length() && inList(a.fb, raw)) { m = &a; break; }
-  bool arming = raw.length() && inList(cfgStr(t, "arming"), raw);
+  bool arming = isArming(t, raw, m != nullptr);
 
   if (Values::isTrue(cfgVal(t, "trig"))) {
     v.alarm = true;
@@ -217,9 +223,10 @@ void alarmValue(Tile &t, const String &id) {
     raw.trim();
     r.failed = false;
     if (r.want.length()) {
-      bool ok = r.want != "off" && inList(cfgStr(t, "arming"), raw);   // „wird scharf“ bestätigt den Befehl auch
+      bool ok = false, isMode = false;
       for (auto &a : alarmModes(t.cfg))
-        if (a.kind == r.want && inList(a.fb, raw)) ok = true;
+        if (inList(a.fb, raw)) { isMode = true; ok |= a.kind == r.want; }
+      ok |= r.want != "off" && isArming(t, raw, isMode);   // „wird scharf“ bestätigt den Befehl auch
       if (ok) r.want = "";
     }
   }

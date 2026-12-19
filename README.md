@@ -266,7 +266,7 @@ Werte werden immer als Text übertragen. Den Typ (Zahl/Bool) wandelt der Adapter
 | `button` | `state`, `value`, `fb`, `fbValue`, `iconOff` (mit `fb`: Icon bei „aus“) |
 | `scene` | `actions` (je Zeile `ID=Wert`, `page=2`), `fb`, `fbValue`, `iconOff` (mit `fb`: Icon bei „aus“) |
 | `goto` | `page` (Zielseite, 1 = erste); ohne `label`/`icon` gelten Titel und Icon der Zielseite |
-| `alarm` | `state` (Befehl), `fb` (gemeldeter Zustand), `alarmModes` (Liste aus `k` off/away/home/night, `cmd` gesendeter Wert, `fb` zugehöriger Zustand, ohne Angabe wie `cmd`, mehrere mit Komma, `label`, `pin`), optional `trig` (Alarm), `rest` (Restzeit in s), `arming` (Zustandswert „wird scharf“), `open` (offene Melder: Anzahl oder Text), `fault` (Störung), `stay` (bei Alarm nicht auf die Seite springen) |
+| `alarm` | `state` (Befehl), `fb` (gemeldeter Zustand), `alarmModes` (Liste aus `k` off/away/home/night, `cmd` gesendeter Wert, `fb` zugehöriger Zustand, ohne Angabe wie `cmd`, mehrere mit Komma, `label`, `pin`), optional `trig` (Alarm), `rest` (Restzeit in s), `arming` (Zustandswert „wird scharf“, Vorgabe 9), `open` (offene Melder: Anzahl oder Text), `fault` (Störung), `stay` (bei Alarm nicht auf die Seite springen) |
 | `slider` | `state`, `min`, `max`, `step`, `unit`, `decimals` |
 | `shutter` | `state` (Position), `target` (Sollposition), `up`/`down`/`stop` + `upValue`/`downValue`/`stopValue`, `invert` |
 | `color` | `state` (`#RRGGBB`), `ct` (Farbtemperatur), `ctMin`, `ctMax`, `ctMired` |
