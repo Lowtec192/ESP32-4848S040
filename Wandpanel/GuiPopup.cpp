@@ -26,6 +26,7 @@ void closePopup() {
   cpBox = nullptr;
   wpBox = nullptr;
   alarmPopupClosed();
+  pinPadClosed();
   pendingYes = nullptr;
 }
 

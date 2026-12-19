@@ -96,7 +96,7 @@ void applyThemeToStyles();
 void feedback();                               // Klickton
 
 // Alarmanlage (GuiAlarm.cpp)
-struct AlarmMode { String kind, cmd, fb, label; };   // kind: off, home, away, night
+struct AlarmMode { String kind, cmd, fb, label, pin; };   // kind: off, home, away, night
 struct AlarmView {
   String text, sub, kind;              // Zustand, Hinweis oben rechts, bestätigter Modus
   const char *brief = nullptr;         // kürzerer Text für schmale Kacheln
@@ -141,6 +141,8 @@ bool menuIsOpen();
 void menuTick();                               // 1 x pro Sekunde
 // Zifferntastatur; check liefert "" = richtig, sonst die Meldung
 void pinPad(const char *title, std::function<String(const String &)> check, std::function<void()> ok);
+void pinPadTick();        // ohne Eingabe nach 30 s schließen
+void pinPadClosed();
 void askPin(std::function<void()> ok);         // fragt die PIN, falls eingestellt
 void openWifi();
 void openUpdate();

@@ -21,3 +21,4 @@ shield-moon
 shield-alert
 shield-outline
 shield-sync
+backspace-outline

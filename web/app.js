@@ -477,6 +477,7 @@ function bootFill() {
   $('#btTest').disabled = m === 'image' && !S.bootUrl;
   $('#btHint').classList.toggle('hidden', m === 'off');
 }
+async function loadPinIds() { try { S.pinIds = (await api('/api/alarm/pins')).ids || []; } catch (e) { S.pinIds = []; } }
 async function loadBootImg() {
   try {
     const r = await fetch('/api/boot/img'); S.bootUrl = null; if (!r.ok) return;
@@ -932,10 +933,13 @@ function renderProps() {
   look += `<h5>Schriftgröße</h5><div class="row2">${field('labelSize', t.type === 'clock' ? 'Datum' : t.type === 'text' ? 'Text' : 'Beschriftung', { options: SIZE_LBL })}${VALUE_SIZED.includes(t.type) ? field('valueSize', t.type === 'clock' ? 'Uhrzeit' : 'Wert', { options: SIZE_VAL }) : ''}</div>`;
   // ---- Bedienung ----
   let use = '';
-  if (t.type === 'alarm') use += (S.settings?.alarmPinSet ? '<div class="hint">Unscharf schalten verlangt die Alarm-PIN. Nach 5 falschen Eingaben sperrt das Panel, erst 1 Minute, dann immer länger.</div>'
-    : '<div class="hint warn">Noch keine Alarm-PIN gesetzt: Jeder am Panel kann unscharf schalten. Einrichten unter <a data-tabgo="settings">Einstellungen</a> → Zugang.</div>') +
-    (S.settings?.webPassSet ? '' : '<div class="hint warn">Ohne Passwort für die Web-Oberfläche kann jeder im Netz die PIN ändern.</div>') +
-    field('pinArm', 'PIN auch zum Scharfschalten', { type: 'check' }) + field('stay', 'Bei Alarm nicht auf diese Seite springen', { type: 'check' });
+  if (t.type === 'alarm') {
+    const off = (t.alarmModes || alarmDefault()).filter(m => m.k === 'off').map(alarmPinRef), open = off.some(p => p === '-' || (p === '=' && !S.settings?.alarmPinSet));
+    use += (open ? '<div class="hint warn">Unscharf schalten geht ohne PIN. Entweder oben eine eigene PIN vergeben oder unter <a data-tabgo="settings">Einstellungen</a> → Zugang die Standard-PIN setzen.</div>'
+      : '<div class="hint">Nach 5 falschen Eingaben sperrt das Panel diese PIN, erst 1 Minute, dann immer länger.</div>') +
+      (S.settings?.webPassSet ? '' : '<div class="hint warn">Ohne Passwort für die Web-Oberfläche kann jeder im Netz die PINs ändern.</div>') +
+      field('stay', 'Bei Alarm nicht auf diese Seite springen', { type: 'check' });
+  }
   if (twoIcons) use += field('confirm', 'Vor dem Auslösen nachfragen', { type: 'check' });
   use += field('longAction', 'Langes Drücken', { area: 2, ph: 'page=1\noder ID=Wert', hint: 'Optional, je Zeile <code>ID=Wert</code> oder <code>page=2</code>.' });
   use += field('lock', 'Sperren über Datenpunkt', { ph: 'ID, z. B. 0_userdata.0.urlaub' }) +
@@ -981,7 +985,7 @@ function renderProps() {
   q('#tDup').onclick = () => {
     const G = geo();
     for (let r = 0; r < G.rows; r++) for (let c = 0; c < G.cols; c++)
-      if (fits(p.tiles, -1, c, r, t.w, t.h)) { p.tiles.push({ ...t, col: c, row: r }); S.tile = p.tiles.length - 1; renderPreview(); renderProps(); setDirty(); return; }
+      if (fits(p.tiles, -1, c, r, t.w, t.h)) { p.tiles.push({ ...structuredClone(t), col: c, row: r }); S.tile = p.tiles.length - 1; renderPreview(); renderProps(); setDirty(); return; }
     alert('Kein freier Platz für eine Kopie auf dieser Seite.');
   };
 }
@@ -1023,12 +1027,31 @@ function alarmView(t, txt) {
   else if (raw) r.text = 'Zustand ' + raw;
   return r;
 }
+// PIN je Zustand: im Layout steht nur '=' (Standard-PIN), '-' (keine) oder die Kennung einer eigenen PIN. Neue PINs
+// warten in S.pins, bis gespeichert wird, und gehen dann getrennt ans Panel (AlarmPins.h).
+const alarmPinRef = m => m.pin || (m.k === 'off' ? '=' : '-');
+const isOwnPin = p => p !== '=' && p !== '-';
+const pinKnown = p => !!(S.pins?.[p] || S.pinIds?.includes(p));
+function alarmPinHtml(t, m, i) {
+  const p = alarmPinRef(m), own = isOwnPin(p), o = (v, n) => `<option value="${v}" ${(own ? '#' : p) === v ? 'selected' : ''}>${n}</option>`;
+  const fresh = own && S.pins?.[p];
+  return `<label>PIN<select data-ampin="${i}">${o('-', 'keine')}${o('=', 'Standard')}${o('#', 'eigene')}</select></label>` +
+    (own ? `<input data-amown="${i}" inputmode="numeric" maxlength="8" autocomplete="off" title="Eigene PIN, 1 bis 8 Ziffern" value="${fresh ? esc(fresh) : ''}" placeholder="${pinKnown(p) ? 'gesetzt' : 'Ziffern eingeben'}">`
+      : `<span class="muted small">${p === '=' && !S.settings?.alarmPinSet ? 'nicht gesetzt' : ''}</span>`) +
+    (own && !pinKnown(p) ? `<div class="hint warn">${p === '?' ? 'Bitte eine PIN eingeben.' : 'Diese PIN kennt das Panel nicht (Layout importiert?). Bitte neu eingeben, sonst bleibt der Zustand gesperrt.'}</div>` : '');
+}
+function newPin(v) {
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
+  (S.pins ||= {})[id] = v; return id;
+}
+const alarmTiles = () => [...S.layout.pages.flatMap(p => p.tiles), ...(S.layout.quick?.tiles || [])].filter(t => t.type === 'alarm');
 function alarmHtml(t) {
   const list = t.alarmModes || alarmDefault();
   return `<h4 class="sub">Schaltzustände</h4>
     ${list.map((m, i) => `<div class="almode"><select data-am="${i}" data-f="k" title="Art">${Object.entries(ALARM_KINDS).map(([k, n]) => `<option value="${k}" ${k === m.k ? 'selected' : ''}>${n}</option>`).join('')}</select>` +
     `<input data-am="${i}" data-f="label" title="Text auf der Kachel" value="${esc(m.label || '')}" placeholder="${esc(ALARM_TEXT[m.k])}"><button type="button" class="small ghost" data-amdel="${i}" title="Zustand entfernen" ${list.length < 2 ? 'disabled' : ''}>✕</button>` +
-    `<label>Befehl<input data-am="${i}" data-f="cmd" value="${esc(m.cmd ?? '')}"></label><label>Rückmeldung<input data-am="${i}" data-f="fb" value="${esc(m.fb || '')}" placeholder="${esc(m.cmd ?? '')}"></label></div>`).join('')}
+    `<label>Befehl<input data-am="${i}" data-f="cmd" value="${esc(m.cmd ?? '')}"></label><label>Rückmeldung<input data-am="${i}" data-f="fb" value="${esc(m.fb || '')}" placeholder="${esc(m.cmd ?? '')}"></label>` +
+    alarmPinHtml(t, m, i) + `</div>`).join('')}
     ${list.length < 6 ? '<button type="button" class="small ghost" id="amAdd">+ Zustand</button>' : ''}
     <div class="hint">„Befehl“ wird gesendet, an „Rückmeldung“ erkennt die Kachel den Zustand (leer = derselbe Wert, mehrere mit Komma).</div>
     ${list.some(m => m.k === 'off') ? '' : '<div class="hint warn">Es gibt keinen Zustand „unscharf“.</div>'}
@@ -1043,6 +1066,15 @@ function bindAlarm(box, t) {
     const m = list()[+i.dataset.am], f = i.dataset.f; if (!m) return;
     if (i.value.trim() === '' && f !== 'cmd') delete m[f]; else m[f] = i.value.trim();
     renderProps(); renderPreview(); setDirty();
+  });
+  box.querySelectorAll('[data-ampin]').forEach(x => x.onchange = () => {
+    const m = list()[+x.dataset.ampin]; m.pin = x.value === '#' ? '?' : x.value;
+    renderProps(); setDirty(); if (x.value === '#') $(`[data-amown="${x.dataset.ampin}"]`)?.focus();
+  });
+  box.querySelectorAll('[data-amown]').forEach(x => x.onchange = () => {
+    const v = x.value.trim(), m = list()[+x.dataset.amown]; if (!v) return renderProps();
+    if (!/^\d{1,8}$/.test(v)) { alert('Die PIN besteht nur aus Ziffern, höchstens 8 Stellen.'); return renderProps(); }
+    m.pin = newPin(v); renderProps(); setDirty();   // immer eine neue Kennung: eine duplizierte Kachel behält so ihre alte PIN
   });
   box.querySelectorAll('[data-amdel]').forEach(b => b.onclick = () => { list().splice(+b.dataset.amdel, 1); renderProps(); renderPreview(); setDirty(); });
   const add = box.querySelector('#amAdd'); if (add) add.onclick = () => { list().push({ k: 'away', cmd: '' }); renderProps(); renderPreview(); setDirty(); };
@@ -1526,12 +1558,17 @@ $('#pbgFile').onchange = async e => {
 $('#saveBtn').onclick = async () => {
   $('#saveBtn').disabled = true;
   try {
+    const refs = alarmTiles().flatMap(t => t.alarmModes || []).map(m => m.pin);
+    if (refs.includes('?')) throw new Error('Bei einer Alarm-Kachel ist „eigene PIN“ gewählt, aber noch keine eingegeben.');
+    const pins = Object.fromEntries(Object.entries(S.pins || {}).filter(([id]) => refs.includes(id)));
+    if (Object.keys(pins).length) await api('/api/alarm/pins', { json: pins });
     const r = await api('/api/layout', { json: S.layout });
+    S.pins = {}; await loadPinIds();
     await loadLayout();
     setTimeout(refreshShot, 800);
   } catch (e) { alert('Speichern fehlgeschlagen: ' + e.message); setDirty(); }
 };
-$('#discardBtn').onclick = () => { S.layout = JSON.parse(S.saved); S.tile = -1; renderDesigner(); };
+$('#discardBtn').onclick = () => { S.pins = {}; S.layout = JSON.parse(S.saved); S.tile = -1; renderDesigner(); };
 $('#exportBtn').onclick = () => {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(S.layout, null, 1)], { type: 'application/json' }));
@@ -1548,9 +1585,11 @@ window.addEventListener('beforeunload', e => { if (S.layout && JSON.stringify(S.
 
 let assetsLoaded = false;
 async function loadLayout() {
-  if (!assetsLoaded) { assetsLoaded = true; await Promise.all([loadBg(), loadUserIcons(), loadPageBgs(), loadBootImg()]); }
+  if (!assetsLoaded) { assetsLoaded = true; await Promise.all([loadBg(), loadUserIcons(), loadPageBgs(), loadBootImg(), loadPinIds()]); }
   const l = await api('/api/layout');
-  S.layout = l; theme(); saver();   // leere Bereiche anlegen, bevor verglichen wird
+  S.layout = l;
+  alarmTiles().forEach(t => { if (t.pinArm) { (t.alarmModes ||= alarmDefault()).forEach(m => { if (m.k !== 'off') m.pin ||= '='; }); } delete t.pinArm; });   // Schalter aus 0.23.0
+  theme(); saver();   // leere Bereiche anlegen, bevor verglichen wird
   S.saved = JSON.stringify(S.layout);
   renderDesigner(); renderValues(); renderPageBtns();
 }
@@ -1596,7 +1635,7 @@ $('#mxStop').onclick = () => mxCmd('stop', 'all');
 setInterval(mxPoll, 3000);
 
 // ---------------- Einstellungen ----------------
-const SET_FIELDS = ['name', 'hostname', 'ssid', 'ntp', 'tz', 'webUser', 'brightness', 'dimBrightness', 'dimAfter', 'offAfter', 'homeAfter', 'rotation', 'decimalComma', 'pclkMHz', 'bounceLines', 'relays', 'relayInvert', 'buzzerPin', 'buzzerPassive', 'clickSound', 'blFreq', 'blMin', 'blMax', 'blFade', 'palmAction', 'palmPage', 'palmActions', 'palmPoints', 'palmSize', 'mxEnabled', 'mxBroadcast', 'mxNet', 'mxGroup', 'mxSize', 'wifiFile'];
+const SET_FIELDS = ['pinDots', 'name', 'hostname', 'ssid', 'ntp', 'tz', 'webUser', 'brightness', 'dimBrightness', 'dimAfter', 'offAfter', 'homeAfter', 'rotation', 'decimalComma', 'pclkMHz', 'bounceLines', 'relays', 'relayInvert', 'buzzerPin', 'buzzerPassive', 'clickSound', 'blFreq', 'blMin', 'blMax', 'blFade', 'palmAction', 'palmPage', 'palmActions', 'palmPoints', 'palmSize', 'mxEnabled', 'mxBroadcast', 'mxNet', 'mxGroup', 'mxSize', 'wifiFile'];
 async function loadSettings() {
   try {
     const s = S.settings = await api('/api/settings');
@@ -1605,7 +1644,7 @@ async function loadSettings() {
     $('#s_wifiPass').value = ''; $('#s_webPass').value = ''; $('#s_apiKey').value = '';
     $('#webPassInfo').textContent = s.webPassSet ? 'Ein Passwort ist gesetzt. Leer lassen = unverändert, ein Leerzeichen = Passwort entfernen.' : 'Kein Passwort gesetzt – die Oberfläche ist im Netz frei erreichbar.';
     $('#s_menuPin').value = ''; $('#s_alarmPin').value = '';
-    $('#alarmPinInfo').textContent = s.alarmPinSet ? 'Eine PIN ist gesetzt. Ein Leerzeichen eintragen = PIN entfernen. Vergessene PIN einfach überschreiben.' : 'Keine PIN – jeder am Panel kann unscharf schalten. Nur Ziffern, bis 8 Stellen.';
+    $('#alarmPinInfo').textContent = s.alarmPinSet ? 'Eine Standard-PIN ist gesetzt. Ein Leerzeichen eintragen = PIN entfernen. Vergessene PIN einfach überschreiben.' : 'Keine Standard-PIN. Nur Ziffern, bis 8 Stellen. Eigene PINs je Kachel und Zustand setzt du im Designer.';
     $('#menuPinInfo').textContent = s.menuPinSet ? 'Eine PIN ist gesetzt. Ein Leerzeichen eintragen = PIN entfernen.' : 'Keine PIN – WLAN und Update sind am Panel frei zugänglich. Nur Ziffern, bis 8 Stellen.';
     $('#apiKeyInfo').textContent = s.apiKeySet ? 'Ein Schlüssel ist gesetzt. Ein Leerzeichen eintragen = Schlüssel entfernen.' : 'Kein Schlüssel gesetzt – der Adapter verbindet sich ohne.';
     $('#userBox').classList.toggle('hidden', !s.webPassSet);

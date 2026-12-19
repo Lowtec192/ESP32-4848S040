@@ -40,6 +40,8 @@ void Settings::load() {
   apiKey = prefs.getString("apikey", apiKey);
   menuPin = prefs.getString("mpin", menuPin);
   alarmPin = prefs.getString("apin", alarmPin);
+  alarmPins = prefs.getString("apins", alarmPins);
+  pinDots = prefs.getBool("pindots", pinDots);
   brightness = prefs.getUChar("bri", brightness);
   dimBrightness = prefs.getUChar("dimbri", dimBrightness);
   dimAfter = prefs.getUShort("dimaft", dimAfter);
@@ -104,6 +106,8 @@ void Settings::save() {
   prefs.putString("apikey", apiKey);
   prefs.putString("mpin", menuPin);
   prefs.putString("apin", alarmPin);
+  prefs.putString("apins", alarmPins);
+  prefs.putBool("pindots", pinDots);
   prefs.putUChar("bri", brightness);
   prefs.putUChar("dimbri", dimBrightness);
   prefs.putUShort("dimaft", dimAfter);
@@ -213,12 +217,15 @@ void Settings::toJson(JsonObject o, bool withSecrets) const {
   o["apiKeySet"] = apiKey.length() > 0;
   o["menuPinSet"] = menuPin.length() > 0;
   o["alarmPinSet"] = alarmPin.length() > 0;
+  o["pinDots"] = pinDots;
   if (withSecrets) {   // nur für die Sicherung auf der SD-Karte
     o["apiKey"] = apiKey;
     o["wifiPass"] = wifiPass;
     o["webPass"] = webPass;
     o["menuPin"] = menuPin;
     o["alarmPin"] = alarmPin;
+    JsonDocument pins;
+    if (!deserializeJson(pins, alarmPins)) o["alarmPins"] = pins;
   }
 }
 
@@ -258,6 +265,11 @@ bool Settings::fromJson(JsonObjectConst o) {
   };
   takePin("menuPin", menuPin);
   takePin("alarmPin", alarmPin);
+  if (o["alarmPins"].is<JsonObjectConst>()) {   // nur aus einer Sicherung
+    alarmPins = "";
+    serializeJson(o["alarmPins"], alarmPins);
+  }
+  if (o["pinDots"].is<bool>()) pinDots = o["pinDots"];
   takeStr(o, "webUser", webUser);
   if (!webUser.length()) webUser = "admin";
   takeStr(o, "ntp", ntp);

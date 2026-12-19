@@ -14,6 +14,7 @@ static const IconEntry ICONS[] = {
   {"alert-circle", "\xF3\xB0\x80\xA8"},
   {"arrow-down", "\xF3\xB0\x81\x85"},
   {"arrow-up", "\xF3\xB0\x81\x9D"},
+  {"backspace-outline", "\xF3\xB0\xAD\x9C"},
   {"battery", "\xF3\xB0\x81\xB9"},
   {"battery-50", "\xF3\xB0\x81\xBE"},
   {"battery-charging", "\xF3\xB0\x82\x84"},

@@ -17,6 +17,7 @@
 #include <esp_heap_caps.h>
 #include "Matrix.h"
 #include "Boot.h"
+#include "AlarmPins.h"
 #include <SD.h>
 #include <vector>
 #include <WebServer.h>
@@ -146,6 +147,7 @@ static void apiSettingsPost() {
   bool oldRelays = settings.relays;
   bool net = settings.fromJson(d.as<JsonObjectConst>());
   settings.save();
+  if (d["alarmPin"].is<const char *>()) AlarmPins::resetFails("=");   // neue PIN hebt die Sperre auf
   Picsum::settingsChanged();
   Board::panelResync();
   Events::add("Einstellungen geändert (Web)");
@@ -180,6 +182,7 @@ static void apiLayoutPost() {
   bool ok = Layout::set(server.arg("plain"), err);
   Board::panelResync();
   if (!ok) return sendErr(err);
+  AlarmPins::prune();
   Gui::rebuild();
   Gui::wake();
   Link::sendIds();
@@ -931,6 +934,22 @@ void begin() {
     FFat.remove(BG_FILE);
     Board::panelResync();
     Gui::reloadAssets();
+    sendOk();
+  });
+  server.on("/api/alarm/pins", HTTP_GET, []() {   // nur die Kennungen, nie die PINs
+    if (!auth()) return;
+    JsonDocument d;
+    AlarmPins::ids(d["ids"].to<JsonArray>());
+    sendJson(d);
+  });
+  server.on("/api/alarm/pins", HTTP_POST, []() {  // {"Kennung":"1234"}; was das Layout nicht nutzt, fällt beim Speichern weg
+    if (!auth()) return;
+    JsonDocument d;
+    if (!bodyJson(d)) return;
+    String err;
+    bool ok = AlarmPins::merge(d.as<JsonObjectConst>(), err);
+    Board::panelResync();
+    if (!ok) return sendErr(err);
     sendOk();
   });
   server.on("/api/boot/img", HTTP_GET, []() { sendFile(BOOT_IMG); });

@@ -296,6 +296,6 @@ body.hasbg footer.credit{color:#d8dce0;text-shadow:0 1px 3px #000}
 .tile .alsub{position:absolute;right:10px;top:12px;font-size:16px}
 .tile .alst{position:absolute;left:10px;right:10px;white-space:nowrap;overflow:hidden;font-weight:600;line-height:1.25}
 .almode{display:grid;grid-template-columns:1fr 1fr auto;gap:4px 6px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:7px 8px;margin:6px 0}
-.almode input,.almode select{margin:0;padding:6px 7px;min-width:0;width:100%}.almode label{display:flex;align-items:center;gap:6px;margin:0;font-size:12px}.almode button{padding:2px 7px}
+.almode input,.almode select{margin:0;padding:6px 7px;min-width:0;width:100%}.almode label{display:flex;align-items:center;gap:6px;margin:0;font-size:12px}.almode button{padding:2px 7px}.almode .hint{grid-column:1/-1;margin:0}.almode>input[data-amown]{grid-column:2/-1}.almode label:nth-of-type(2),.almode>span{grid-column:2/-1}.almode label:nth-of-type(3){grid-column:1}
 .ins .hint.warn{color:#c77700}[data-theme=dark] .ins .hint.warn{color:#f0a94a}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .ins .hint.warn{color:#f0a94a}}

@@ -343,26 +343,52 @@ void menuTick() {
 }
 
 // ---------------- PIN ----------------
+// Tastenfeld über den ganzen Bildschirm. Die Tasten reagieren schon beim Aufsetzen des Fingers, dann geht beim
+// schnellen Tippen nichts verloren. Punkte für die eingegebenen Stellen nur auf Wunsch (settings.pinDots).
 static std::function<void()> pinOk;
 static std::function<String(const String &)> pinCheck;
-static lv_obj_t *pinTa, *pinMsg;
+static lv_obj_t *pinMsg = nullptr, *pinRow = nullptr;
+static String pinIn;
+static uint32_t pinLast = 0;
+
+void pinPadClosed() {
+  pinMsg = pinRow = nullptr;
+  pinIn = "";
+}
+void pinPadTick() {
+  if (pinMsg && millis() - pinLast > 30000) closePopup();
+}
+
+static void pinShow() {
+  if (!pinRow) return;
+  for (int i = 0; i < 8; i++) {
+    lv_obj_t *d = lv_obj_get_child(pinRow, i);
+    if (i < (int)pinIn.length()) lv_obj_remove_flag(d, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(d, LV_OBJ_FLAG_HIDDEN);
+  }
+}
 
 static void pinKey(lv_event_t *e) {
-  lv_obj_t *m = (lv_obj_t *)lv_event_get_target(e);
-  const char *k = lv_buttonmatrix_get_button_text(m, lv_buttonmatrix_get_selected_button(m));
-  if (!k) return;
-  if (!strcmp(k, LV_SYMBOL_BACKSPACE)) lv_textarea_delete_char(pinTa);
-  else if (!strcmp(k, "OK")) {
-    String msg = pinCheck(lv_textarea_get_text(pinTa));
-    if (!msg.length()) {
-      auto f = pinOk;
-      closePopup();
-      if (f) f();
-    } else {
-      lv_textarea_set_text(pinTa, "");
-      lv_label_set_text(pinMsg, msg.c_str());
-    }
-  } else lv_textarea_add_text(pinTa, k);
+  int k = (int)(intptr_t)lv_event_get_user_data(e);   // 0–9 Ziffer, 10 löschen, 11 OK
+  pinLast = millis();
+  feedback();
+  if (k < 11) {
+    if (k < 10 && pinIn.length() < 8) pinIn += String(k);
+    if (k == 10 && pinIn.length()) pinIn.remove(pinIn.length() - 1);
+    lv_label_set_text(pinMsg, "");
+    pinShow();
+    return;
+  }
+  String msg = pinCheck(pinIn);
+  if (!msg.length()) {
+    auto f = pinOk;
+    closePopup();
+    if (f) f();
+    return;
+  }
+  pinIn = "";
+  pinShow();
+  lv_label_set_text(pinMsg, msg.c_str());
 }
 
 void askPin(std::function<void()> ok) {
@@ -371,34 +397,83 @@ void askPin(std::function<void()> ok) {
 }
 
 void pinPad(const char *title, std::function<String(const String &)> check, std::function<void()> ok) {
-  lv_obj_t *box = popupBox(320, 420);
+  lv_obj_t *box = popupBox(SCREEN_W, SCREEN_H);
+  lv_obj_set_style_radius(box, 0, 0);
+  lv_obj_set_style_pad_all(box, 0, 0);
+  lv_obj_set_style_bg_color(box, lv_color_hex(th.bg), 0);
   pinOk = ok;
   pinCheck = check;
-  lv_obj_t *t = mkLabel(box, &font_text_20, title);
-  lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 0);
-  pinMsg = mkLabel(box, &font_text_16, "");
+  pinIn = "";
+  pinLast = millis();
+
+  // breites Display: Text und Abbrechen links, Tasten rechts; sonst alles untereinander
+  const bool wide = SCREEN_W >= 700;
+  const int gap = 8, side = 264;
+  int x0 = 10, y0 = settings.pinDots ? 102 : 70, w = SCREEN_W - 20;
+  if (wide) { x0 = side + 12; y0 = 12; w = SCREEN_W - x0 - 12; }
+  const int kw = (w - 2 * gap) / 3, kh = (SCREEN_H - (wide ? 12 : 10) - y0 - 3 * gap) / 4;
+
+  const int tw = wide ? side - 24 : SCREEN_W - 112;
+  lv_obj_t *t = mkLabel(box, wide ? &font_text_28 : &font_text_20, title);
+  lv_obj_set_width(t, tw);
+  if (!wide) lv_obj_set_height(t, lv_font_get_line_height(&font_text_20));
+  lv_label_set_long_mode(t, wide ? LV_LABEL_LONG_MODE_WRAP : LV_LABEL_LONG_MODE_DOTS);
+  lv_obj_set_pos(t, 16, wide ? 22 : 10);
+  pinMsg = mkLabel(box, wide ? &font_text_20 : &font_text_16, "");
+  lv_obj_set_width(pinMsg, tw);
   lv_obj_set_style_text_color(pinMsg, lv_color_hex(th.red), 0);
-  lv_obj_align(pinMsg, LV_ALIGN_TOP_MID, 0, 28);
-  pinTa = lv_textarea_create(box);
-  lv_textarea_set_one_line(pinTa, true);
-  lv_textarea_set_password_mode(pinTa, true);
-  lv_textarea_set_password_show_time(pinTa, 0);   // Ziffern auch nicht kurz zeigen
-  lv_textarea_set_max_length(pinTa, 8);
-  lv_obj_set_style_text_font(pinTa, &font_text_28, 0);
-  lv_obj_set_style_text_align(pinTa, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_set_width(pinTa, 200);
-  lv_obj_align(pinTa, LV_ALIGN_TOP_MID, 0, 52);
-  static const char *MAP[] = {"1", "2", "3", "\n", "4", "5", "6", "\n", "7", "8", "9", "\n", LV_SYMBOL_BACKSPACE, "0", "OK", ""};
-  lv_obj_t *m = lv_buttonmatrix_create(box);
-  lv_buttonmatrix_set_map(m, MAP);
-  lv_obj_set_size(m, 284, 250);
-  lv_obj_align(m, LV_ALIGN_BOTTOM_MID, 0, 0);
-  lv_obj_set_style_text_font(m, &lv_font_montserrat_20, 0);
-  lv_obj_set_style_bg_opa(m, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_width(m, 0, 0);
-  lv_obj_set_style_bg_color(m, lv_color_hex(th.btn), LV_PART_ITEMS);
-  lv_obj_set_style_text_color(m, lv_color_hex(th.text), LV_PART_ITEMS);
-  lv_obj_add_event_cb(m, pinKey, LV_EVENT_VALUE_CHANGED, nullptr);
+  lv_obj_set_pos(pinMsg, 16, wide ? 190 : 38);
+
+  pinRow = nullptr;
+  if (settings.pinDots) {
+    pinRow = lv_obj_create(box);
+    lv_obj_remove_style_all(pinRow);
+    lv_obj_remove_flag(pinRow, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(pinRow, wide ? side - 24 : SCREEN_W, 20);
+    lv_obj_set_pos(pinRow, wide ? 16 : 0, wide ? 150 : 72);
+    lv_obj_set_flex_flow(pinRow, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(pinRow, wide ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(pinRow, 12, 0);
+    for (int i = 0; i < 8; i++) {
+      lv_obj_t *d = lv_obj_create(pinRow);
+      lv_obj_remove_style_all(d);
+      lv_obj_set_size(d, 16, 16);
+      lv_obj_set_style_radius(d, 8, 0);
+      lv_obj_set_style_bg_color(d, lv_color_hex(th.text), 0);
+      lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0);
+    }
+    pinShow();
+  }
+
+  lv_obj_t *x = popupBtn(box, wide ? "Abbrechen" : "", false, popupCloseCb);
+  if (wide) {
+    lv_obj_set_size(x, side - 24, 84);
+    lv_obj_align(x, LV_ALIGN_BOTTOM_LEFT, 16, -12);
+  } else {
+    lv_obj_set_size(x, 76, 54);
+    lv_obj_align(x, LV_ALIGN_TOP_RIGHT, -10, 8);
+    lv_obj_center(mkLabel(x, &font_icon_24, iconGlyph("close")));
+  }
+
+  static const uint8_t KEYS[12] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0, 11};
+  for (int i = 0; i < 12; i++) {
+    const int k = KEYS[i];
+    lv_obj_t *b = lv_button_create(box);
+    lv_obj_remove_style_all(b);
+    lv_obj_set_size(b, kw, kh);
+    lv_obj_set_pos(b, x0 + (i % 3) * (kw + gap), y0 + (i / 3) * (kh + gap));
+    lv_obj_set_style_radius(b, 12, 0);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(k == 11 ? th.accent : th.btn), 0);
+    lv_obj_set_style_text_color(b, lv_color_hex(k == 11 ? th.onText : th.text), 0);
+    // sichtbare Reaktion auf jeden Druck, auch ohne Punkte
+    lv_obj_set_style_bg_color(b, lv_color_hex(k == 11 ? th.btn : th.accent), LV_STATE_PRESSED);
+    lv_obj_set_style_text_color(b, lv_color_hex(k == 11 ? th.text : th.onText), LV_STATE_PRESSED);
+    char txt[2] = {(char)('0' + k), 0};
+    lv_obj_center(k < 10 ? mkLabel(b, &font_num_48, txt)
+                         : mkLabel(b, &font_icon_40, iconGlyph(k == 10 ? "backspace-outline" : "check")));
+    lv_obj_add_event_cb(b, pinKey, k == 11 ? LV_EVENT_CLICKED : LV_EVENT_PRESSED, (void *)(intptr_t)k);
+  }
 }
 
 // ---------------- Firmware-Update ----------------

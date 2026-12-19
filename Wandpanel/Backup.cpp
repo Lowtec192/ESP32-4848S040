@@ -87,7 +87,8 @@ bool create(const String &nameIn, String &err) {
   if (t > 1700000000) info["time"] = (long long)t;
   JsonDocument st;
   settings.toJson(st.to<JsonObject>(), true);
-  st.remove("alarmPin");   // die Karte lässt sich am Panel herausziehen; beim Wiederherstellen bleibt die PIN des Panels
+  st.remove("alarmPin");   // die Karte lässt sich am Panel herausziehen; beim Wiederherstellen bleiben die PINs des Panels
+  st.remove("alarmPins");
   int files = 0;
   bool ok = writeJson(dir + "/info.json", info) && writeJson(dir + "/settings.json", st) &&
             copyTree(FFat, "/", SD, dir + "/daten", files);

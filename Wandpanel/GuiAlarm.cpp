@@ -4,9 +4,8 @@
 // „wird geschaltet …“; bleibt die Bestätigung aus, „keine Rückmeldung“. Ohne Verbindung ist der Zustand unbekannt.
 //
 // Felder: state = Befehl, fb = Zustand, trig = Alarm, rest = Restzeit in s, open = offene Melder, fault = Störung,
-// arming = Zustandswerte für „wird scharf“, alarmModes = [{"k":"off|home|away|night","cmd","fb","label"}],
-// pinArm = PIN auch zum Scharfschalten, stay = bei Alarm nicht auf die Seite springen.
-// Die PIN steht in den Einstellungen (alarmPin), nicht im Layout.
+// arming = Zustandswerte für „wird scharf“, alarmModes = [{"k":"off|home|away|night","cmd","fb","label","pin"}],
+// stay = bei Alarm nicht auf die Seite springen. pin ist nur ein Verweis, siehe AlarmPins.h.
 #include "GuiInternal.h"
 #include "Gui.h"
 #include "config.h"
@@ -15,8 +14,8 @@
 #include "Link.h"
 #include "Matrix.h"
 #include "Boot.h"
+#include "AlarmPins.h"
 #include "Sd.h"
-#include <Preferences.h>
 #include <map>
 
 namespace Gui {
@@ -49,12 +48,15 @@ std::vector<AlarmMode> alarmModes(JsonObject c) {
     a.fb = m["fb"] | "";
     if (!a.fb.length()) a.fb = a.cmd;
     a.label = m["label"] | "";
+    a.pin = m["pin"] | "";
     if (a.cmd.length()) v.push_back(a);
   }
-  if (v.empty()) v = {{"off", "0", "0", ""}, {"away", "1", "1", ""}, {"home", "2", "2", ""}, {"night", "3", "3", ""}};
-  for (auto &a : v)
+  if (v.empty()) v = {{"off", "0", "0", "", ""}, {"away", "1", "1", "", ""}, {"home", "2", "2", "", ""}, {"night", "3", "3", "", ""}};
+  for (auto &a : v) {   // ohne Angabe: Unscharfschalten mit Standard-PIN, Scharfschalten ohne
+    if (!a.pin.length()) a.pin = a.kind == "off" || (c["pinArm"] | false) ? "=" : "-";
     if (!a.label.length())
       a.label = a.kind == "off" ? "Unscharf" : a.kind == "home" ? "Intern scharf" : a.kind == "night" ? "Nachtruhe" : "Extern scharf";
+  }
   return v;
 }
 
@@ -180,9 +182,10 @@ static void popupRefresh() {
   String fault = faultText(t), open = openText(t), s;
   if (fault.length()) s = fault == "Störung" ? fault : "Störung: " + fault;
   if (open.length()) s += (s.length() ? "\n" : "") + (open == "offen" ? String("Melder offen") : "Offen: " + open);
-  if (!settings.alarmPin.length()) s += String(s.length() ? "\n" : "") + "Keine Alarm-PIN gesetzt";
-  lv_label_set_text(alInfo, s.c_str());
   auto modes = alarmModes(t.cfg);
+  for (auto &m : modes)
+    if (m.kind == "off" && m.pin == "=" && !settings.alarmPin.length()) { s += String(s.length() ? "\n" : "") + "Keine Alarm-PIN gesetzt"; break; }
+  lv_label_set_text(alInfo, s.c_str());
   for (size_t k = 0; k < modes.size() && k < lv_obj_get_child_count(alBtns); k++) {
     bool on = modes[k].kind == v.kind && v.text == modes[k].label;
     lv_obj_t *b = lv_obj_get_child(alBtns, k);
@@ -235,6 +238,7 @@ void alarmTick() {
   static uint32_t last = 0;
   if (millis() - last < 500) return;
   last = millis();
+  pinPadTick();
   bool any = false;
   for (auto &t : tiles) {
     if (t.type != T_ALARM) continue;
@@ -248,51 +252,6 @@ void alarmTick() {
     refreshTile(t);
   }
   if (any) popupRefresh();
-}
-
-// ---------------- PIN ----------------
-// Nach 5 falschen Eingaben in Folge 1 min Sperre, danach bei jeder weiteren doppelt so lang (höchstens 15 min).
-// Die Anzahl liegt im NVS: Strom aus und wieder an hebt die Sperre nicht auf.
-static int fails = -1;
-static uint32_t lockFrom = 0, lockMs = 0;
-
-static void storeFails(int n) {
-  fails = n;
-  Preferences p;
-  if (!p.begin("alarm", false)) return;
-  p.putUChar("fails", n);
-  p.end();
-}
-static void startLock() {
-  lockMs = 60000UL << min(fails - 5, 4);
-  if (lockMs > 900000UL) lockMs = 900000UL;
-  lockFrom = millis();
-}
-static int lockLeft() {   // Sekunden
-  if (fails < 0) {
-    Preferences p;
-    fails = 0;
-    if (p.begin("alarm", true)) { fails = p.getUChar("fails", 0); p.end(); }
-    if (fails >= 5) startLock();
-  }
-  if (!lockMs) return 0;
-  uint32_t e = millis() - lockFrom;
-  if (e >= lockMs) { lockMs = 0; return 0; }
-  return (lockMs - e + 999) / 1000;
-}
-static String lockMsg(int s) { return s > 90 ? "gesperrt, noch " + String((s + 59) / 60) + " min" : "gesperrt, noch " + String(s) + " s"; }
-
-static String checkPin(const String &in) {
-  int left = lockLeft();
-  if (left) return lockMsg(left);
-  if (in == settings.alarmPin) {
-    if (fails) storeFails(0);
-    return "";
-  }
-  storeFails(min(fails + 1, 250));
-  Events::add("Alarmanlage: falsche PIN (%d. Versuch)", fails);
-  if (fails >= 5) { startLock(); return lockMsg(lockLeft()); }
-  return "PIN falsch";
 }
 
 // ---------------- Schalten ----------------
@@ -319,18 +278,24 @@ static void command(size_t i, const AlarmMode &m) {
   if (i >= tiles.size()) return;
   Tile &t = tiles[i];
   const String state = t.state;
-  const bool off = m.kind == "off", pin = settings.alarmPin.length() > 0;
+  const bool off = m.kind == "off";
   if (!Link::adapterConnected()) { closePopup(); toast("Keine Verbindung zu ioBroker"); return; }
-  auto go = [state, m]() { send(state, m); };
-  if (off) {
-    if (pin) pinPad("PIN zum Unscharfschalten", checkPin, go);
-    else confirm("Alarmanlage unscharf schalten?", go);
+  const AlarmPins::Rule rule = AlarmPins::rule(m.pin);
+  if (rule == AlarmPins::MISSING) {
+    closePopup();
+    toast("PIN fehlt – bitte im Designer neu setzen");
     return;
   }
+  auto go = [state, m]() { send(state, m); };
   std::function<void()> next = go;
-  if (pin && (t.cfg["pinArm"] | false)) next = [m, go]() { pinPad(("PIN: " + m.label).c_str(), checkPin, go); };
-  String open = openText(t);
-  if (open.length()) {
+  if (rule == AlarmPins::NEEDED)
+    next = [m, go]() {
+      pinPad(m.label.c_str(), [m](const String &in) { return AlarmPins::check(m.pin, in, m.label); }, go);
+    };
+  String open = off ? String() : openText(t);
+  if (off && rule == AlarmPins::FREE) {
+    confirm("Alarmanlage unscharf schalten?", go);
+  } else if (open.length()) {
     if (open.length() > 70) open = open.substring(0, 70) + " …";
     confirm((open == "offen" ? String("Es sind Melder offen.") : "Offen: " + open) + "\nTrotzdem scharf schalten?", next);
   } else {

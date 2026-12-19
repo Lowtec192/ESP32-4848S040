@@ -16,7 +16,9 @@ struct Settings {
   String webPass;                 // leer = kein Login
   String apiKey;                  // leer = Adapter/REST ohne Schlüssel
   String menuPin;                 // PIN für WLAN/Update am Panel, leer = keine
-  String alarmPin;                // PIN der Kachel „Alarmanlage“, leer = keine
+  String alarmPin;                // Standard-PIN der Kacheln „Alarmanlage“, leer = keine
+  String alarmPins = "{}";        // eigene PINs je Zustand: {"Kennung":"1234"}, siehe AlarmPins.h
+  bool pinDots = false;           // eingegebene Stellen am Tastenfeld als Punkte zeigen
   // Anzeige
   uint8_t brightness = 80;        // 5..100 %
   uint8_t dimBrightness = 15;     // 0..100 % (0 = aus)
