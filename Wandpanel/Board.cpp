@@ -1,9 +1,8 @@
-// Zugriff auf den privaten Panel-Handle von Arduino_ESP32RGBPanel (für panelResync)
-#define private public
-#include <Arduino_GFX_Library.h>
-#undef private
 #include "Board.h"
+#include <esp_lcd_panel_ops.h>
 #include <esp_lcd_panel_rgb.h>
+#include <esp32s3/rom/cache.h>
+#include <esp_heap_caps.h>
 #include "config.h"
 #include "Settings.h"
 #include <Wire.h>
@@ -15,40 +14,162 @@ namespace Board {
 static Arduino_DataBus *bus = new Arduino_SWSPI(
     GFX_NOT_DEFINED /* DC */, PIN_LCD_CS, PIN_LCD_SCK, PIN_LCD_MOSI, GFX_NOT_DEFINED /* MISO */);
 #endif
-static Arduino_ESP32RGBPanel *rgbpanel = nullptr;
+
+// ---------------- Bildausgabe ----------------
+// Der RGB-Treiber läuft ohne eigenen Bildspeicher: Er verlangt die Zeilen streifenweise (Bounce-Buffer), und fill()
+// liefert sie. Im Normalfall kommen sie aus dem Bildspeicher, beim Wischen direkt aus zwei Seitenbildern (Snap.h).
+// Die Verschiebung wird nur am Bildanfang übernommen. Dadurch reißt das Bild nicht, und es muss nichts kopiert werden.
+struct Slide {
+  const uint16_t *a = nullptr, *b = nullptr;   // linke und rechte Seite, nullptr = leer
+  int off = 0;                                 // so weit ist a nach links hinausgeschoben
+  int y0 = 0;                                  // erste logische Zeile der Seitenbilder, darüber Bildspeicher
+  uint16_t empty = 0;
+  bool on = false, flip = false;               // flip: um 180 Grad gedreht
+};
+static Slide want[2], cur;                     // want: zuletzt gewünscht, want[wantIdx] gilt
+static volatile uint8_t wantIdx = 0;
+static volatile uint32_t latched = 0, moved = 0;   // Bildanfänge; davon mit anderer Verschiebung
+static uint16_t *fbuf = nullptr;
+
+// Interrupt: nur Code und Daten im internen RAM, deshalb einfache Schleifen und memcpy
+static bool IRAM_ATTR fill(esp_lcd_panel_handle_t, void *dst, int pos, int len, void *) {
+  uint16_t *out = (uint16_t *)dst;
+  if (!pos) {
+    const Slide &w = want[wantIdx];
+    if (w.on && (!cur.on || w.off != cur.off || w.a != cur.a)) moved = moved + 1;
+    cur = w;
+    latched = latched + 1;
+  }
+  const int px = len / 2;
+  if (!cur.on) {
+    memcpy(out, fbuf + pos, len);
+    int next = pos + px;
+    if (next >= SCREEN_W * SCREEN_H) next = 0;
+    Cache_Start_DCache_Preload((uint32_t)(fbuf + next), len, 0);
+    return false;
+  }
+  for (int y = pos / SCREEN_W, end = (pos + px) / SCREEN_W; y < end; y++, out += SCREEN_W) {
+    const int ly = (cur.flip ? SCREEN_H - 1 - y : y) - cur.y0;
+    if (ly < 0) { memcpy(out, fbuf + y * SCREEN_W, SCREEN_W * 2); continue; }
+    const int off = cur.off, na = SCREEN_W - off;
+    const uint16_t *a = cur.a ? cur.a + ly * SCREEN_W + off : nullptr, *b = cur.b ? cur.b + ly * SCREEN_W : nullptr;
+    if (!cur.flip) {
+      if (a) memcpy(out, a, na * 2); else for (int x = 0; x < na; x++) out[x] = cur.empty;
+      if (b) memcpy(out + na, b, off * 2); else for (int x = na; x < SCREEN_W; x++) out[x] = cur.empty;
+    } else {
+      uint16_t *o = out + SCREEN_W;
+      for (int x = 0; x < na; x++) *--o = a ? a[x] : cur.empty;
+      for (int x = 0; x < off; x++) *--o = b ? b[x] : cur.empty;
+    }
+  }
+  return false;
+}
+
+// wie Arduino_RGB_Display, aber mit eigenem Bildspeicher und fill()
+class Display : public Arduino_RGB_Display {
+public:
+  using Arduino_RGB_Display::Arduino_RGB_Display;
+  esp_lcd_panel_handle_t panel = nullptr;
+
+  bool begin(int32_t = GFX_NOT_DEFINED) override {
+#ifdef PIN_LCD_CS
+    if (!bus->begin()) return false;
+    bus->sendCommand(0x01);        // Reset
+    delay(120);
+    bus->batchOperation((uint8_t *)st7701_type9_init_operations, sizeof(st7701_type9_init_operations));
+#endif
+    fbuf = (uint16_t *)heap_caps_aligned_calloc(64, 1, (size_t)SCREEN_W * SCREEN_H * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!fbuf) return false;
+    _framebuffer = fbuf;
+    esp_lcd_rgb_panel_config_t c = {};
+    const int pins[] = {LCD_PINS_B, LCD_PINS_G, LCD_PINS_R};   // je niederwertigstes Bit zuerst
+    const int h[] = {LCD_HSYNC}, v[] = {LCD_VSYNC};            // Front-Porch, Impuls, Back-Porch
+    c.clk_src = LCD_CLK_SRC_DEFAULT;
+    c.timings.pclk_hz = (uint32_t)settings.pclkMHz * 1000000UL;
+    c.timings.h_res = SCREEN_W;
+    c.timings.v_res = SCREEN_H;
+    c.timings.hsync_front_porch = h[0];
+    c.timings.hsync_pulse_width = h[1];
+    c.timings.hsync_back_porch = h[2];
+    c.timings.vsync_front_porch = v[0];
+    c.timings.vsync_pulse_width = v[1];
+    c.timings.vsync_back_porch = v[2];
+    c.timings.flags.pclk_active_neg = LCD_PCLK_NEG;
+    c.data_width = 16;
+#if ESP_ARDUINO_VERSION_MAJOR >= 4
+    c.in_color_format = LCD_COLOR_FMT_RGB565;
+#else
+    c.bits_per_pixel = 16;
+#endif
+    c.dma_burst_size = 64;
+    c.bounce_buffer_size_px = (size_t)SCREEN_W * settings.bounceLines;
+    c.hsync_gpio_num = (gpio_num_t)PIN_LCD_HSYNC;
+    c.vsync_gpio_num = (gpio_num_t)PIN_LCD_VSYNC;
+    c.de_gpio_num = (gpio_num_t)PIN_LCD_DE;
+    c.pclk_gpio_num = (gpio_num_t)PIN_LCD_PCLK;
+    c.disp_gpio_num = GPIO_NUM_NC;
+    for (int i = 0; i < 16; i++) c.data_gpio_nums[i] = (gpio_num_t)pins[i];
+    c.flags.disp_active_low = true;
+    c.flags.no_fb = true;
+    if (esp_lcd_new_rgb_panel(&c, &panel) != ESP_OK) return false;
+    esp_lcd_rgb_panel_event_callbacks_t cb = {};
+    cb.on_bounce_empty = fill;
+    if (esp_lcd_rgb_panel_register_event_callbacks(panel, &cb, nullptr) != ESP_OK) return false;
+    if (esp_lcd_panel_reset(panel) != ESP_OK || esp_lcd_panel_init(panel) != ESP_OK) return false;
+    return true;
+  }
+};
+static Display *display = nullptr;
 Arduino_RGB_Display *gfx = nullptr;
 
 // Panel erst in begin() anlegen, damit Pixeltakt und Bounce-Buffer aus den Einstellungen kommen
 static void createPanel() {
-  uint32_t pclk = (uint32_t)settings.pclkMHz * 1000000UL;
-  size_t bounce = (size_t)SCREEN_W * settings.bounceLines;
   Serial.printf("[gfx] Pixeltakt %u MHz, Bounce-Buffer %u Zeilen\n", settings.pclkMHz, settings.bounceLines);
-  rgbpanel = new Arduino_ESP32RGBPanel(
-      PIN_LCD_DE, PIN_LCD_VSYNC, PIN_LCD_HSYNC, PIN_LCD_PCLK,
-      LCD_PINS_R, LCD_PINS_G, LCD_PINS_B,   // je niederwertigstes Bit zuerst
-      1 /* hsync_polarity */, LCD_HSYNC,    // Front-Porch, Impuls, Back-Porch
-      1 /* vsync_polarity */, LCD_VSYNC,
-      LCD_PCLK_NEG /* pclk_active_neg */, (int32_t)pclk /* prefer_speed */, false /* useBigEndian */,
-      0 /* de_idle_high */, 0 /* pclk_idle_high */, bounce /* bounce_buffer_size_px */);
-#ifdef PIN_LCD_CS
-  gfx = new Arduino_RGB_Display(
-      SCREEN_W, SCREEN_H, rgbpanel, 0 /* rotation */, true /* auto_flush */,
-      bus, GFX_NOT_DEFINED /* RST */, st7701_type9_init_operations, sizeof(st7701_type9_init_operations));
-#else
-  gfx = new Arduino_RGB_Display(SCREEN_W, SCREEN_H, rgbpanel, 0 /* rotation */, true /* auto_flush */);
-#endif
+  gfx = display = new Display(SCREEN_W, SCREEN_H, nullptr, 0 /* rotation */, true /* auto_flush */);
 }
+
+static uint8_t rot = 0;
+
+static void slideSet(const Slide &s) {
+  const uint8_t i = 1 - wantIdx;
+  want[i] = s;
+  __sync_synchronize();
+  wantIdx = i;
+}
+
+bool slide(const uint16_t *a, const uint16_t *b, int off, int y0, uint16_t empty) {
+  if (rot & 1) return false;       // hochkant: spaltenweise lesen wäre zu langsam für den Interrupt
+  Slide s;
+  s.a = a;
+  s.b = b;
+  s.off = off;
+  s.y0 = y0;
+  s.empty = empty;
+  s.on = true;
+  s.flip = rot == 2;
+  slideSet(s);
+  return true;
+}
+
+void slideEnd() {
+  if (!want[wantIdx].on) return;
+  slideSet(Slide());
+  // Die Seitenbilder sind erst frei, wenn ein neues Bild aus dem Bildspeicher begonnen hat
+  const uint32_t n = latched;
+  for (int i = 0; i < 60 && latched == n; i++) delay(1);
+}
+
+uint32_t slideFrames() { return moved; }
 
 // Bildausgabe neu synchronisieren. Nötig nach Flash-Schreibzugriffen: Solange der Cache aus ist,
 // kann der Bounce-Buffer nicht nachgeladen werden und das Bild verrutscht. Der Neustart greift im
-// nächsten VSYNC. Arduino_GFX gibt den Panel-Handle nicht heraus, daher der Zugriff oben (private).
+// nächsten VSYNC.
 void panelResync() {
-  if (rgbpanel && rgbpanel->_panel_handle) esp_lcd_rgb_panel_restart(rgbpanel->_panel_handle);
+  if (display && display->panel) esp_lcd_rgb_panel_restart(display->panel);
 }
 
 static uint8_t blPct = 0;
 static bool blPwm = false;   // false = LEDC nicht verfügbar, Beleuchtung nur an/aus
-static uint8_t rot = 0;
 static bool touchFound = false;
 static const uint8_t BL_BITS = BL_PWM_BITS;
 static const uint32_t BL_FULL = (1 << BL_BITS) - 1;
@@ -403,8 +524,6 @@ void readRows(int y0, int h, uint16_t *out) {
 }
 
 void drawPair(const uint16_t *a, const uint16_t *b, int off, int y0, int h, uint16_t empty, uint16_t *strip, int stripH) {
-  uint16_t *fb = gfx->getFramebuffer();
-  if (!fb) return;
   const int na = SCREEN_W - off;   // Breite des linken Teils
   auto row = [&](uint16_t *dst, int y) {
     if (a) memcpy(dst, a + (size_t)y * SCREEN_W + off, na * 2);
@@ -412,13 +531,7 @@ void drawPair(const uint16_t *a, const uint16_t *b, int off, int y0, int h, uint
     if (b) memcpy(dst + na, b + (size_t)y * SCREEN_W, off * 2);
     else std::fill(dst + na, dst + SCREEN_W, empty);
   };
-  if (rot == 0) {
-    uint16_t *dst = fb + (size_t)y0 * SCREEN_W;
-    for (int y = 0; y < h; y++) row(dst + (size_t)y * SCREEN_W, y);
-    Cache_WriteBack_Addr((uint32_t)dst, (uint32_t)h * SCREEN_W * 2);
-    return;
-  }
-  for (int y = 0; y < h; y += stripH) {   // gedreht: über den Streifenpuffer, das Drehen macht Arduino_GFX
+  for (int y = 0; y < h; y += stripH) {   // über den Streifenpuffer, das Drehen macht Arduino_GFX
     const int n = min(stripH, h - y);
     for (int i = 0; i < n; i++) row(strip + (size_t)i * SCREEN_W, y + i);
     gfx->draw16bitRGBBitmap(0, y0 + y, strip, SCREEN_W, n);

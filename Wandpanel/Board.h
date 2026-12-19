@@ -39,6 +39,11 @@ namespace Board {
   void screenshotWrite(Print &out);
   // fürs Wischen (Snap.cpp), logische Koordinaten, volle Breite: Zeilen lesen; zwei Seitenbilder nebeneinander ausgeben
   void readRows(int y0, int h, uint16_t *out);
+  // Seitenbilder direkt anzeigen: a um off Pixel nach links verschoben, rechts daneben b, ab Zeile y0 bis unten. Der
+  // Bildspeicher bleibt unberührt. false = bei dieser Drehung nicht möglich, dann drawPair()
+  bool slide(const uint16_t *a, const uint16_t *b, int off, int y0, uint16_t empty);
+  void slideEnd();                      // wieder den Bildspeicher anzeigen; wartet, bis die Bilder frei sind
+  uint32_t slideFrames();               // so oft stand eine neue Verschiebung auf dem Bildschirm
   void drawPair(const uint16_t *a, const uint16_t *b, int off, int y0, int h, uint16_t empty, uint16_t *strip, int stripH);
   void screenBlock(int bx, int by, int blk, uint16_t *out);   // Bildausschnitt für die Live-Ansicht
 }

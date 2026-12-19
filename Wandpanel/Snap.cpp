@@ -38,10 +38,12 @@ static Slot *find(int page) {
 }
 
 void reset() {
+  Board::slideEnd();               // falls gerade gewischt wird: nichts mehr anzeigen, was gleich ungültig ist
   for (auto &s : slots) { s.page = -1; s.ok = false; s.row = 0; }
 }
 
 void release() {
+  Board::slideEnd();
   for (auto &s : slots) {
     heap_caps_free(s.px);
     s = Slot();
@@ -188,7 +190,14 @@ void idle(int cur, int n, int dir) {
 
 void compose(int left, int right, int off) {
   Slot *a = left < 0 ? nullptr : find(left), *b = right < 0 ? nullptr : find(right);
-  Board::drawPair(a ? a->px : nullptr, b ? b->px : nullptr, off, HDR, H, lv_color_to_u16(lv_color_hex(Gui::th.bg)), strip, stripH);
+  const uint16_t *pa = a ? a->px : nullptr, *pb = b ? b->px : nullptr, empty = lv_color_to_u16(lv_color_hex(Gui::th.bg));
+  if (!Board::slide(pa, pb, off, HDR, empty)) Board::drawPair(pa, pb, off, HDR, H, empty, strip, stripH);
+}
+
+void finish(int page) {
+  Slot *s = page < 0 ? nullptr : find(page);
+  if (s) Board::gfx->draw16bitRGBBitmap(0, HDR, s->px, W, H);   // solange zeigt das Display noch die Seitenbilder
+  Board::slideEnd();
 }
 
 }  // namespace Snap

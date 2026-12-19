@@ -294,7 +294,7 @@ static struct {
   int go = -1;                     // Seite ohne Finger wechseln (showPage)
   int page = 0, target = 0;        // gezeigte Seite, Ziel
   int off = 0, from = 0;           // Verschiebung in Pixeln, > 0: die nächste Seite kommt herein
-  uint32_t t0 = 0, dur = 0;
+  uint32_t t0 = 0, dur = 0, shown = 0;   // shown: Zähler der angezeigten Bilder zu Beginn des Gleitens
   int8_t dir = 1;                  // letzte Richtung: diese Nachbarseite wird zuerst vorbereitet
   uint32_t redrawAt = 0;           // danach zeichnet LVGL die Seite noch einmal selbst
   bool last = false;               // letztes Wischen lief so
@@ -782,7 +782,7 @@ static void fastDraw(int off) {
   fast.off = off;
   if (off >= 0) Snap::compose(fast.page, fast.page + 1, off);
   else Snap::compose(fast.page - 1, fast.page, SCREEN_W + off);
-  sw.frames++;
+  if (fast.settle) sw.frames++;
 }
 
 static void fastSettle(int target) {
@@ -790,6 +790,8 @@ static void fastSettle(int target) {
   fast.target = Snap::ready(target) ? target : fast.page;
   fast.from = fast.off;
   fast.t0 = millis();
+  fast.shown = Board::slideFrames();
+  sw.frames = 0;
   const int way = abs((fast.target - fast.page) * SCREEN_W - fast.off);
   fast.dur = constrain(way * 280 / SCREEN_W, 80, 220);
 }
@@ -797,6 +799,9 @@ static void fastSettle(int target) {
 // Zielseite übernehmen. Auf dem Bildschirm steht sie schon, deshalb muss LVGL sie nicht sofort neu zeichnen
 static void fastEnd(bool drawn) {
   const bool moved = fast.target != fast.page;
+  if (const uint32_t n = Board::slideFrames() - fast.shown) sw.frames = n;   // zählt, was wirklich zu sehen war
+  if (drawn && sw.frames >= 3) { swipeMs = (millis() - fast.t0) / sw.frames; fast.last = true; }
+  Snap::finish(moved ? fast.target : -1);
   fast.on = fast.settle = false;
   lv_display_enable_invalidation(disp, false);
   sw.target = fast.target;
@@ -813,7 +818,6 @@ static void fastEnd(bool drawn) {
   if (!drawn || Snap::stale(curPage) || toastLbl) lv_obj_invalidate(scrMain);
   else fast.redrawAt = stampNow() + 1500;
   sw.scroll = sw.ended = sw.measure = false;
-  if (sw.frames >= 3) { swipeMs = (millis() - sw.since) / sw.frames; fast.last = true; }
 }
 
 // true: LVGL bleibt in dieser Runde außen vor
@@ -842,7 +846,8 @@ static bool fastLoop() {
       int off = sw.x0 - sw.x[sw.n - 1];
       const int other = fast.page + (off > 0 ? 1 : -1);
       if (!Snap::ready(other) || !pageObj(other)) off = constrain(off / 4, -SCREEN_W / 8, SCREEN_W / 8);   // dort ist nichts
-      fastDraw(constrain(off, -SCREEN_W, SCREEN_W));
+      // der Touch zittert um einen Bildpunkt: erst ab zweien folgen, sonst wackelt die Seite unter dem ruhigen Finger
+      if (abs(off - fast.off) > 1) fastDraw(constrain(off, -SCREEN_W, SCREEN_W));
       return true;
     }
     fastSettle(constrain(fast.page + sw.dir, 0, (int)pages.size() - 1));

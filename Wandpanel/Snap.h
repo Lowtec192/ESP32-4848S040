@@ -18,5 +18,6 @@ namespace Snap {
   bool capture(int page, int keep);    // aus dem Bildspeicher übernehmen; das Bild der Seite keep bleibt
   void idle(int cur, int count, int dir);   // einen Streifen einer Nachbarseite zeichnen, zuerst in Wischrichtung
   void compose(int left, int right, int off);   // links die Seite left, um off Pixel hinausgeschoben, daneben right (-1 = leer)
+  void finish(int page);               // Wischen zu Ende: Seite page (-1 = keine) in den Bildspeicher, Seitenbilder sind frei
   int count();                         // belegte Seitenbilder
 }
