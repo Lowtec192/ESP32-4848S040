@@ -235,7 +235,7 @@ Das Panel antwortet mit `info` einschließlich der Liste aller verwendeten IDs:
 | Panel → Adapter | `{"t":"objq","to":3,"req":1,"q":"wohnzimmer soll","type":"number","write":true,"room":"","adapter":""}` | Datenpunkt-Suche aus dem Designer, vom Web-UI weitergereicht (ab 0.7.0) |
 | Adapter → Panel | `{"t":"objr","to":3,"req":1,"list":[…],"rooms":[…],"adapters":[…],"more":false}` | Antwort, geht ungeparst an Web-UI-Client `to`; `t` und `to` müssen zuerst stehen, höchstens ~12 kB |
 | Adapter → Panel | `{"t":"screen","on":false}`, `{"t":"brightness","v":60}`, `{"t":"relay","n":1,"on":true}` | Steuerung (ab 0.6.1) |
-| Adapter → Panel | `{"t":"sched","n":{"a1b2c3":{"ts":1798000000,"a":"on","r":0}},"note":"…"}` | nächste Schaltung je Zeitplan (Unix-Zeit in s), `note` z. B. „Standort fehlt“; nach jedem Verbinden, jeder Schaltung, jeder Layout-Änderung und um Mitternacht (ab 0.26.0) |
+| Adapter → Panel | `{"t":"sched","n":{"a1b2c3":{"ts":1798000000,"a":"on","r":0}},"off":["d4e5f6"],"note":"…"}` | nächste Schaltung je Zeitplan (Unix-Zeit in s), `off` = im Adapter gesperrt (Notfallebene, ab Adapter 0.8.0), `note` z. B. „Standort fehlt“; nach jedem Verbinden, jeder Schaltung, jeder Layout-Änderung und um Mitternacht (ab 0.26.0) |
 
 Speicher im Adapter (ab 0.19.0, Adapter 0.5.0): `info` enthält zusätzlich `"board"`, `"w"`, `"h"`, `"store":1`, `"fw":"PandaTouch"` und `"fresh":true`, solange es kein eigenes Layout gibt.
 

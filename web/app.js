@@ -911,7 +911,7 @@ function schedEntries() {   // alle Kacheln mit Zeitplan (Seiten, nicht Schnellm
   const n = (S.sched && S.sched.n) || {}, out = [];
   (S.layout.pages || []).forEach(p => (p.tiles || []).forEach(t => {
     if (!SCHED_TYPES.includes(t.type) || !t.sched || !(t.sched.rules || []).length) return;
-    const on = t.sched.on !== false;
+    const on = t.sched.on !== false && !((S.sched && S.sched.off) || []).includes(t.sched.sid);
     out.push({ t, on, next: on ? n[t.sched.sid] : null });
   }));
   return out.sort((a, b) => (!a.next !== !b.next ? (a.next ? -1 : 1) : (a.next ? a.next.ts - b.next.ts : 0)));
@@ -922,6 +922,7 @@ function schedHtml(t) {
   if (!S.sched) status = '';
   else if (!S.sched.adapter) status = '<div class="hint warn">Adapter nicht verbunden. Geschaltet wird im ioBroker-Adapter (ab 0.7.0), sobald er das Layout kennt.</div>';
   else if (S.sched.note) status = `<div class="hint warn">${esc(S.sched.note)}</div>`;
+  else if (s.sid && (S.sched.off || []).includes(s.sid)) status = '<div class="hint warn">Dieser Zeitplan ist im Adapter gesperrt (Notfallebene) – freigeben in den Adapter-Einstellungen, Reiter „Zeitpläne“.</div>';
   else if (!S.sched.known) status = '<div class="hint warn">Der Adapter meldet keine Zeitpläne – Adapter ab Version 0.7.0 nötig.</div>';
   const act = (r, i) => {
     const a = r.a, isNum = typeof a === 'number', isCol = typeof a === 'string' && a[0] === '#';

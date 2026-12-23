@@ -32,6 +32,9 @@ struct NextInfo { uint32_t ts = 0; String a; int r = -1; };
 static std::map<String, NextInfo> nextOf;   // sid -> nächste Schaltung
 static String adapterNote;                  // z. B. "Standort fehlt …"
 static uint32_t infoAt = 0;                 // millis() der letzten Meldung, 0 = noch keine
+static std::vector<String> lockedSids;      // im Adapter gesperrt (Notfallebene im Adapter, wirkt auch ohne Panel)
+
+static bool isLocked(const String &sid) { return std::find(lockedSids.begin(), lockedSids.end(), sid) != lockedSids.end(); }
 
 static void timersRefresh();
 static void badgesRefresh();
@@ -47,6 +50,8 @@ void schedMessage(JsonDocument &d) {   // {"t":"sched","n":{"sid":{"ts":..,"a":"
     nextOf[kv.key().c_str()] = n;
   }
   adapterNote = d["note"] | "";
+  lockedSids.clear();
+  for (JsonVariant v : d["off"].as<JsonArray>()) lockedSids.push_back(v.as<String>());
   infoAt = millis() | 1;
   timersRefresh();
 }
@@ -181,6 +186,7 @@ static String nextText(Tile &t, bool withAct = true) {
   JsonObject s = schedOf(t.cfg);
   if (s.isNull()) return "";
   if (!(s["on"] | true)) return "aus";
+  if (isLocked(String(s["sid"] | ""))) return "im Adapter gesperrt";
   auto it = nextOf.find(String(s["sid"] | ""));
   if (it == nextOf.end() || !it->second.ts) return "";
   String txt = tsText(it->second.ts);
@@ -583,7 +589,10 @@ static void openSchedEditor(size_t i) {
   lv_obj_add_event_cb(scSw, scSwCb, LV_EVENT_VALUE_CHANGED, nullptr);
 
   String st = statusLine(), nx = nextText(t);
-  String info = nx.length() && nx != "aus" ? "Nächste Schaltung: " + nx : (!s.isNull() && !(s["on"] | true) ? String("Zeitplan ist ausgeschaltet") : String(""));
+  String info;
+  if (nx == "im Adapter gesperrt") info = "Im Adapter gesperrt (Notfallebene) – freigeben in den Adapter-Einstellungen oder über …schedules…enabled";
+  else if (nx.length() && nx != "aus") info = "Nächste Schaltung: " + nx;
+  else if (!s.isNull() && !(s["on"] | true)) info = "Zeitplan ist ausgeschaltet";
   if (st.length()) info += String(info.length() ? "\n" : "") + st;
   lv_obj_t *il = mkLabel(box, &font_text_16, info.c_str());
   lv_obj_set_width(il, iw);
@@ -819,6 +828,8 @@ static void tlAddCb(lv_event_t *) {
 
 // für die Weboberfläche: nächste Schaltungen, wie vom Adapter gemeldet
 void schedJson(JsonObject o) {
+  JsonArray off = o["off"].to<JsonArray>();
+  for (auto &s : lockedSids) off.add(s);
   JsonObject n = o["n"].to<JsonObject>();
   for (auto &kv : nextOf) {
     JsonObject x = n[kv.first].to<JsonObject>();
