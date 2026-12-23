@@ -302,3 +302,20 @@ body.hasbg footer.credit{color:#d8dce0;text-shadow:0 1px 3px #000}
 .almode input,.almode select{margin:0;padding:6px 7px;min-width:0;width:100%}.almode label{display:flex;align-items:center;gap:6px;margin:0;font-size:12px}.almode button{padding:2px 7px}.almode .hint{grid-column:1/-1;margin:0}.almode>input[data-amown]{grid-column:2/-1}.almode label:nth-of-type(2),.almode>span{grid-column:2/-1}.almode label:nth-of-type(3){grid-column:1}
 .ins .hint.warn{color:#c77700}[data-theme=dark] .ins .hint.warn{color:#f0a94a}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .ins .hint.warn{color:#f0a94a}}
+
+/* Zeitpläne */
+.tile .sch{position:absolute;right:3px;top:2px;font-size:13px;line-height:13px;opacity:.65}
+.tile .sch .mdi,.tile .sch svg{width:13px;height:13px}
+.tile.timer .tmr{position:absolute;left:10px;right:10px;top:42px;font-size:14px;line-height:22px;overflow:hidden}
+.tile.timer .tmr div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.srule{border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0;display:flex;flex-direction:column;gap:6px}
+.sdays{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+.sday{margin:0;padding:3px 0;width:34px;text-align:center;border-radius:6px;background:var(--line);cursor:pointer;font-size:13px;user-select:none}
+.sday input{display:none}
+.sday.on{background:var(--green);color:#14200a}
+.sdays button{margin-left:auto}
+.swhen{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.swhen select,.swhen input{width:auto;margin:0}
+.swhen input[type=number]{width:80px}
+.swhen input[type=color]{width:44px;padding:0;height:32px}
+.sarrow{opacity:.6}

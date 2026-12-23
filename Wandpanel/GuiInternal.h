@@ -26,7 +26,7 @@ struct Theme {
 extern Theme th;
 
 enum TileType : uint8_t { T_VALUE, T_SWITCH, T_BUTTON, T_THERMO, T_CLOCK, T_TEXT,
-                          T_SLIDER, T_SHUTTER, T_COLOR, T_CHART, T_SCENE, T_WHEEL, T_GOTO, T_ALARM, T_IMAGE };
+                          T_SLIDER, T_SHUTTER, T_COLOR, T_CHART, T_SCENE, T_WHEEL, T_GOTO, T_ALARM, T_IMAGE, T_TIMER };
 
 // Eine Linie im Verlaufsdiagramm (bis zu 5 je Kachel)
 struct ChartLine {
@@ -115,6 +115,17 @@ void alarmTick();                              // alle 500 ms: Blinken, Zeitübe
 bool alarmRinging();
 void openAlarm(size_t tileIdx);
 void alarmPopupClosed();
+
+// Zeitpläne und Zeitschaltuhr (GuiSched.cpp); ausgeführt werden sie im ioBroker-Adapter
+bool schedCapable(TileType t);                 // Kacheltyp kann einen Zeitplan haben
+bool schedEditable(Tile &t);                   // am Panel bearbeitbar (Designer: „am Panel ändern“)
+void schedBadge(Tile &t);                      // Uhr-Symbol, solange ein Zeitplan aktiv ist
+void openSchedule(size_t tileIdx);             // Zeitplan bearbeiten (fragt ggf. die PIN)
+void openTimerList();                          // Übersicht aller Zeitpläne
+void timerBuild(Tile &t, const char *label);   // Kachel „Zeitschaltuhr“
+void timerRefresh(Tile &t);
+void schedTick();                              // 1 x pro Sekunde
+void schedJson(JsonObject o);                  // für /api/sched
 
 // Bild-Kachel (GuiImage.cpp)
 void imageBuild(Tile &t, const char *label, const lv_font_t *font);

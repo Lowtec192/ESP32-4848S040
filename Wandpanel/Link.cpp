@@ -177,6 +177,8 @@ static void handle(uint8_t num, const char *payload, size_t len) {
       r["error"] = "Kein ioBroker-Adapter verbunden";
       sendJson(num, r);
     }
+  } else if (!strcmp(t, "sched") && roles[num] == R_ADAPTER) {   // nächste Schaltzeiten der Zeitpläne
+    Gui::schedMessage(d);
   } else if (!strcmp(t, "relay")) {           // {"t":"relay","n":1,"on":true}
     int n = d["n"] | 0;
     if (settings.relays && n >= 1 && n <= RELAY_COUNT) applyValue("relay:" + String(n), (d["on"] | false) ? "true" : "false");

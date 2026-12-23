@@ -45,6 +45,8 @@ namespace Gui {
   bool swipeFast();                   // … mit fertigen Seitenbildern (Snap.h)
   bool swiping();                     // Finger liegt auf oder eine Seite bewegt sich
 
+  void schedJson(JsonObject o);                       // nächste Schaltzeiten für /api/sched
+  void schedMessage(JsonDocument &d);                 // {"t":"sched",..} vom Adapter: nächste Schaltzeiten
   // Bild-Kachel (GuiImage.cpp)
   void imageMessage(JsonDocument &d);                 // {"t":"img",..} vom Adapter
   String imageExpect(int n, size_t len);              // Übertragung beginnt; "" = annehmen, sonst Fehlertext

@@ -9,6 +9,7 @@ namespace Layout {
   JsonDocument &doc();
   String json();                      // aktuelles Layout als Text
   bool set(const String &json, String &err);   // prüfen, speichern, übernehmen
+  bool commit(String &err);           // geänderten doc() speichern (Revision zählt hoch)
   void resetToDefault();
   uint32_t revision();                // zählt bei jeder Änderung hoch
   bool isAlarmCommand(const String &id);

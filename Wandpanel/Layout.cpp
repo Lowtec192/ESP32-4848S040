@@ -52,13 +52,39 @@ static const char DEFAULT_LAYOUT[] PROGMEM = R"JSON({
 ]})JSON";
 
 static const char *TYPES[] = {"value", "switch", "button", "thermostat", "clock", "text",
-                              "slider", "shutter", "color", "wheel", "chart", "scene", "goto", "alarm", "image"};
+                              "slider", "shutter", "color", "wheel", "chart", "scene", "goto", "alarm", "image", "timer"};
 
 static bool knownType(const char *t) {
   if (!t) return false;
   for (auto k : TYPES)
     if (!strcmp(k, t)) return true;
   return false;
+}
+
+// Zeitplan einer Kachel: höchstens 8 Regeln, Werte in gültigen Grenzen (ausgeführt im Adapter)
+static void fixSched(JsonObject t) {
+  if (!t["sched"].is<JsonObject>()) { t.remove("sched"); return; }
+  JsonObject s = t["sched"];
+  if (!s["rules"].is<JsonArray>()) s["rules"].to<JsonArray>();
+  JsonArray r = s["rules"];
+  while (r.size() > 8) r.remove(8);
+  for (size_t i = r.size(); i-- > 0;) {
+    JsonObject x = r[i];
+    const char *k = x["k"] | "t";
+    if (x.isNull() || x["a"].isNull() || (strcmp(k, "t") && strcmp(k, "sr") && strcmp(k, "ss"))) { r.remove(i); continue; }
+    x["d"] = (int)(x["d"] | 127) & 127;
+    if (!strcmp(k, "t")) {
+      String hm = x["t"] | "00:00";
+      int h = constrain(hm.substring(0, 2).toInt(), 0, 23), m = constrain(hm.substring(hm.indexOf(':') + 1).toInt(), 0, 59);
+      char b[6];
+      snprintf(b, sizeof(b), "%02d:%02d", h, m);
+      x["t"] = b;
+      x.remove("o");
+    } else {
+      x["o"] = constrain((int)(x["o"] | 0), -240, 240);
+      x.remove("t");
+    }
+  }
 }
 
 // Prüft und normalisiert ein Layout; err enthält bei Fehler eine Meldung
@@ -104,8 +130,11 @@ static bool validate(JsonDocument &d, String &err) {
         JsonArray l = t["lines"];
         while (l.size() > 4) l.remove(4);
       }
+      if (!t["sched"].isNull()) fixSched(t);
     }
   }
+  for (JsonObject t : d["quick"]["tiles"].as<JsonArray>())
+    if (!t["sched"].isNull()) fixSched(t);
   return true;
 }
 
@@ -160,6 +189,15 @@ bool set(const String &json, String &err) {
   serializeJson(d, out);
   if (!saveFile(out)) { err = "Speichern fehlgeschlagen"; return false; }
   layoutDoc = d;
+  rev++;
+  return true;
+}
+
+// Änderung am geladenen Layout (z. B. Zeitplan am Panel) speichern, ohne es neu zu laden
+bool commit(String &err) {
+  String out;
+  serializeJson(layoutDoc, out);
+  if (!saveFile(out)) { err = "Speichern fehlgeschlagen"; return false; }
   rev++;
   return true;
 }

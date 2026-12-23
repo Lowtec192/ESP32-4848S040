@@ -40,7 +40,7 @@ function showTab(t) {
   $$('nav a').forEach(a => a.classList.toggle('active', a.dataset.tab === t));
   $$('.tab').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + t));
   if (t === 'settings') loadSettings();
-  if (t === 'designer') { renderDesigner(); pxPoll(); }
+  if (t === 'designer') { renderDesigner(); pxPoll(); schedPoll(); }
   if (t === 'files') loadFiles();
   if (t === 'system') loadSystemExtras();
   if (t === 'overview') { mxPoll(true); LIVE.full = true; liveSchedule(50); }
@@ -287,6 +287,7 @@ async function wsConnect() {
       else if (m.t === 'objr') pickerResult(m);
       else if (m.t === 'iobr') { const w = IOB.wait[m.req]; delete IOB.wait[m.req]; if (w) m.error ? w.no(new Error(m.error)) : w.ok(m); }
       else if (m.t === 'page' && S.status) { S.status.page = m.page; renderStatus(); }
+      else if (m.t === 'ids' && S.layout && S.rev !== undefined && m.rev !== S.rev && !S.saving) layoutChangedElsewhere(m.rev);
     };
     ws.onclose = () => { S.wsOk = false; setTimeout(wsConnect, 3000); };
   } catch (e) { setTimeout(wsConnect, 5000); }
@@ -337,7 +338,7 @@ $('#toastBtn').onclick = async () => { const t = $('#toastText').value.trim(); i
 
 // ---------------- Designer ----------------
 const TYPES = { value: 'Wert', switch: 'Schalter', button: 'Taster', scene: 'Szene', goto: 'Seite öffnen', alarm: 'Alarmanlage', image: 'Bild', slider: 'Schieberegler', shutter: 'Rollladen',
-  color: 'Farbe / Farbtemperatur', wheel: 'Farbkreis', thermostat: 'Thermostat', chart: 'Verlauf', clock: 'Uhr', text: 'Text' };
+  color: 'Farbe / Farbtemperatur', wheel: 'Farbkreis', thermostat: 'Thermostat', chart: 'Verlauf', clock: 'Uhr', text: 'Text', timer: 'Zeitschaltuhr' };
 const PV = { W: 480, H: 480, HDR: 48, GAP: 8, TOP: 6 };
 const LBL_PX = { s: 16, m: 20, l: 28 }, VAL_PX = { s: 20, m: 28, l: 48, xl: 96 };
 const SIZE_LBL = { '': 'Standard', s: 'klein', m: 'mittel', l: 'groß' }, SIZE_VAL = { '': 'Standard', s: 'klein', m: 'mittel', l: 'groß', xl: 'sehr groß' };
@@ -356,7 +357,7 @@ function geo() {
 const curPage = () => isQuick() ? quickPage() : S.layout.pages[S.page];
 const theme = () => (S.layout.theme = S.layout.theme || {});
 const saver = () => (S.layout.saver = S.layout.saver || {});
-function setDirty() { const d = JSON.stringify(S.layout) !== S.saved; $('#dirty').classList.toggle('hidden', !d); $('#saveBtn').disabled = !d; $('#discardBtn').disabled = !d; }
+function setDirty() { const d = JSON.stringify(S.layout) !== S.saved; $('#dirty').classList.toggle('hidden', !d && !S.staleLayout); $('#saveBtn').disabled = !d; $('#discardBtn').disabled = !d && !S.staleLayout; }
 
 function renderDesigner() {
   if (!S.layout) return;
@@ -755,7 +756,21 @@ function tileHtml(t, G) {
     case 'text':
       inner = `<div class="tx" style="font-size:${fsz(LBL_PX, t.labelSize, big ? 20 : 16)}px">${esc(t.text || '')}</div>`;
       break;
+    case 'timer': {   // wie timerBuild()/timerRefresh() in GuiSched.cpp
+      const lines = Math.max(1, Math.floor((h - 20 - 32) / 24)), list = schedEntries();
+      let rows = [];
+      for (const e of list) {
+        const nx = e.next ? schedTsText(e.next.ts) : e.on ? '–' : 'aus', a = e.next ? ' ' + schedActText(e.t, e.next.a) : '';
+        if (t.w >= 2) rows.push(`${nx} · ${e.t.label || 'Kachel'}${a}`); else rows.push(nx, (e.t.label || 'Kachel') + a);
+        if (rows.length >= lines) break;
+      }
+      if (!list.length) rows = ['keine Zeitpläne'];
+      inner = `<div class="th-top" style="font-size:16px;font-weight:400">${ico('timer-outline')}<span style="opacity:.75">${esc(t.label || 'Zeitschaltuhr')}</span></div>
+        <div class="tmr">${rows.slice(0, lines).map(r => `<div>${esc(r)}</div>`).join('')}</div>`;
+      break;
+    }
   }
+  if (SCHED_TYPES.includes(t.type) && schedActive(t)) inner += `<div class="sch" title="Zeitplan aktiv">${ico('clock-outline')}</div>`;
   const on = cls.includes(' on'), stateful = t.type === 'switch' || ((t.type === 'button' || t.type === 'scene') && t.fb);
   const ic = on ? (tc.own ? `--ic:${tc.icon};` : '') : `--ic:${stateful ? tc.iconOff : tc.icon};`;
   let bg = '';
@@ -846,6 +861,136 @@ function addTile(col, row) {
 })();
 
 // ---- Eigenschaften ----
+// ---- Zeitpläne (ausgeführt vom ioBroker-Adapter, siehe GuiSched.cpp) ----
+const SCHED_TYPES = ['switch', 'button', 'scene', 'slider', 'shutter', 'thermostat', 'wheel'];
+const SCHED_DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+const SCHED_MAX = 8;
+const schedSid = () => Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0');
+const schedActive = t => !!(t.sched && t.sched.on !== false && (t.sched.rules || []).length);
+function schedNum(t) {   // Zahlenbereich wie numRange() am Panel, sonst null
+  if (t.type === 'slider') return { min: t.min ?? 0, max: t.max ?? 100, step: t.step || 1, unit: t.unit || '' };
+  if (t.type === 'thermostat' && t.target) return { min: t.min ?? 5, max: t.max ?? 30, step: t.step || 0.5, unit: t.unit ?? '°C' };
+  if (t.type === 'shutter' && t.target) return { min: 0, max: 100, step: 5, unit: '% offen' };
+  return null;
+}
+function schedFixed(t) {
+  switch (t.type) {
+    case 'switch': return [['on', 'an'], ['off', 'aus']];
+    case 'button': case 'scene': return [['trig', 'auslösen']];
+    case 'shutter': return [...(t.up || t.target ? [['up', 'auf']] : []), ...(t.down || t.target ? [['down', 'ab']] : [])];
+    case 'thermostat': case 'wheel': return t.power ? [['on', 'an'], ['off', 'aus']] : [];
+  }
+  return [];
+}
+function schedActText(t, a) {
+  const f = schedFixed(t).find(x => x[0] === a); if (f) return f[1];
+  if (a === 'on') return 'an'; if (a === 'off') return 'aus'; if (a === 'trig') return 'auslösen';
+  if (typeof a === 'string' && a[0] === '#') return 'Farbe';
+  const n = schedNum(t); return String(a).replace('.', ',') + (n && n.unit ? ' ' + n.unit : '');
+}
+function schedDaysText(m) {
+  m &= 127; if (m === 127) return 'täglich'; if (m === 31) return 'Mo–Fr'; if (m === 96) return 'Sa, So'; if (!m) return 'nie';
+  const out = [];
+  for (let i = 0; i < 7;) {
+    if (!(m & (1 << i))) { i++; continue; }
+    let j = i; while (j + 1 < 7 && (m & (1 << (j + 1)))) j++;
+    out.push(j - i >= 2 ? `${SCHED_DAYS[i]}–${SCHED_DAYS[j]}` : j > i ? `${SCHED_DAYS[i]}, ${SCHED_DAYS[j]}` : SCHED_DAYS[i]);
+    i = j + 1;
+  }
+  return out.join(', ');
+}
+function schedTsText(ts) {
+  if (!ts) return '';
+  const d = new Date(ts * 1000), now = new Date(), d0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).valueOf();
+  const hm = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }), days = Math.floor((d.valueOf() - d0) / 864e5);
+  if (days === 0) return 'heute ' + hm; if (days === 1) return 'morgen ' + hm;
+  if (days > 1 && days < 7) return SCHED_DAYS[(d.getDay() + 6) % 7] + ' ' + hm;
+  return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' ' + hm;
+}
+function schedEntries() {   // alle Kacheln mit Zeitplan (Seiten, nicht Schnellmenü), nächste Schaltung zuerst
+  const n = (S.sched && S.sched.n) || {}, out = [];
+  (S.layout.pages || []).forEach(p => (p.tiles || []).forEach(t => {
+    if (!SCHED_TYPES.includes(t.type) || !t.sched || !(t.sched.rules || []).length) return;
+    const on = t.sched.on !== false;
+    out.push({ t, on, next: on ? n[t.sched.sid] : null });
+  }));
+  return out.sort((a, b) => (!a.next !== !b.next ? (a.next ? -1 : 1) : (a.next ? a.next.ts - b.next.ts : 0)));
+}
+function schedHtml(t) {
+  const s = t.sched || {}, rules = s.rules || [], num = schedNum(t), fixed = schedFixed(t), nx = s.sid && S.sched && S.sched.n ? S.sched.n[s.sid] : null;
+  let status = '';
+  if (!S.sched) status = '';
+  else if (!S.sched.adapter) status = '<div class="hint warn">Adapter nicht verbunden. Geschaltet wird im ioBroker-Adapter (ab 0.7.0), sobald er das Layout kennt.</div>';
+  else if (S.sched.note) status = `<div class="hint warn">${esc(S.sched.note)}</div>`;
+  else if (!S.sched.known) status = '<div class="hint warn">Der Adapter meldet keine Zeitpläne – Adapter ab Version 0.7.0 nötig.</div>';
+  const act = (r, i) => {
+    const a = r.a, isNum = typeof a === 'number', isCol = typeof a === 'string' && a[0] === '#';
+    const opts = fixed.map(([k, l]) => `<option value="${k}" ${a === k ? 'selected' : ''}>${l}</option>`).join('') +
+      (num ? `<option value="#num" ${isNum ? 'selected' : ''}>Wert …</option>` : '') + (t.type === 'wheel' ? `<option value="#col" ${isCol ? 'selected' : ''}>Farbe …</option>` : '');
+    return `<select data-sr="${i}" data-sf="a">${opts}</select>` +
+      (isNum ? `<input type="number" step="${num.step}" min="${num.min}" max="${num.max}" data-sr="${i}" data-sf="num" value="${a}"><span class="muted small">${esc(num.unit)}</span>` : '') +
+      (isCol ? `<input type="color" data-sr="${i}" data-sf="col" value="${a}">` : '');
+  };
+  const row = (r, i) => {
+    const k = r.k || 't';
+    return `<div class="srule">
+      <div class="sdays">${SCHED_DAYS.map((d, j) => `<label class="sday ${(r.d ?? 127) & (1 << j) ? 'on' : ''}"><input type="checkbox" data-sr="${i}" data-sf="d" data-day="${j}" ${(r.d ?? 127) & (1 << j) ? 'checked' : ''}>${d}</label>`).join('')}
+        <button type="button" class="small ghost danger" data-srdel="${i}" title="Regel löschen">✕</button></div>
+      <div class="swhen"><select data-sr="${i}" data-sf="k"><option value="t" ${k === 't' ? 'selected' : ''}>um</option><option value="sr" ${k === 'sr' ? 'selected' : ''}>Sonnenaufgang</option><option value="ss" ${k === 'ss' ? 'selected' : ''}>Sonnenuntergang</option></select>
+        ${k === 't' ? `<input type="time" data-sr="${i}" data-sf="t" value="${esc(r.t || '07:00')}">` : `<input type="number" step="5" min="-240" max="240" data-sr="${i}" data-sf="o" value="${r.o || 0}" title="Versatz in Minuten, z. B. -15 = 15 min vorher"><span class="muted small">min</span>`}
+        <span class="sarrow">→</span>${act(r, i)}</div></div>`;
+  };
+  const canAct = fixed.length || num || t.type === 'wheel';
+  return `<h4>Zeitplan</h4>
+    ${canAct ? '' : '<div class="hint warn">Für diese Kachel gibt es noch nichts zu schalten – erst die Datenpunkte eintragen (z. B. „Ein/Aus“ oder „Soll-Temperatur“).</div>'}
+    <label class="chk"><input type="checkbox" id="schOn" ${s.on !== false ? 'checked' : ''}> Zeitplan aktiv</label>
+    <label class="chk"><input type="checkbox" id="schEdit" ${s.edit !== false ? 'checked' : ''}> am Panel änderbar (lange auf die Kachel drücken)</label>
+    ${rules.map(row).join('')}
+    <div class="btnrow"><button type="button" class="small ghost" id="schAdd" ${rules.length >= SCHED_MAX || !canAct ? 'disabled' : ''}>+ Regel</button>
+    ${nx ? `<span class="muted small">nächste: ${esc(schedTsText(nx.ts))} · ${esc(schedActText(t, nx.a))}</span>` : ''}</div>
+    ${status}
+    <div class="hint">Geschaltet wird im ioBroker-Adapter – auch wenn das Panel aus ist. Sonnenzeiten nach dem Standort in den ioBroker-Systemeinstellungen. Änderungen gelten nach „Speichern“.</div>`;
+}
+function bindSched(box, t) {
+  const ensure = () => { t.sched = t.sched || {}; if (!t.sched.sid) t.sched.sid = schedSid(); t.sched.rules = t.sched.rules || []; return t.sched; };
+  const done = (redraw) => { if (t.sched && !t.sched.rules.length && t.sched.on !== false && t.sched.edit !== false) delete t.sched; if (redraw) { const g = box.querySelector('#schedGrp'); g.innerHTML = schedHtml(t); bindSched(box, t); } renderPreview(); setDirty(); };
+  const q = sel => box.querySelector(sel);
+  if (!q('#schOn')) return;
+  q('#schOn').onchange = e => { ensure().on = e.target.checked; if (e.target.checked) delete t.sched.on; done(false); };
+  q('#schEdit').onchange = e => { ensure().edit = e.target.checked; if (e.target.checked) delete t.sched.edit; done(false); };
+  q('#schAdd').onclick = () => {
+    const s = ensure(), fixed = schedFixed(t), num = schedNum(t);
+    s.rules.push({ d: 127, k: 't', t: '07:00', a: fixed.length ? fixed[0][0] : num ? +(((num.min + num.max) / 2) / num.step).toFixed(0) * num.step : '#ff8000' });
+    done(true);
+  };
+  box.querySelectorAll('[data-srdel]').forEach(b => b.onclick = () => { ensure().rules.splice(+b.dataset.srdel, 1); done(true); });
+  box.querySelectorAll('[data-sr]').forEach(inp => {
+    const r = ensure().rules[+inp.dataset.sr], f = inp.dataset.sf;
+    inp.onchange = () => {
+      let redraw = false;
+      if (f === 'd') { r.d = ((r.d ?? 127) ^ (1 << +inp.dataset.day)) & 127; inp.closest('.sday').classList.toggle('on', inp.checked); }
+      if (f === 'k') { r.k = inp.value; if (r.k === 't') { r.t = r.t || '07:00'; delete r.o; } else { r.o = r.o || 0; delete r.t; } redraw = true; }
+      if (f === 't') r.t = inp.value || '00:00';
+      if (f === 'o') r.o = Math.max(-240, Math.min(240, Math.round(+inp.value || 0)));
+      if (f === 'a') {
+        const num = schedNum(t);
+        r.a = inp.value === '#num' ? (num ? num.min : 0) : inp.value === '#col' ? '#ff8000' : inp.value; redraw = true;
+      }
+      if (f === 'num') r.a = +inp.value;
+      if (f === 'col') r.a = inp.value;
+      done(redraw);
+    };
+  });
+}
+async function schedPoll() {   // nächste Schaltzeiten vom Panel (der Adapter meldet sie)
+  clearTimeout(schedPoll.t);
+  if (S.tab !== 'designer') return;
+  try { S.sched = await api('/api/sched'); } catch (e) { S.sched = null; }
+  renderPreview();
+  if (S.tile >= 0 && $('#schedGrp')) { const t = curPage().tiles[S.tile]; if (t && document.activeElement?.closest('#schedGrp') == null) { $('#schedGrp').innerHTML = schedHtml(t); bindSched($('#props'), t); } }
+  schedPoll.t = setTimeout(schedPoll, 60000);
+}
+
 function field(key, label, opt = {}) {
   const t = curPage().tiles[S.tile], v = t[key] ?? '';
   const hint = opt.hint ? `<div class="hint">${opt.hint}</div>` : '';
@@ -948,10 +1093,11 @@ function renderProps() {
         Object.keys(MODE_PRESETS).map(k => `<a data-preset="${k}">${k}</a>`).join(' · ') + '. Ein Wert „off“ oder die Anzeige „Aus“ gilt als ausgeschaltet.' }) : ''); break;
     case 'clock': h += field('bg', 'mit Hintergrund', { type: 'check' }); break;
     case 'text': h += field('text', 'Text', { area: 2 }) + field('bg', 'mit Hintergrund', { type: 'check' }); break;
+    case 'timer': h += '<div class="hint">Zeigt die nächsten Schaltzeiten aller Kacheln mit Zeitplan. Antippen öffnet am Panel die Übersicht: Zeitpläne ein- und ausschalten, bearbeiten und neue anlegen. Einen Zeitplan bekommt jede Kachel vom Typ Schalter, Taster, Szene, Schieberegler, Rollladen, Thermostat oder Farbkreis – hier im Designer bei der Kachel oder am Panel durch langes Drücken.</div>'; break;
   }
   // ---- Aussehen ----
   let look = '';
-  const hasIcon = !['clock', 'text', 'chart', 'wheel', 'alarm', 'image'].includes(t.type);
+  const hasIcon = !['clock', 'text', 'chart', 'wheel', 'alarm', 'image', 'timer'].includes(t.type);
   const iconBtn = (id, v, none) => `<div class="icsel">${v ? ico(v) : ''}<button type="button" class="small ghost" id="${id}">${esc(v || 'wählen')}</button>${v ? `<button type="button" class="small ghost" id="${id}X" title="Icon entfernen">✕</button>` : `<span class="muted small">${none}</span>`}</div>`;
   if (hasIcon) look += `<label>${stateful && t.iconOff ? 'Icon bei „an“' : 'Icon'}</label>${iconBtn('tIcon', t.icon, t.type === 'goto' ? 'wie die Seite' : 'keins')}`;
   if (stateful) look += `<label>Icon bei „aus“</label>${iconBtn('tIconOff', t.iconOff, 'dasselbe')}`;
@@ -978,8 +1124,9 @@ function renderProps() {
     (t.lock ? field('lockValue', 'gesperrt bei Wert', { ph: 'true' }) : '') +
     '<div class="hint">Solange der Datenpunkt diesen Wert hat, ist die Kachel abgedunkelt und reagiert nicht.</div>';
   h = `<div class="ihead"><span class="muted small">Spalte ${t.col + 1}, Zeile ${t.row + 1} · ${t.w} × ${t.h}</span><span class="btnrow"><button type="button" class="small ghost" id="tDup">Duplizieren</button><button type="button" class="small ghost danger" id="tDel">Löschen</button><button type="button" class="small ghost" id="tDesel">Fertig</button></span></div>
-    <div class="igrp"><h4>Inhalt</h4>${h}</div><div class="igrp"><h4>Aussehen</h4>${look}</div><div class="igrp"><h4>Bedienung</h4>${use}</div>`;
+    <div class="igrp"><h4>Inhalt</h4>${h}</div>${SCHED_TYPES.includes(t.type) ? `<div class="igrp" id="schedGrp">${schedHtml(t)}</div>` : ''}<div class="igrp"><h4>Aussehen</h4>${look}</div><div class="igrp"><h4>Bedienung</h4>${use}</div>`;
   box.innerHTML = h;
+  if (SCHED_TYPES.includes(t.type)) bindSched(box, t);
   box.querySelectorAll('[data-k]').forEach(inp => {
     const k = inp.dataset.k;
     const upd = () => {
@@ -1018,7 +1165,11 @@ function renderProps() {
   q('#tDup').onclick = () => {
     const G = geo();
     for (let r = 0; r < G.rows; r++) for (let c = 0; c < G.cols; c++)
-      if (fits(p.tiles, -1, c, r, t.w, t.h)) { p.tiles.push({ ...structuredClone(t), col: c, row: r }); S.tile = p.tiles.length - 1; renderPreview(); renderProps(); setDirty(); return; }
+      if (fits(p.tiles, -1, c, r, t.w, t.h)) {
+        const n = { ...structuredClone(t), col: c, row: r };
+        if (n.sched) n.sched.sid = schedSid();   // eigener Zeitplan, nicht derselbe
+        p.tiles.push(n); S.tile = p.tiles.length - 1; renderPreview(); renderProps(); setDirty(); return;
+      }
     alert('Kein freier Platz für eine Kopie auf dieser Seite.');
   };
 }
@@ -1599,13 +1750,28 @@ $('#saveBtn').onclick = async () => {
     if (refs.includes('?')) throw new Error('Bei einer Alarm-Kachel ist „eigene PIN“ gewählt, aber noch keine eingegeben.');
     const pins = Object.fromEntries(Object.entries(S.pins || {}).filter(([id]) => refs.includes(id)));
     if (Object.keys(pins).length) await api('/api/alarm/pins', { json: pins });
-    const r = await api('/api/layout', { json: S.layout });
+    S.saving = true;
+    const r = await api('/api/layout', { json: S.layout }).finally(() => { S.saving = false; });
+    S.rev = r.rev;
     S.pins = {}; await loadPinIds();
     await loadLayout();
     setTimeout(refreshShot, 800);
   } catch (e) { alert('Speichern fehlgeschlagen: ' + e.message); setDirty(); }
 };
-$('#discardBtn').onclick = () => { S.pins = {}; S.layout = JSON.parse(S.saved); S.tile = -1; renderDesigner(); };
+$('#discardBtn').onclick = () => {
+  S.pins = {}; S.tile = -1;
+  if (S.staleLayout) { loadLayout(); return; }   // am Panel geändert: neuen Stand holen
+  S.layout = JSON.parse(S.saved); renderDesigner();
+};
+// Layout wurde am Panel geändert (z. B. ein Zeitplan): ohne eigene Änderungen still neu laden, sonst Bescheid geben
+function layoutChangedElsewhere(rev) {
+  const dirty = JSON.stringify(S.layout) !== S.saved;
+  if (!dirty) { const pg = S.page, tl = S.tile; loadLayout().then(() => { S.page = Math.min(pg, S.layout.pages.length - 1); S.tile = tl; renderDesigner(); }); return; }
+  S.staleLayout = true;
+  $('#dirty').textContent = 'am Panel geändert – Speichern überschreibt das, Verwerfen lädt den neuen Stand';
+  $('#dirty').classList.remove('hidden'); $('#discardBtn').disabled = false;
+  S.rev = rev;
+}
 $('#exportBtn').onclick = () => {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(S.layout, null, 1)], { type: 'application/json' }));
@@ -1628,6 +1794,9 @@ async function loadLayout() {
   alarmTiles().forEach(t => { if (t.pinArm) { (t.alarmModes ||= alarmDefault()).forEach(m => { if (m.k !== 'off') m.pin ||= '='; }); } delete t.pinArm; });   // Schalter aus 0.23.0
   theme(); saver();   // leere Bereiche anlegen, bevor verglichen wird
   S.saved = JSON.stringify(S.layout);
+  S.staleLayout = false;
+  $('#dirty').textContent = 'ungespeicherte Änderungen';
+  try { S.rev = (await api('/api/status')).layoutRev; } catch (e) { }
   renderDesigner(); renderValues(); renderPageBtns();
 }
 

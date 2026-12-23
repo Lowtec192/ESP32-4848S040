@@ -706,6 +706,7 @@ void pinchAt(int16_t x, int16_t y, int dir) {
 }
 
 void tilesTick() {
+  schedTick();
   uint32_t now = millis() / 1000;
   int64_t ep = nowEpoch();
   for (auto &t : tiles) {
@@ -906,6 +907,7 @@ void refreshTile(Tile &t) {
       break;
     }
     case T_IMAGE: imageRefresh(t); break;
+    case T_TIMER: timerRefresh(t); break;
     default:
       break;
   }
@@ -1008,6 +1010,7 @@ static void primaryAction(size_t i) {
     case T_THERMO: openThermoPicker(i); return;
     case T_CHART: openChartPicker(i); return;
     case T_ALARM: openAlarm(i); return;
+    case T_TIMER: openTimerList(); return;
     default: return;
   }
   feedback();
@@ -1019,12 +1022,17 @@ static void tileEvent(lv_event_t *e) {
   Tile &t = tiles[i];
   JsonObject c = t.cfg;
   if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) {
-    if (c["longAction"].is<const char *>()) {
+    if (c["longAction"].is<const char *>() && strlen(c["longAction"])) {
       feedback();
       runActions(c["longAction"]);
+    } else if (schedCapable(t.type) && !t.lockBox) {
+      lv_indev_wait_release(lv_indev_active());   // kein Klick nach dem Loslassen
+      openSchedule(i);
     }
     return;
   }
+  if (t.type == T_SLIDER || (t.type == T_SHUTTER && !t.target.length()) || (t.type == T_WHEEL && t.w >= 2 && t.h >= 2 && !(c["popup"] | false)))
+    return;   // nur fürs lange Drücken klickbar
   // kurzer Klick
   bool needsConfirm = (c["confirm"] | false) && (t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE);
   if (needsConfirm) {
@@ -1201,7 +1209,7 @@ static TileType parseType(const char *type) {
       {"switch", T_SWITCH}, {"button", T_BUTTON}, {"thermostat", T_THERMO}, {"clock", T_CLOCK},
       {"text", T_TEXT}, {"slider", T_SLIDER}, {"shutter", T_SHUTTER}, {"color", T_COLOR}, {"wheel", T_WHEEL},
       {"chart", T_CHART}, {"scene", T_SCENE}, {"goto", T_GOTO}, {"alarm", T_ALARM},
-      {"image", T_IMAGE}};
+      {"image", T_IMAGE}, {"timer", T_TIMER}};
   for (auto &m : M)
     if (!strcmp(type, m.n)) return m.t;
   return T_VALUE;
@@ -1275,14 +1283,15 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
   bool wheelPopup = t.type == T_WHEEL && ((c["popup"] | false) || t.w < 2 || t.h < 2);
   bool primary = wheelPopup || t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE || t.type == T_COLOR ||
                  t.type == T_GOTO || (t.type == T_SHUTTER && t.target.length()) || t.type == T_THERMO || t.type == T_CHART || t.type == T_ALARM;
-  bool longAct = c["longAction"].is<const char *>() && strlen(c["longAction"]);
+  primary = primary || t.type == T_TIMER;
+  bool longAct = (c["longAction"].is<const char *>() && strlen(c["longAction"])) || (schedCapable(t.type) && schedEditable(t));
   if (primary || longAct) {
     lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(o, tileEvent, LV_EVENT_SHORT_CLICKED, (void *)idx);
     lv_obj_add_event_cb(o, tileEvent, LV_EVENT_LONG_PRESSED, (void *)idx);
   }
   if (t.type == T_SWITCH || t.type == T_BUTTON || t.type == T_SCENE || t.type == T_COLOR || t.type == T_THERMO ||
-      t.type == T_CHART || t.type == T_GOTO || t.type == T_ALARM || wheelPopup)
+      t.type == T_CHART || t.type == T_GOTO || t.type == T_ALARM || t.type == T_TIMER || wheelPopup)
   {
     lv_obj_add_style(o, &stTilePr, LV_STATE_USER_1);
     lv_obj_add_event_cb(o, pressed, LV_EVENT_PRESSED, nullptr);
@@ -1636,6 +1645,7 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
       break;
     }
     case T_IMAGE: imageBuild(t, label, labelFont(c, &font_text_16)); break;
+    case T_TIMER: timerBuild(t, label); break;
     case T_TEXT: {
       lv_obj_set_style_bg_opa(o, c["bg"] | false ? th.tileOpa : LV_OPA_TRANSP, 0);
       t.value = mkLabel(o, labelFont(c, big ? &font_text_20 : &font_text_16), c["text"] | "");
@@ -1651,6 +1661,7 @@ void buildTile(lv_obj_t *page, JsonObject c, int cellW, int cellH, int gap, int 
   }
   if (t.type != T_WHEEL && t.type != T_ALARM) setIconColor(t.icon, t.iconCol);   // dort ist es der Ein/Aus-Knopf
   tiles.push_back(t);
+  schedBadge(tiles.back());
   refreshTile(tiles.back());
   refreshLock(tiles.back());
   if (t.type == T_CHART) refreshChart(tiles.back());

@@ -177,6 +177,13 @@ static void apiSettingsPost() {
   sendJson(r);
 }
 
+static void apiSchedGet() {   // nächste Schaltzeiten (vom Adapter gemeldet)
+  if (!auth()) return;
+  JsonDocument d;
+  Gui::schedJson(d.to<JsonObject>());
+  sendJson(d);
+}
+
 static void apiLayoutGet() {
   if (!auth()) return;
   server.sendHeader("Cache-Control", "no-store");
@@ -981,6 +988,7 @@ void begin() {
   server.on("/api/settings", HTTP_GET, apiSettingsGet);
   server.on("/api/settings", HTTP_POST, apiSettingsPost);
   server.on("/api/layout", HTTP_GET, apiLayoutGet);
+  server.on("/api/sched", HTTP_GET, apiSchedGet);
   server.on("/api/layout", HTTP_POST, apiLayoutPost);
   server.on("/api/layout/reset", HTTP_POST, apiLayoutReset);
   server.on("/api/values", HTTP_GET, apiValuesGet);
