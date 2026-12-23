@@ -222,6 +222,17 @@ static void commit(Tile &t, const char *what) {
 }
 
 // ---------------- Uhr-Symbol an Kacheln ----------------
+// Platz rechts oben für das Symbol: was dort sitzt (Wert, Knöpfe), rückt ein Stück nach links
+static const int BADGE_SHIFT = 16;
+static void badgeShift(Tile &t, lv_obj_t *badge, bool on) {
+  uint32_t n = lv_obj_get_child_count(t.obj);
+  for (uint32_t k = 0; k < n; k++) {
+    lv_obj_t *c = lv_obj_get_child(t.obj, k);
+    if (c == badge || lv_obj_get_style_align(c, LV_PART_MAIN) != LV_ALIGN_TOP_RIGHT || lv_obj_get_style_y(c, LV_PART_MAIN) > 12) continue;
+    lv_obj_set_style_translate_x(c, on ? -BADGE_SHIFT : 0, 0);
+  }
+}
+
 void schedBadge(Tile &t) {
   if (!schedCapable(t.type) || !t.obj) return;
   bool on = schedActive(t.cfg);
@@ -230,13 +241,15 @@ void schedBadge(Tile &t) {
     b = mkLabel(t.obj, &font_icon_24, iconGlyph("clock-outline"));
     lv_obj_add_flag(b, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_remove_flag(b, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_transform_scale(b, 140, 0);   // ~13 px, in der Ecke über dem Innenabstand
+    lv_obj_set_style_transform_scale(b, 150, 0);   // ~14 px
     lv_obj_set_style_transform_pivot_x(b, 24, 0);
     lv_obj_set_style_transform_pivot_y(b, 0, 0);
     lv_obj_set_style_text_opa(b, 170, 0);
-    lv_obj_align(b, LV_ALIGN_TOP_RIGHT, 9, -9);
+    lv_obj_align(b, LV_ALIGN_TOP_RIGHT, 2, -3);    // 8 px vom Rand, nicht in der Rundung
     lv_obj_set_user_data(t.obj, b);
+    badgeShift(t, b, true);
   } else if (!on && b) {
+    badgeShift(t, b, false);
     lv_obj_delete(b);
     lv_obj_set_user_data(t.obj, nullptr);
   }
